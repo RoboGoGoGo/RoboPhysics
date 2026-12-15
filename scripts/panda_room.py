@@ -29,13 +29,7 @@ def _start(snapshot, setup, checkpoint, cfg, output, save):
     from roboscenario.panda_physics import Camera
 
     global _state
-    room = load_room(
-        snapshot,
-        origin=setup["origin"],
-        yaw=setup["yaw"],
-        freeze=setup["freeze"],
-        approximate=setup["approximate"],
-    )
+    room = load_room(snapshot, **setup)
     pad = cfg.get("pad_compliance")
     env = Panda(
         scene=room.scene,
@@ -159,6 +153,9 @@ def main(argv):
     parser.add_argument("--yaw", type=float, default=0.0)
     parser.add_argument("--freeze", action="store_true")
     parser.add_argument("--approximate", action="store_true")
+    parser.add_argument(
+        "--triangles", action="store_true", help="Use indexed collision faces for room meshes"
+    )
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--layouts", type=int, default=4)
     parser.add_argument("--workers", type=int, default=1)
@@ -192,6 +189,8 @@ def main(argv):
         "freeze": args.freeze,
         "approximate": args.approximate,
     }
+    if args.triangles:
+        setup["triangles"] = True
     room = load_room(args.snapshot, **setup)
     jobs = [
         (case, goal, text, method)
@@ -211,6 +210,8 @@ def main(argv):
         "support": {case["id"]: _support(room, case["layout"], cfg["floor"]) for case in cases},
         "trials": [],
     }
+    if args.triangles:
+        report.update(triangles=len(room.scene._triangles), discarded_faces=room.discarded_faces)
     path = args.output / "report.json"
     if args.verify:
         previous = json.loads(path.read_text())

@@ -421,6 +421,22 @@ capsules and ellipsoids. Inspect `geometry_ids`, `movable` and `approximated`
 for source indices. Approximations can close openings in concave geometry.
 Use `result.scene` for collision. No simulator is loaded.
 
+Pass `triangles=True` to read indexed mesh faces from the snapshot.
+The importer checks local face indices, applies the source pose and base
+transform, and reports zero-area faces removed in `discarded_faces`.
+For both `room` and `benchmarks.room`, use `--triangles` to activate
+this path. Keep `--approximate` on the room command when the input also
+contains capsules, cylinders or ellipsoids. Replay with the same flags.
+On a living-room snapshot this retained 28,098 triangles across 482
+fixtures and reduced the number of bounding boxes used as approximations
+from 488 to six. The fixed room still excludes movable subtrees.
+
+`python -m benchmarks.mesh path/to/mug.obj` checks an upright vessel
+with its opening over the z axis. It compares the time of the first
+contact to a sphere sweep and measures mean support over the last
+250 ms of a one-second drop at two timesteps. Pass multiple OBJ files
+to check the same conditions across assets.
+
 ```sh
 python -m benchmarks.room path/to/room/native.npz
 python -m benchmarks.room --freeze path/to/room/native.npz

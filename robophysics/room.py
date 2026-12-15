@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from .arm import _array
+from .mesh import TriangleMesh
 from .scene import Fixed, StaticScene
 
 
@@ -15,16 +16,25 @@ class Room:
     geometry_ids: tuple[int, ...]
     approximated: tuple[int, ...]
     movable: tuple[int, ...]
+    discarded_faces: int = 0
 
 
 def load_room(
-    path, *, origin=(0.0, 0.0, 0.0), yaw=0.0, freeze=False, approximate=False, friction=0.5
+    path,
+    *,
+    origin=(0.0, 0.0, 0.0),
+    yaw=0.0,
+    freeze=False,
+    approximate=False,
+    friction=0.5,
+    triangles=False,
 ):
     """Read a numeric NPZ without loading textures, pickles or a simulator.
 
     origin and yaw are the robot base pose in the source world. Movable
     geometry is excluded unless freeze is set. Mesh bounds, capsules,
-    ellipsoids and cylinders require explicit box approximation.
+    ellipsoids and cylinders require explicit box approximation. Set
+    triangles=True to retain the actual mesh surfaces instead of bounds.
     """
     origin = _array(origin, (3,))
     if not np.isfinite(yaw):
@@ -32,6 +42,7 @@ def load_room(
     c, s = np.cos(yaw), np.sin(yaw)
     base = np.array([[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]])
     shapes, indices, proxies, movable = [], [], [], []
+    discarded = 0
     with np.load(Path(path), allow_pickle=False) as f:
         kinds = f["geom_type"]
         size = f["geom_size"]
@@ -61,6 +72,7 @@ def load_room(
                 raise ValueError("Invalid body tree")
             moves[i] |= moves[parents[i]]
         mesh = None
+        surfaces = None
         bounds = {}
         for raw in np.flatnonzero(active):
             i = int(raw)
@@ -76,6 +88,62 @@ def load_room(
                 half = size[i]
             elif k == 2:
                 radius = size[i, 0]
+            elif triangles and k == 7:
+                if surfaces is None:
+                    surfaces = tuple(
+                        f[key]
+                        for key in (
+                            "geom_dataid",
+                            "mesh_vertadr",
+                            "mesh_vertnum",
+                            "mesh_vert",
+                            "mesh_faceadr",
+                            "mesh_facenum",
+                            "mesh_face",
+                        )
+                    )
+                ids, starts, counts, verts, first, sizes, facets = surfaces
+                j = ids[i]
+                if (
+                    ids.dtype.kind not in "iu"
+                    or j < 0
+                    or j >= len(starts)
+                    or starts.shape != counts.shape
+                    or first.shape != starts.shape
+                    or sizes.shape != first.shape
+                ):
+                    raise ValueError(f"Invalid mesh ID for geometry {i}")
+                v0, nv = int(starts[j]), int(counts[j])
+                f0, nf = int(first[j]), int(sizes[j])
+                if (
+                    min(v0, f0) < 0
+                    or nv < 3
+                    or nf < 1
+                    or v0 + nv > len(verts)
+                    or f0 + nf > len(facets)
+                ):
+                    raise ValueError(f"Invalid mesh range for geometry {i}")
+                v = verts[v0 : v0 + nv].astype(float)
+                faces = facets[f0 : f0 + nf]
+                if (
+                    v.shape != (nv, 3)
+                    or faces.shape != (nf, 3)
+                    or faces.dtype.kind not in "iu"
+                    or faces.min() < 0
+                    or faces.max() >= nv
+                ):
+                    raise ValueError(f"Invalid mesh arrays for geometry {i}")
+                a, b, c = v[faces].transpose(1, 0, 2)
+                keep = np.linalg.norm(np.cross(b - a, c - a), axis=1) >= 1e-13
+                discarded += int((~keep).sum())
+                world = v @ (base @ rot[i]).T + base @ (xyz - origin)
+                shapes.append(
+                    TriangleMesh(
+                        world, faces[keep], friction=friction, name=str(names[i]) or f"G{i}"
+                    )
+                )
+                indices.append(i)
+                continue
             elif approximate and k in (3, 4, 5, 7):
                 proxies.append(i)
                 if k == 7:
@@ -119,4 +187,4 @@ def load_room(
                 )
             )
             indices.append(i)
-    return Room(StaticScene(shapes), tuple(indices), tuple(proxies), tuple(movable))
+    return Room(StaticScene(shapes), tuple(indices), tuple(proxies), tuple(movable), discarded)

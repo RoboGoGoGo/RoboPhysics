@@ -6,6 +6,7 @@ import numpy as np
 
 from robophysics.mesh import TriangleMesh
 from robophysics.rigid import Body, step_bodies
+from robophysics.room import load_room
 from robophysics.scene import Fixed, StaticScene
 
 
@@ -14,6 +15,40 @@ def floor(z=0.0):
 
 
 class SurfaceTests(unittest.TestCase):
+    def test_room_mesh_ranges_apply_pose_and_preserve_openings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "native.npz"
+            fields = {
+                "geom_type": [7],
+                "geom_bodyid": [0],
+                "geom_contype": [1],
+                "geom_conaffinity": [0],
+                "geom_size": [[1, 1, 1]],
+                "geom_names": ["slope"],
+                "body_parentid": [0],
+                "body_jntnum": [0],
+                "geom_xpos": [[1, 0, 2]],
+                "geom_xmat": [np.eye(3)],
+                "geom_dataid": [0],
+                "mesh_vertadr": [1],
+                "mesh_vertnum": [3],
+                "mesh_faceadr": [0],
+                "mesh_facenum": [2],
+                "mesh_vert": [[0, 0, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                "mesh_face": [[0, 1, 2], [1, 1, 1]],
+            }
+            np.savez(path, **fields)
+            room = load_room(path, origin=(1, 0, 1), yaw=np.pi / 2, triangles=True)
+            self.assertEqual(room.approximated, ())
+            self.assertEqual(room.discarded_faces, 1)
+            d, k = room.scene.raycast([[0.1, -0.1, 2], [0.8, -0.8, 2]], [0, 0, -1])
+            np.testing.assert_allclose(d, [1, np.inf])
+            np.testing.assert_array_equal(k, [0, -1])
+            fields["mesh_face"] = [[0, 1, 3], [0, 0, 1]]
+            np.savez(path, **fields)
+            with self.assertRaisesRegex(ValueError, "mesh arrays"):
+                load_room(path, triangles=True)
+
     def test_obj_negative_indices_and_bad_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "shape.obj"
