@@ -30,16 +30,16 @@ def _stencil(position, dx):
 
 
 @njit(cache=True)
-def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity):
+def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity, tensile_limit):
     affine = np.empty((3, 3))
     mass = rho * volume
     for p in range(len(x)):
         ix, wx, rx = _stencil(x[p, 0], dx)
         iy, wy, ry = _stencil(x[p, 1], dx)
         iz, wz, rz = _stencil(x[p, 2], dx)
-        # No tensile pressure at the free surface. Dynamic viscosity uses
-        # the symmetric part of the velocity gradient.
-        pressure = bulk * max(1 / J[p] - 1, 0.0)
+        # Allow limited cohesion during expansion. The default leaves the
+        # free surface tensionless. Positive pressure is never capped.
+        pressure = max(bulk * (1 / J[p] - 1), -tensile_limit)
         scale = 4 * dt * volume * J[p] / dx**2
         for a in range(3):
             for b in range(3):
@@ -284,6 +284,7 @@ class Liquid:
         sound_speed=10.0,
         viscosity=1e-6,
         bed_drag=0.0,
+        tensile_limit=0.0,
         mesh_margin=None,
     ):
         if (
@@ -301,6 +302,9 @@ class Liquid:
         self.mesh_margin = dx / 2 if mesh_margin is None else float(mesh_margin)
         if not 0 <= self.mesh_margin < np.inf:
             raise ValueError("Expected a finite nonnegative mesh margin")
+        if not 0 <= tensile_limit < np.inf:
+            raise ValueError("Expected a finite nonnegative tensile limit in Pa")
+        self.tensile_limit = float(tensile_limit)
         self.dx = dx
         self.bed_drag = bed_drag
         self.extent = np.array(cells) * dx
@@ -380,6 +384,7 @@ class Liquid:
             self.density,
             self.density * self.sound_speed**2,
             self.density * self.viscosity,
+            self.tensile_limit,
         )
         reaction = _project(self._grid, self.dx, dt, g, data, mobility, self.bed_drag, solids)
         if membrane is not None:

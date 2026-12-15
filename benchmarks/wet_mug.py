@@ -12,7 +12,7 @@ from robophysics.rigid import Body, step_bodies
 from robophysics.solid import Solid
 
 
-def drop(path, n, subdivision, margin=None):
+def drop(path, n, subdivision, margin=None, tensile_limit=0.0):
     if n < 4 or subdivision < 1:
         raise ValueError("Use at least four cells per width and a positive time subdivision")
     mesh = TriangleMesh.from_obj(path)
@@ -24,7 +24,14 @@ def drop(path, n, subdivision, margin=None):
     floor = mesh.vertices[:, 2].min()
     cup = Body(0.24, solid.center, solid=solid)
     points = [0.005, -0.011, 0.024] + (np.indices((2 * n,) * 3).reshape(3, -1).T + 0.5) * dx / 2
-    water = Liquid(points - origin, (dx / 2) ** 3, (8 * n, 8 * n, 7 * n), dx, mesh_margin=margin)
+    water = Liquid(
+        points - origin,
+        (dx / 2) ** 3,
+        (8 * n, 8 * n, 7 * n),
+        dx,
+        mesh_margin=margin,
+        tensile_limit=tensile_limit,
+    )
     steps = 320 * n * subdivision
     dt = 0.16 / steps
     impulse = support = peak_error = peak_drift = 0.0
@@ -52,6 +59,7 @@ def drop(path, n, subdivision, margin=None):
     rate = (completed - 1) / (perf_counter() - start) if completed > 1 else None
     return {
         "cells_per_width": n,
+        "tensile_limit_Pa": tensile_limit,
         "mesh_margin_m": water.mesh_margin,
         "error": error,
         "duration_s": completed * dt,
@@ -73,11 +81,12 @@ if __name__ == "__main__":
     parser.add_argument("--cells", nargs="+", type=int, default=[4, 6, 8])
     parser.add_argument("--subdivide", nargs="+", type=int, default=[1, 2])
     parser.add_argument("--margin", type=float, help="Mesh margin in metres (default half a cell)")
+    parser.add_argument("--tensile-limit", type=float, default=0.0, help="Maximum tension in Pa")
     args = parser.parse_args()
     failed = False
     for n in args.cells:
         for factor in args.subdivide:
-            row = drop(args.porcelain_mug_col_obj, n, factor, args.margin)
+            row = drop(args.porcelain_mug_col_obj, n, factor, args.margin, args.tensile_limit)
             print(json.dumps(row, allow_nan=False), flush=True)
             failed |= row["error"] is not None
     raise SystemExit(int(failed))

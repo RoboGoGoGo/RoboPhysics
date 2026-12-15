@@ -876,7 +876,7 @@ rigid contacts and robot control use separate solvers.
 
 `robophysics.liquid.Liquid` advances equal-mass material points on a dense
 Cartesian grid with quadratic affine particle-in-cell (APIC) transfers.
-The stress uses compression-only pressure, an artificial sound speed and
+By default the stress uses compression-only pressure, an artificial sound speed and
 Newtonian viscosity. Tank walls and moving spherical boundaries are free-slip.
 
 ```python
@@ -1003,6 +1003,33 @@ affine momentum transfer across grid nodes and accumulate the velocity
 gradient locally. A separate 250-step comparison at 130 µs with 8,192
 particles reproduced all four particle state arrays exactly. Timings
 exclude rigid contacts, flexible surfaces and rendering.
+
+### Optional cohesion during expansion
+
+Set `Liquid(..., tensile_limit=100.0)` to allow pressure down to −100 Pa.
+The pressure law is `max(density * sound_speed**2 * (1/J - 1), -tensile_limit)`
+where `J` is the local volume ratio. The default is zero. The optional
+negative pressure resists expansion and can affect breakup or cause
+clumping. It leaves compressive pressure unchanged. Treat the limit as
+an experimental numerical setting. It has no calibration as a material
+property and does not model surface tension.
+
+Add `--tensile-limit 100` to the liquid, impact, wet_mug or column benchmark
+commands to reproduce these comparisons. The value was chosen after
+testing several limits on the coarse vessel case.
+
+| Test | Default peak volume drift | Peak drift with 100 Pa limit |
+| --- | ---: | ---: |
+| Vessel drop, six grid and timestep combinations | 13.6–28.0% in five runs, one stopped | 0.76–1.36% in all six |
+| Box entry, eight cells per width, 125 µs | 7.24% | 3.59% |
+| Free column, 8,192 particles, 120 ms | 0.21% | 0.31% |
+
+The vessel runs with the limit enabled all reached 160 ms without a
+particle crossing below the base plane. Mean table forces ranged from
+2.420 to 2.433 N. On the two measured columns below with zero bed drag,
+the change in relative front error was under 0.12 percentage points at
+each resolution. Lower volume drift alone gives little evidence for
+better front prediction.
 
 ### Comparison with measured liquid fronts
 

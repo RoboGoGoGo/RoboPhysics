@@ -49,6 +49,27 @@ class LiquidTests(unittest.TestCase):
         np.testing.assert_allclose(water.v.sum(axis=0), 0.0, atol=1e-12)
         self.assertGreater(np.sum((water.x - water.x.mean(axis=0)) * water.v), 0.0)
 
+    def test_bounded_tension_only_affects_expansion(self):
+        def response(ratio, limit):
+            water = Liquid(block().x, 0.005**3, (12, 12, 12), 0.01, tensile_limit=limit)
+            water.ratio.fill(ratio)
+            water.step(0.0001, gravity=(0, 0, 0))
+            np.testing.assert_allclose(water.v.sum(axis=0), 0, atol=1e-14)
+            return water.v
+
+        # At 2% expansion both limits bind. The velocity increment is
+        # proportional to the cap and directed toward the center.
+        inward = response(1.02, 100)
+        self.assertLess(np.sum(inward * (block().x - 0.045)), 0)
+        np.testing.assert_allclose(response(1.02, 50), inward / 2, atol=1e-15)
+        np.testing.assert_array_equal(response(1.02, 0), 0)
+        np.testing.assert_array_equal(response(0.98, 0), response(0.98, 100))
+        # At 0.01% expansion the uncapped tensile stress is below both limits.
+        np.testing.assert_array_equal(response(1.0001, 50), response(1.0001, 100))
+        for bad in (-1, np.inf, np.nan):
+            with self.assertRaisesRegex(ValueError, "tensile"):
+                response(1, bad)
+
     def test_reaction(self):
         water = block()
         b = Boundary((0.02, 0.045, 0.045), 0.025, (0.2, 0.0, 0.0))
