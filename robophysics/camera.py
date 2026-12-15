@@ -17,7 +17,7 @@ class Frame(NamedTuple):
 
 @njit(cache=True)
 def _triangle(a, b, c, focal, colors, label, rgb, depth, labels):
-    height, width = depth.shape
+    height, width = labels.shape
     # Pixel centers have integer coordinates.
     cx, cy = (width - 1) * 0.5, (height - 1) * 0.5
     x0, y0 = cx + focal * a[0] / a[2], cy + focal * a[1] / a[2]
@@ -38,7 +38,10 @@ def _triangle(a, b, c, focal, colors, label, rgb, depth, labels):
         v = (left - x0) * dv + (py - y0) * (x1 - x0) / area
         for px in range(left, right + 1):
             w = 1.0 - u - v
-            if min(u, v, w) >= -1.0e-10:
+            if depth is None:
+                if min(u, v, w) >= -1.0e-10:
+                    labels[py, px] = 1
+            elif min(u, v, w) >= -1.0e-10:
                 z = 1.0 / (w / a[2] + u / b[2] + v / c[2])
                 if z < depth[py, px]:
                     depth[py, px] = z
@@ -59,16 +62,21 @@ def _draw(points, faces, colors, ids, focal, near, light, rgb, depth, labels):
         if max(a[2], b[2], c[2]) < near:
             continue
         # Double-sided shading supports open and folded cloth.
-        normal = _cross(b - a, c - a)
+        ab = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        ac = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+        normal = _cross(ab, ac)
         length = np.sqrt(_dot(normal, normal))
         if length < 1.0e-15:
             continue
-        sign = -1.0 if _dot(normal, a) > 0.0 else 1.0
-        brightness = 0.71 + 0.34 * max(0.0, sign * _dot(normal, light) / length)
-        for channel in range(3):
-            color[channel] = min(255.0, brightness * colors[f, channel] + 0.5)
+        label = 1
+        if colors is not None:
+            sign = -1.0 if _dot(normal, a) > 0.0 else 1.0
+            brightness = 0.71 + 0.34 * max(0.0, sign * _dot(normal, light) / length)
+            for channel in range(3):
+                color[channel] = min(255.0, brightness * colors[f, channel] + 0.5)
+            label = ids[f]
         if min(a[2], b[2], c[2]) >= near:
-            _triangle(a, b, c, focal, color, ids[f], rgb, depth, labels)
+            _triangle(a, b, c, focal, color, label, rgb, depth, labels)
             continue
         # Clip the polygon against the near plane before dividing by depth.
         count = 0
@@ -86,7 +94,7 @@ def _draw(points, faces, colors, ids, focal, near, light, rgb, depth, labels):
             p = q
         for m in range(2, count):
             _triangle(
-                clipped[0], clipped[m - 1], clipped[m], focal, color, ids[f], rgb, depth, labels
+                clipped[0], clipped[m - 1], clipped[m], focal, color, label, rgb, depth, labels
             )
 
 
@@ -146,6 +154,23 @@ class Pinhole:
             raise ValueError("Expected finite pixel coordinates with positive depth")
         rays = (p[..., :2] - self.center) / self.focal
         return np.concatenate((rays * p[..., 2:], p[..., 2:]), axis=-1) @ self.basis + self.eye
+
+    def _coverage(self, vertices, faces):
+        """Silhouette of prevalidated geometry. Planar shadows need no color or depth."""
+        mask = np.zeros((self.height, self.width), np.uint8)
+        _draw(
+            (vertices - self.eye) @ self.basis.T,
+            faces,
+            None,
+            None,
+            self.focal,
+            self.near,
+            self.light,
+            None,
+            None,
+            mask,
+        )
+        return mask
 
     def render(self, vertices, faces, colors, instances, *, samples=1):
         """Rasterize indexed triangles with per-face RGB and positive instance IDs.

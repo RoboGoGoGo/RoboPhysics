@@ -49,6 +49,8 @@ class CameraTests(unittest.TestCase):
         self.assertEqual(front.instance[32, 32], 2)
         self.assertGreaterEqual(front.depth[32, 32], 0.1)
         np.testing.assert_array_equal(front.instance, reverse.instance)
+        mask = self.cam._coverage(np.array(vertices), np.array([[0, 1, 2], [3, 4, 5]]))
+        np.testing.assert_array_equal(mask, front.instance > 0)
         np.testing.assert_allclose(front.depth, reverse.depth, atol=1e-6)
         with self.assertRaises(ValueError):
             self.render(vertices, [[1, 2, 6]], [2])

@@ -222,10 +222,7 @@ class PandaCamera:
             heights = world[:, 2] - self.env.floor
             cast = self.casters[np.max(heights[self.casters], axis=1) > 0]
             shadow = world - np.maximum(0.0, heights[:, None]) * light / light[2]
-            shade = self.camera.render(
-                shadow, cast, np.zeros((len(cast), 3), np.uint8), np.ones(len(cast), np.uint16)
-            )
-            mask = np.pad(shade.instance, 1)
+            mask = np.pad(self.camera._coverage(shadow, cast), 1)
             overlap = sum(
                 mask[i : i + self.camera.height, j : j + self.camera.width]
                 for i in range(3)
