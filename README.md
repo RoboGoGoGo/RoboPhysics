@@ -171,7 +171,37 @@ contacts. If collision primitives are absent, the probe list is empty.
 Select `geometry="visual"` explicitly to derive proxies from visual
 primitives or `geometry="none"` to skip geometry. The reader rejects
 mesh collision geometry, mimic joints, floating bases and closed chains.
-Continuous joints wrap freely and require speed and effort limits.
+Continuous joints have unbounded angles and require speed and effort limits.
+
+### Batched joint motion
+
+Use `joint_rollout` to screen many free-space command sequences with joint
+limits and dry friction. URDF models also check effort and speed bounds.
+The solver computes inverse mass columns when a joint needs a correction.
+If simultaneous stops leave a residual, it solves the active bounds
+together in the mass metric.
+
+```python
+from robophysics.joint_batch import joint_rollout
+
+# q0 and v0 are [batch, joint]. Efforts are [batch, step, joint].
+states = joint_rollout(robot, q0, v0, efforts, 0.001, refresh=1)
+```
+
+The output has shape `[batch, step, 2, joint]` for positions and velocities.
+Collision and material interaction are excluded. Recheck selected actions
+with `robot.step` and the actual scene. Larger `refresh` values reuse the
+mass factorization, gravity and velocity bias over several steps. Commands,
+joint damping and joint constraints update every step. Measure approximation
+error on the robot and speed range of interest before choosing a value.
+
+```sh
+OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=4 python -m benchmarks.joints path/to/robot.urdf
+```
+
+This times five warm batches of 128 trajectories with 128 steps each.
+The benchmark checks one trajectory against individual steps and checks
+all joint bounds. It reports errors relative to refreshing every step.
 
 ### Accuracy and throughput
 

@@ -6,6 +6,7 @@ from itertools import product
 import numpy as np
 
 from ._backend import njit
+from ._bounds import _resolve, _unresolved
 from ._collision import distance as shape_distance
 from ._collision import manifold, overlapping_pairs
 from ._math import _cross, _dot
@@ -296,6 +297,8 @@ def _solve(
             for k in range(len(dry)):
                 v[k] += joint_inv[k, j] * (new - stops[j])
             stops[j] = new
+    if _unresolved(v, lower, upper, stops):
+        _resolve(v, lower, upper, joint_inv, stops)
     return impulses, spin
 
 
