@@ -1,6 +1,6 @@
 # RoboPhysics
 
-RoboPhysics simulates articulated robots, rigid payloads, thin sheets and fluids
+RoboPhysics simulates mechanisms, robots, rigid bodies, elastic solids, sheets and fluids
 in Python using SI units. The core requires NumPy. The optional CPU backend
 compiles the same functions with Numba.
 
@@ -920,6 +920,69 @@ error was 1.43e-6 relative to integrated weight. Timing includes probe
 motion and impulse accumulation after graph capture. The probes receive
 no dynamic feedback. This measures isolated payloads and excludes
 articulated dynamics, rendering and transfers to the host.
+
+### Independent CUDA worlds for spheres, elastic solids and liquids
+
+Install `.[fast,cuda]` and initialize a CPU template. Each CUDA batch
+copies its template and adds a leading world dimension to the state.
+Vary forces, poses or initial speeds by updating individual rows.
+
+```python
+from robophysics.cuda_elastic import CudaElastic
+from robophysics.elastic import Elastic, SoftBody
+
+pad = SoftBody.block([0.08, 0.04, 0.02], [8, 4, 2], Elastic.blatz_ko(120, 30000))
+pad.pinned[:] = pad.rest[:, 0] == 0
+batch = CudaElastic(pad, worlds=512, dt=0.5 * pad.max_dt)
+batch.capture()
+batch.forces[0, -1, 2] = -0.01
+for _ in range(100):
+    batch.step(check=False)
+assert not batch.invalid.any()
+print(batch.x[0, -1].cpu())
+```
+
+- `CudaSpheres(bodies, worlds, dt, floor=0)` in `robophysics.cuda_spheres`
+  accepts spherical `Body` instances. A Triton solver handles pair impulses,
+  friction, spin and floor collisions. Each row of `impulse` covers floor
+  contacts in body order, then pairs in lexicographic order acting on the
+  higher index. Set `force` and `torque` in world coordinates. Pair storage
+  scales quadratically. Use small groups and refine fast impacts.
+- `CudaElastic` shares the CPU tetrahedral laws, pin targets, nodal
+  `forces`, floor friction and reaction impulses. Connectivity and material
+  are common to all worlds.
+- `CudaLiquid(water, worlds, dt)` in `robophysics.cuda_liquid` takes a
+  `Liquid` template. Triton transfers particles to and from dense grids.
+  It includes tank walls, pressure, viscosity, optional tension and bed
+  drag. State tensors are `x`, `v`, `gradient` and `ratio`.
+
+These batches advance separately. Use the CPU solvers for joint mechanisms
+and liquid interactions with other bodies. Update tensor contents in place.
+`capture()` records the fixed step on a CUDA graph without advancing.
+`step()` raises after freezing an invalid world while valid worlds continue.
+With `check=False`, inspect `invalid` before consuming outputs. Restore the
+affected rows and clear their flags before resuming. Floating-point atomic
+sums can vary in their last bits.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.cuda_materials
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.cuda_materials --precision float64
+```
+
+One float32 run on an RTX A6000 used PyTorch 2.7.1 and Triton 3.3.1.
+Timing covers 100 steps after capture and one warm-up step. Rates sum
+over all worlds. The last column compares every world's final positions
+with a matching CPU rollout. All worlds finished.
+
+| World contents | Worlds | World steps/s | Max coordinate difference (m) |
+| --- | ---: | ---: | ---: |
+| Three stacked spheres, 32 iterations | 8,192 | 16,860,872 | 2.15e-8 |
+| Cantilever with 384 foam tetrahedra | 512 | 128,774 | 3.58e-8 |
+| Collapsing column with 1,024 particles | 64 | 104,055 | 6.86e-8 |
+
+The throughput numbers exclude rendering, transfers to the host and
+compilation. CPU agreement checks implementation consistency on short
+trajectories. It does not establish accuracy against real materials.
 
 ### CUDA periodic flow
 
