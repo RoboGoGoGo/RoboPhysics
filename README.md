@@ -56,3 +56,58 @@ the factored mass matrix and gravity and velocity bias across the specified
 number of steps. Torques and damping still change every step. Check trajectory
 error on the intended workload before using this approximation. Agreement in
 free space does not establish contact accuracy or real-world performance.
+
+## Cloth and paper
+
+`Sheet(vertices, faces, material)` in `robophysics.sheet` takes an oriented
+triangle mesh with vertices in metres and zero-based indices. Vertex masses
+come from incident triangle areas. XPBD constraints penalize edge extension
+and signed dihedral bending. Set a finite yield angle for permanent folds.
+
+```python
+from robophysics.sheet import Material, Sheet
+from robophysics.flow import Current
+
+material = Material(areal_mass=0.08, thickness=0.0001, stretch=1000,
+                    bending=0.005, yield_angle=0.3)
+sheet = Sheet(vertices, faces, material)
+sheet.pinned[gripped_indices] = True
+wind = Current(density=1.2, velocity=(0, 0, 2))
+sheet.targets[gripped_indices] = next_positions
+sheet.step(0.001, iterations=8, floor=0, fluid=wind)
+```
+
+The example coefficients are illustrative. Calibrate stiffness for the
+mesh resolution and material. Stretch is in N/m, bending in N m/rad, yield
+in radians and areal mass in kg/m². Omitting yield gives elastic bending.
+The current implementation supports driven pins and a frictionless horizontal
+floor. It lacks self-contact, tearing, anisotropy and fiber-scale models.
+Pins prescribe motion and imply an existing attachment.
+
+## Air and liquid
+
+`robophysics.flow` provides two levels of approximation. Both use quadratic
+drag normal to each triangle and hydrostatic buoyancy based on displaced
+thickness. Neither resolves a boundary layer or models absorption.
+
+* `Current` prescribes uniform velocity. An optional fixed horizontal level
+  applies loads only to triangles whose centroids are submerged.
+* `Fluid(shape, dx, dt, density, viscosity, velocity)` evolves a periodic 3D
+  single-phase flow with a D3Q19 lattice Boltzmann solver and BGK relaxation.
+  Use density in kg/m³, kinematic viscosity in m²/s, cell width in m and
+  timestep in seconds. Velocity may be a vector or an array of shape
+  `(nx, ny, nz, 3)`. `fields()` returns density and velocity at cell centers.
+  `step()` advances the grid alone. Passing it to `sheet.step` instead advances
+  both once, interpolating velocities and returning drag to the same eight
+  cells. Buoyancy is an external hydrostatic load.
+
+Choose a low lattice speed (well below 0.1 cells per step) and check grid
+and timestep convergence. The relaxation time in steps is
+`0.5 + 3 * viscosity * dt / dx**2`. Values very near 0.5 can be unstable.
+The periodic solver models a filled domain. Free surfaces, air-liquid
+interfaces, splashing, compressible gas dynamics and turbulence closures
+are outside its scope.
+
+The local checks include a finite-difference hinge gradient, plastic memory,
+neutral buoyancy, shear-wave decay, conservation of fluid mass, and drag
+momentum exchange between the sheet and grid.
