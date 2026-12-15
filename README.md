@@ -48,8 +48,12 @@ OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=8 python -m benchmarks.arm path/to/robo
 The benchmark samples 64 initial states and torque sequences with seed 42.
 It compares poses, accelerations and 200 steps of motion against MuJoCo with
 constraints and actuation disabled and explicit damping. It fails on a mismatch
-in full mode. Timings are median warm throughput over five batches including
-trajectory output. They exclude model import and compilation.
+in full mode. Timings compare the native MuJoCo rollout pool with RoboPhysics
+using the same thread count (`--threads`, default 8), reporting median warm
+throughput over five batches including trajectory output. They exclude model
+import and compilation. MuJoCo returns extra time and sensor channels where
+applicable. Only joint states are compared. Wall-clock results depend on the
+host and workload.
 
 At `refresh=1` the solver rebuilds dynamics every step. Larger values reuse
 the factored mass matrix and gravity and velocity bias across the specified

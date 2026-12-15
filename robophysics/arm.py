@@ -47,9 +47,48 @@ class Arm(NamedTuple):
                    model.dof_damping.copy(), model.opt.gravity.copy())
 
 
+# Fixed-size tuples keep the three-vector arithmetic in registers in compiled
+# mode. Avoid allocating NumPy temporaries inside the body and ancestor loops.
+@njit(cache=True)
+def _vec(a):
+    return a[0], a[1], a[2]
+
+
 @njit(cache=True)
 def _cross(a, b):
-    return np.array((a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]))
+    return a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]
+
+
+@njit(cache=True)
+def _dot(a, b):
+    return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]
+
+
+@njit(cache=True)
+def _add(a, b):
+    return a[0]+b[0], a[1]+b[1], a[2]+b[2]
+
+
+@njit(cache=True)
+def _scale(a, s):
+    return a[0]*s, a[1]*s, a[2]*s
+
+
+@njit(cache=True)
+def _mv(A, v):
+    return _dot(A[0], v), _dot(A[1], v), _dot(A[2], v)
+
+
+@njit(cache=True)
+def _transpose(A):
+    return ((A[0][0], A[1][0], A[2][0]), (A[0][1], A[1][1], A[2][1]),
+            (A[0][2], A[1][2], A[2][2]))
+
+
+@njit(cache=True)
+def _mul(A, B):
+    T = _transpose(B)
+    return _mv(T, A[0]), _mv(T, A[1]), _mv(T, A[2])
 
 
 @njit(cache=True)
@@ -57,65 +96,76 @@ def _rotate(axis, angle):
     x, y, z = axis
     s, c = np.sin(angle), np.cos(angle)
     d = 1 - c
-    return np.array(((c+x*x*d, x*y*d-z*s, x*z*d+y*s),
-                     (x*y*d+z*s, c+y*y*d, y*z*d-x*s),
-                     (x*z*d-y*s, y*z*d+x*s, c+z*z*d)))
+    return ((c+x*x*d, x*y*d-z*s, x*z*d+y*s),
+            (x*y*d+z*s, c+y*y*d, y*z*d-x*s),
+            (x*z*d-y*s, y*z*d+x*s, c+z*z*d))
 
 
 @njit(cache=True)
-def _terms(m, q, v):
-    """Project link inertia and zero-qdd inertial wrenches into joint space."""
-    nb, n = len(m.mass), len(q)
+def _workspace(n, nb):
     R = np.empty((nb, 3, 3))
     R[0] = np.eye(3)
-    origin = np.zeros((nb, 3))
-    omega = np.zeros((nb, 3))
-    alpha = np.zeros((nb, 3))
-    accel = np.zeros((nb, 3))
-    accel[0] = -m.gravity
-    axis = np.empty((n, 3))
-    jac = np.empty((n, 3))
-    mass = np.diag(m.armature)
-    bias = np.zeros(n)
-    for i in range(1, nb):
-        p, j = m.parent[i], m.joint[i]
-        offset = R[p] @ m.offset[i]
-        origin[i] = origin[p] + offset
-        accel[i] = (accel[p] + _cross(alpha[p], offset)
-                    + _cross(omega[p], _cross(omega[p], offset)))
-        R[i] = R[p] @ m.rotation[i]
-        omega[i] = omega[p]
-        alpha[i] = alpha[p]
-        if j >= 0:
-            axis[j] = R[i] @ m.axis[j]
-            R[i] = R[i] @ _rotate(m.axis[j], q[j])
-            omega[i] += axis[j] * v[j]
-            alpha[i] += _cross(omega[p], axis[j]) * v[j]
+    return (np.empty((n, n)), np.empty(n), np.zeros((nb, 3)), R,
+            np.zeros((nb, 3)), np.zeros((nb, 3)), np.empty((nb, 3)),
+            np.empty((n, 3)), np.empty((n, 3)))
 
-        r = R[i] @ m.com[i]
-        I = R[i] @ m.inertia[i] @ R[i].T
-        force = m.mass[i] * (accel[i] + _cross(alpha[i], r)
-                             + _cross(omega[i], _cross(omega[i], r)))
-        moment = I @ alpha[i] + _cross(omega[i], I @ omega[i])
+
+@njit(cache=True)
+def _terms(m, q, v, work):
+    """Project link inertia and zero-qdd inertial wrenches into joint space."""
+    mass, bias, origin, R, omega, alpha, accel, axis, jac = work
+    for k in range(3):
+        accel[0, k] = -m.gravity[k]
+    for j in range(len(q)):
+        bias[j] = 0.
+        for k in range(len(q)):
+            mass[j, k] = m.armature[j] if j == k else 0.
+    for i in range(1, len(m.mass)):
+        p, j = m.parent[i], m.joint[i]
+        Rp = _vec(R[p][0]), _vec(R[p][1]), _vec(R[p][2])
+        offset = _mv(Rp, m.offset[i])
+        point = _add(origin[p], offset)
+        w, dw = _vec(omega[p]), _vec(alpha[p])
+        acc = _add(accel[p], _add(_cross(dw, offset), _cross(w, _cross(w, offset))))
+        rot = _mul(Rp, m.rotation[i])
+        if j >= 0:
+            direction = _mv(rot, m.axis[j])
+            for k in range(3):
+                axis[j, k] = direction[k]
+            rot = _mul(rot, _rotate(m.axis[j], q[j]))
+            relative = _scale(direction, v[j])
+            dw = _add(dw, _cross(w, relative))
+            w = _add(w, relative)
+        for k in range(3):
+            origin[i, k], omega[i, k], alpha[i, k], accel[i, k] = point[k], w[k], dw[k], acc[k]
+            for l in range(3):
+                R[i, k, l] = rot[k][l]
+
+        r = _mv(rot, m.com[i])
+        center = _add(point, r)
+        I = _mul(_mul(rot, m.inertia[i]), _transpose(rot))
+        force = _scale(_add(acc, _add(_cross(dw, r), _cross(w, _cross(w, r)))), m.mass[i])
+        moment = _add(_mv(I, dw), _cross(w, _mv(I, w)))
         # Walk from the link to the root. Descendant columns are ready first.
         a = i
         while a:
             j = m.joint[a]
             if j >= 0:
-                jac[j] = _cross(axis[j], origin[i] + r - origin[a])
-                bias[j] += jac[j] @ force + axis[j] @ moment
-                angular = I @ axis[j]
+                linear = _cross(axis[j], _add(center, _scale(origin[a], -1.)))
+                for k in range(3):
+                    jac[j, k] = linear[k]
+                bias[j] += _dot(linear, force) + _dot(axis[j], moment)
+                angular = _mv(I, axis[j])
                 b = i
                 while True:
                     k = m.joint[b]
                     if k >= 0:
-                        mass[j, k] += m.mass[i] * (jac[j] @ jac[k]) + angular @ axis[k]
+                        mass[j, k] += m.mass[i] * _dot(linear, jac[k]) + _dot(angular, axis[k])
                         mass[k, j] = mass[j, k]
                     if b == a:
                         break
                     b = m.parent[b]
             a = m.parent[a]
-    return mass, bias, origin, R
 
 
 @njit(cache=True)
@@ -150,16 +200,21 @@ def _solve(L, rhs):
 def _batch(m, q, v, tau, dt, refresh, out):
     for b in prange(len(q)):
         x, u = q[b].copy(), v[b].copy()
+        work = _workspace(len(x), len(m.mass))
+        L, bias = work[0], work[1]
+        a = np.empty_like(x)
         for start in range(0, tau.shape[1], refresh):
-            L, bias, _, _ = _terms(m, x, u)
+            _terms(m, x, u, work)
             _factor(L)
             for t in range(start, min(start + refresh, tau.shape[1])):
-                a = tau[b, t] - bias - m.damping * u
+                for j in range(len(x)):
+                    a[j] = tau[b, t, j] - bias[j] - m.damping[j] * u[j]
                 _solve(L, a)
-                u += dt * a
-                x += dt * u
-                out[b, t, 0] = x
-                out[b, t, 1] = u
+                for j in range(len(x)):
+                    u[j] += dt * a[j]
+                    x[j] += dt * u[j]
+                    out[b, t, 0, j] = x[j]
+                    out[b, t, 1, j] = u[j]
 
 
 def _array(x, shape):
@@ -190,7 +245,9 @@ def dynamics(model, q, velocity):
     _validate(model)
     shape = (len(model.armature),)
     v = _array(velocity, shape)
-    mass, bias, origins, rotations = _terms(model, _array(q, shape), v)
+    work = _workspace(shape[0], len(model.mass))
+    _terms(model, _array(q, shape), v, work)
+    mass, bias, origins, rotations = work[:4]
     return mass, bias + model.damping * v, origins, rotations
 
 

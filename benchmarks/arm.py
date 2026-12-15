@@ -4,6 +4,7 @@ import json
 from time import perf_counter
 
 import mujoco as mj
+from mujoco import rollout as mj_rollout
 import numpy as np
 
 from robophysics.arm import Arm, dynamics, rollout
@@ -11,6 +12,7 @@ from robophysics.arm import Arm, dynamics, rollout
 
 def reference(model, q, v, tau, dt):
     model.opt.disableflags |= (mj.mjtDisableBit.mjDSBL_CONSTRAINT
+                               | mj.mjtDisableBit.mjDSBL_CONTACT
                                | mj.mjtDisableBit.mjDSBL_ACTUATION
                                | mj.mjtDisableBit.mjDSBL_EULERDAMP)
     model.opt.integrator = mj.mjtIntegrator.mjINT_EULER
@@ -36,6 +38,15 @@ def reference(model, q, v, tau, dt):
     return out, np.max(errors, axis=0)
 
 
+def throughput(run, count):
+    elapsed = []
+    for _ in range(5):
+        start = perf_counter()
+        run()
+        elapsed.append(perf_counter() - start)
+    return int(count / np.median(elapsed))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("xml")
@@ -43,7 +54,12 @@ def main():
     parser.add_argument("--steps", type=int, default=200)
     parser.add_argument("--dt", type=float, default=0.001)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--threads", type=int, default=8)
     args = parser.parse_args()
+    import numba
+    numba.set_num_threads(args.threads)
+    if numba.config.DISABLE_JIT:
+        raise RuntimeError("Enable JIT to compare parallel throughput")
     model = mj.MjModel.from_xml_path(args.xml)
     arm = Arm.from_mujoco(model)
     rng = np.random.default_rng(args.seed)
@@ -59,19 +75,26 @@ def main():
                           max_position_error_m=errors[1], max_rotation_matrix_error=errors[2])))
     if not np.all(errors < 1e-8):
         raise RuntimeError("Forward dynamics mismatch")
+    data = [mj.MjData(model) for _ in range(args.threads)]
+    initial = np.column_stack((np.zeros(args.batch), q, v, np.zeros((args.batch, model.na))))
+    count = args.batch * args.steps
+    with mj_rollout.Rollout(nthread=args.threads) as pool:
+        def baseline():
+            return pool.rollout(model, data, initial, tau,
+                                control_spec=mj.mjtState.mjSTATE_QFRC_APPLIED)[0]
+        np.testing.assert_allclose(baseline()[:, :, 1:1+2*model.nv],
+                                   ref.reshape(args.batch, args.steps, -1), atol=1e-9)
+        print(json.dumps(dict(engine="mujoco", version=mj.__version__, threads=args.threads,
+                              steps_s=throughput(baseline, count))))
     for refresh in (1, 2, 4, 8):
         def run():
             return rollout(arm, q, v, tau, args.dt, refresh)
         states = run()
         if refresh == 1:
             np.testing.assert_allclose(states, ref, rtol=1e-8, atol=1e-9)
-        elapsed = []
-        for _ in range(5):
-            start = perf_counter()
-            run()
-            elapsed.append(perf_counter() - start)
         diff = states[:, :, 0] - ref[:, :, 0]
-        print(json.dumps(dict(refresh=refresh, steps_s=int(args.batch * args.steps / np.median(elapsed)),
+        print(json.dumps(dict(engine="robophysics", threads=numba.get_num_threads(),
+                              refresh=refresh, steps_s=throughput(run, count),
                               rms_rad=np.sqrt(np.mean(diff**2)), max_rad=np.max(abs(diff)))))
 
 
