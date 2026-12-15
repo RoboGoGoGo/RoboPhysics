@@ -1,0 +1,258 @@
+"""Two-way coupling between moving robot links and a triangle sheet."""
+
+from dataclasses import dataclass
+from typing import NamedTuple
+
+import numpy as np
+
+from .arm import _array, _validate, dynamics
+from ._backend import njit
+from ._math import _add, _cross, _dot, _mv, _scale
+
+
+@dataclass(frozen=True)
+class Sphere:
+    body: int
+    center: tuple[float, float, float]  # local offset in the body frame
+    radius: float
+    friction: float = 0.5
+
+
+@dataclass(frozen=True)
+class Contact:
+    sphere: int
+    face: int
+    normal: np.ndarray
+    impulse: np.ndarray  # N s delivered to the sheet
+
+
+@njit(cache=True)
+def _closest(triangle, p):
+    """Barycentric coordinates of the closest point, including edge regions."""
+    a, b, c = triangle
+    e, f = b - a, c - a
+    n = _cross(e, f)
+    nn = _dot(n, n)
+    if nn < 1e-26:
+        raise ValueError("Degenerate contact triangle")
+    u = _dot(_cross(p - a, f), n) / nn
+    v = _dot(_cross(e, p - a), n) / nn
+    if min(u, v, 1 - u - v) >= 0:
+        return np.array([1 - u - v, u, v])
+    best = np.inf
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        direction = triangle[j] - triangle[i]
+        t = min(1., max(0., (p - triangle[i]) @ direction / (direction @ direction)))
+        d = triangle[i] + t * direction - p
+        if d @ d < best:
+            best = d @ d
+            weights = np.zeros(3)
+            weights[i], weights[j] = 1 - t, t
+    return weights
+
+
+def point_jacobian(arm, origins, rotations, body, point):
+    """Map joint velocities to world velocity at a point fixed to one body."""
+    _validate(arm)
+    nb = len(arm.mass)
+    if not isinstance(body, (int, np.integer)) or not 0 <= body < nb:
+        raise ValueError("Invalid body index")
+    return _jacobian(arm, _array(origins, (nb, 3)), _array(rotations, (nb, 3, 3)),
+                     int(body), _array(point, (3,)))
+
+
+@njit(cache=True)
+def _jacobian(arm, origins, rotations, body, point):
+    J = np.zeros((3, len(arm.axis)))
+    while body:
+        j = arm.joint[body]
+        if j >= 0:
+            axis = _mv(rotations[body], arm.axis[j])
+            col = axis if arm.slide[j] else _cross(axis, point - origins[body])
+            for k in range(3):
+                J[k, j] = col[k]
+        body = arm.parent[body]
+    return J
+
+
+class _Rows(NamedTuple):
+    face: np.ndarray
+    weights: np.ndarray
+    weighted: np.ndarray
+    normal: np.ndarray
+    gap: np.ndarray
+    jac: np.ndarray
+    response: np.ndarray
+    kn: np.ndarray
+    kt: np.ndarray
+    multiplier: np.ndarray
+
+
+@njit(cache=True)
+def _prepare(arm, origins, rotations, body, center, radius, pad_radius, inv, dq, x, predicted, faces, w):
+    J = _jacobian(arm, origins, rotations, body, center)
+    target = center + J @ dq
+    lo = np.minimum(center, target) - radius
+    hi = np.maximum(center, target) + radius
+    candidates = np.empty(len(faces), dtype=np.int64)
+    count = 0
+    for f in range(len(faces)):
+        a, b, c = faces[f]
+        for k in range(3):
+            if (min(x[a,k], x[b,k], x[c,k], predicted[a,k], predicted[b,k], predicted[c,k]) > hi[k]
+                    or max(x[a,k], x[b,k], x[c,k], predicted[a,k], predicted[b,k], predicted[c,k]) < lo[k]):
+                break
+        else:
+            candidates[count] = f
+            count += 1
+
+    rows = _Rows(np.empty(count, dtype=np.int64), np.empty((count, 3)), np.empty((count, 3)),
+                 np.empty((count, 3)), np.empty(count), np.empty((count, 3, len(dq))),
+                 np.empty((count, len(dq), 3)), np.empty(count), np.empty(count),
+                 np.zeros((count, 3)))
+    used = 0
+    for f in candidates[:count]:
+        ids = faces[f]
+        triangle = x[ids]
+        weights = _closest(triangle, center)
+        delta = weights @ triangle - center
+        distance = np.sqrt(delta @ delta)
+        if distance < 1e-12:
+            raise ValueError("Sphere center lies on sheet. Reduce timestep or fix initial pose")
+        n = delta / distance
+        point = center + pad_radius * n
+        J = _jacobian(arm, origins, rotations, body, point)
+        response = inv @ J.T
+        weighted = w[ids] * weights
+        K = J @ response + np.eye(3) * (weights @ weighted)
+        kn = n @ K @ n
+        if kn < 1e-14:
+            continue
+        rows.face[used] = f
+        rows.weights[used] = weights
+        rows.weighted[used] = weighted
+        rows.normal[used] = n
+        rows.gap[used] = distance - radius
+        rows.jac[used] = J
+        rows.response[used] = response
+        rows.kn[used], rows.kt[used] = kn, np.trace(K) - kn
+        used += 1
+    return rows, used
+
+
+@njit(cache=True)
+def _relative(x, initial, ids, weights, J, dq):
+    result = np.empty(3)
+    for k in range(3):
+        value = 0.
+        for j in range(3):
+            value += weights[j] * (x[ids[j], k] - initial[ids[j], k])
+        for j in range(len(dq)):
+            value -= J[k, j] * dq[j]
+        result[k] = value
+    return result
+
+
+@njit(cache=True)
+def _apply(x, ids, weighted, dq, response, delta):
+    for j in range(len(dq)):
+        dq[j] -= _dot(response[j], delta)
+    for j in range(3):
+        for k in range(3):
+            x[ids[j], k] += weighted[j] * delta[k]
+
+
+@njit(cache=True)
+def _solve_rows(rows, used, faces, x, initial, dq, friction):
+    # Multipliers have units of impulse times dt. Both sides receive the
+    # same correction mapped through their own inverse mass matrices.
+    for i in range(used):
+        ids = faces[rows.face[i]]
+        weights, weighted = rows.weights[i], rows.weighted[i]
+        n, lam = rows.normal[i], rows.multiplier[i]
+        J, B = rows.jac[i], rows.response[i]
+        relative = _relative(x, initial, ids, weights, J, dq)
+        old = _dot(n, lam)
+        normal = max(0., old - (rows.gap[i] + _dot(n, relative)) / rows.kn[i])
+        if normal == 0. and old == 0.:
+            continue
+        _apply(x, ids, weighted, dq, B, _scale(n, normal - old))
+        tangent = _add(lam, _scale(n, -old))
+        if rows.kt[i] > 1e-14:
+            slip = _relative(x, initial, ids, weights, J, dq)
+            slip_t = _add(slip, _scale(n, -_dot(n, slip)))
+            trial = _add(tangent, _scale(slip_t, -1 / rows.kt[i]))
+            limit = friction * normal
+            length = np.sqrt(_dot(trial, trial))
+            if length > limit:
+                trial = _scale(trial, limit / length)
+            _apply(x, ids, weighted, dq, B, _add(trial, _scale(tangent, -1.)))
+            tangent = trial
+        for k in range(3):
+            lam[k] = n[k] * normal + tangent[k]
+
+
+class _Constraints:
+    def __init__(self, arm, q, v, effort, dt, spheres, limits, frictionloss):
+        self.arm, self.spheres = arm, spheres
+        mass, bias, self.origins, self.rotations = dynamics(arm, q, v)
+        self.inv = np.linalg.inv(mass)
+        self.dq = dt * (v + dt * (self.inv @ (effort - bias)))
+        self.bounds = None if limits is None else limits - q[:, None]
+        self.dry = np.zeros_like(q)
+        self.cap = frictionloss * dt**2
+        self.rows = []
+
+    def prepare(self, sheet, predicted, w):
+        self.initial, self.faces = sheet.x, sheet.faces
+        for sphere in self.spheres:
+            body = int(sphere.body)
+            center = self.origins[body] + self.rotations[body] @ sphere.center
+            radius = sphere.radius + sheet.material.thickness / 2
+            self.rows.append(_prepare(self.arm, self.origins, self.rotations, body, center,
+                                      radius, sphere.radius, self.inv, self.dq, sheet.x,
+                                      predicted, sheet.faces, w))
+
+    def solve(self, x):
+        for sphere, (rows, used) in zip(self.spheres, self.rows):
+            _solve_rows(rows, used, self.faces, x, self.initial, self.dq, sphere.friction)
+        for j in range(len(self.dq)):
+            k = self.inv[j, j]
+            if self.cap[j]:
+                new = np.clip(self.dry[j] - self.dq[j] / k, -self.cap[j], self.cap[j])
+                self.dq += self.inv[:, j] * (new - self.dry[j])
+                self.dry[j] = new
+            if self.bounds is not None:
+                clipped = np.clip(self.dq[j], *self.bounds[j])
+                self.dq += self.inv[:, j] * ((clipped - self.dq[j]) / k)
+
+
+def step(arm, q, v, effort, dt, sheet, spheres, *, iterations=12, fluid=None,
+         floor=-np.inf, forces=None, limits=None, frictionloss=None):
+    """Advance a robot and sheet. Return new q, v and active contacts.
+
+    Joint input arrays are read-only. Sheet and optional fluid advance in place.
+    Pass limits as [joints, 2] and dry friction magnitudes as [joints].
+    """
+    n = len(arm.axis)
+    q, v, effort = (_array(a, (n,)) for a in (q, v, effort))
+    spheres = tuple(spheres)
+    for s in spheres:
+        if (not isinstance(s.body, (int, np.integer)) or not 0 <= s.body < len(arm.mass)
+                or not np.isfinite([s.radius, s.friction]).all() or s.radius <= 0 or s.friction < 0):
+            raise ValueError("Invalid collision sphere")
+        _array(s.center, (3,))
+    if limits is not None:
+        limits = _array(limits, (n, 2))
+        if np.any(limits[:, 0] > limits[:, 1]):
+            raise ValueError("Inverted joint limits")
+    frictionloss = np.zeros(n) if frictionloss is None else _array(frictionloss, (n,))
+    if np.any(frictionloss < 0) or not np.isfinite(dt) or dt <= 0:
+        raise ValueError("Invalid friction or timestep")
+    constraints = _Constraints(arm, q, v, effort, dt, spheres, limits, frictionloss)
+    sheet.step(dt, iterations=iterations, forces=forces, floor=floor,
+               fluid=fluid, gravity=arm.gravity, _constraints=constraints)
+    contacts = [Contact(index, int(row.face[i]), row.normal[i].copy(), row.multiplier[i] / dt)
+                for index, (row, used) in enumerate(constraints.rows)
+                for i in range(used) if row.multiplier[i] @ row.normal[i] > 0]
+    return q + constraints.dq, constraints.dq / dt, contacts

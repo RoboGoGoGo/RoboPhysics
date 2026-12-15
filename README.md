@@ -90,6 +90,48 @@ The current implementation supports driven pins and a frictionless horizontal
 floor. It lacks self-contact, tearing, anisotropy and fiber-scale models.
 Pins prescribe motion and imply an existing attachment.
 
+## Robot and sheet contact
+
+`robophysics.contact.step` couples a single articulated tree to a sheet.
+Supply spherical contact geometry in link-local coordinates. The solver
+locates closest points on triangles and applies normal and Coulomb friction
+impulses to the vertices and through the robot's point Jacobian. It updates
+the sheet and optional fluid in place. Each returned contact reports the
+sphere, face, normal toward the sheet and impulse delivered to the sheet.
+
+```python
+from robophysics.contact import Sphere, step
+
+pad = Sphere(body_id, (0., 0., 0.), radius=0.015, friction=0.5)
+q, v, contacts = step(arm, q, v, joint_effort, 0.001, sheet, [pad],
+                      iterations=12, limits=joint_ranges, frictionloss=dry_friction)
+```
+
+Here `q`, `v`, `joint_effort` and the optional `frictionloss` are vectors,
+one element per joint. Optional `limits` has shape (joints, 2). Dry
+friction magnitudes and effort use N for slides and N m for hinges. Contact
+geometry and Jacobians are linearized at step start. Use small displacements
+relative to pad radius and mesh spacing. The solver lacks continuous
+collision detection and rigid link-to-link contact. The contact step and
+batched free-space rollout are separate execution paths.
+
+### Mesh and timestep sensitivity
+
+Run the indentation benchmark with an arm MJCF and a named moving body.
+It places a spherical probe at the body origin, applies a smooth load via
+joint torques to press a clamped sheet, and disables gravity to isolate
+the response. It records the impulse, deflection and residual penetration
+on active contact faces. Timing includes post-step measurements.
+
+```sh
+python -m benchmarks.contact path/to/robot.xml --body right_hand --n 24 --duration .2 --iterations 12 48 96
+```
+
+Compare forces across step sizes, iteration counts and mesh densities.
+Similar deflection alone can hide large differences in impulse. This is
+a numerical convergence check. Physical material calibration and comparison
+with measured forces remain open.
+
 ## Air and liquid
 
 `robophysics.flow` provides two levels of approximation. Both use quadratic

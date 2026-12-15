@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ._backend import njit
+from ._math import _add, _cross, _dot, _scale
 
 
 @dataclass(frozen=True)
@@ -25,18 +26,21 @@ class Material:
 def _angle(x, h, grad):
     # Oriented edge i -> j. The opposite vertices k,l are on adjacent faces.
     i, j, k, l = h
-    e = x[j] - x[i]
-    u, v = x[k] - x[i], x[l] - x[i]
-    a, b = np.cross(e, u), np.cross(v, e)
-    ee, aa, bb = e @ e, a @ a, b @ b
+    neg = _scale(x[i], -1.)
+    e = _add(x[j], neg)
+    u, v = _add(x[k], neg), _add(x[l], neg)
+    a, b = _cross(e, u), _cross(v, e)
+    ee, aa, bb = _dot(e, e), _dot(a, a), _dot(b, b)
     if min(ee, aa, bb) < 1e-26:
         raise ValueError("Degenerate bending hinge")
     length = np.sqrt(ee)
-    grad[2] = (-length / aa) * a
-    grad[3] = (-length / bb) * b
-    grad[1] = -((u @ e) * grad[2] + (v @ e) * grad[3]) / ee
-    grad[0] = -grad[1] - grad[2] - grad[3]
-    return np.arctan2((np.cross(a, b) @ e) / length, a @ b)
+    ue, ve = _dot(u, e), _dot(v, e)
+    for c in range(3):
+        grad[2, c] = (-length / aa) * a[c]
+        grad[3, c] = (-length / bb) * b[c]
+        grad[1, c] = -(ue * grad[2, c] + ve * grad[3, c]) / ee
+        grad[0, c] = -grad[1, c] - grad[2, c] - grad[3, c]
+    return np.arctan2(_dot(_cross(a, b), e) / length, _dot(a, b))
 
 
 @njit(cache=True)
@@ -45,15 +49,13 @@ def _wrap(angle):
 
 
 @njit(cache=True)
-def _project(x, w, edges, lengths, hinges, rest, stretch, bend, iterations, floor):
-    le = np.zeros(len(edges))
-    lh = np.zeros(len(hinges))
+def _project(x, w, edges, lengths, hinges, rest, stretch, bend, iterations, floor, le, lh):
     grad = np.empty((4, 3))
     for _ in range(iterations):
         for t in range(len(edges)):
             i, j = edges[t]
-            d = x[i] - x[j]
-            r = np.sqrt(d @ d)
+            d = _add(x[i], _scale(x[j], -1.))
+            r = np.sqrt(_dot(d, d))
             if r < 1e-13:
                 raise ValueError("Collapsed edge")
             dl = (lengths[t] - r - stretch * le[t]) / (w[i] + w[j] + stretch)
@@ -66,7 +68,7 @@ def _project(x, w, edges, lengths, hinges, rest, stretch, bend, iterations, floo
             error = _wrap(_angle(x, h, grad) - rest[t])
             denom = bend
             for k in range(4):
-                denom += w[h[k]] * (grad[k] @ grad[k])
+                denom += w[h[k]] * _dot(grad[k], grad[k])
             dl = (-error - bend * lh[t]) / denom
             lh[t] += dl
             for k in range(4):
@@ -141,7 +143,7 @@ class Sheet:
         return _angles(self.x, self.hinges)
 
     def step(self, dt, *, gravity=(0, 0, -9.81), iterations=8, floor=-np.inf,
-             forces=None, fluid=None):
+             forces=None, fluid=None, _constraints=None):
         """Advance one step. A supplied fluid advances once alongside the sheet."""
         g = np.asarray(gravity, dtype=float)
         if (not np.isfinite(dt) or dt <= 0 or not isinstance(iterations, int) or iterations < 1
@@ -170,8 +172,15 @@ class Sheet:
 
         x = self.x + dt * v
         x[self.pinned] = self.targets[self.pinned]
-        _project(x, w, self.edges, self.lengths, self.hinges, self.rest_angles,
-                 1 / (m.stretch * dt**2), 1 / (m.bending * dt**2), iterations, floor)
+        le, lh = np.zeros(len(self.edges)), np.zeros(len(self.hinges))
+        if _constraints is not None:
+            _constraints.prepare(self, x, w)
+        passes = iterations if _constraints is None else 1
+        for _ in range(iterations // passes):
+            _project(x, w, self.edges, self.lengths, self.hinges, self.rest_angles,
+                     1 / (m.stretch * dt**2), 1 / (m.bending * dt**2), passes, floor, le, lh)
+            if _constraints is not None:
+                _constraints.solve(x)
         if not np.all(np.isfinite(x)):
             raise FloatingPointError("Non-finite sheet state")
         if np.isfinite(m.yield_angle):
