@@ -19,17 +19,21 @@ class Arm(NamedTuple):
     armature: np.ndarray
     damping: np.ndarray
     gravity: np.ndarray
+    slide: np.ndarray
 
     @classmethod
-    def from_mujoco(cls, model):
+    def from_mujoco(cls, model, *, ignore_frictionloss=False):
         """Copy inertial parameters once. No MuJoCo calls during rollouts."""
         import mujoco as mj
 
-        if (np.any(model.jnt_type != mj.mjtJoint.mjJNT_HINGE)
+        slide = model.jnt_type == mj.mjtJoint.mjJNT_SLIDE
+        if (np.any(~slide & (model.jnt_type != mj.mjtJoint.mjJNT_HINGE))
                 or np.any(model.body_jntnum > 1) or np.any(model.jnt_pos)
                 or np.any(model.qpos0) or model.nv == 0 or model.nmocap):
-            raise ValueError("Expected a fixed base and zero-reference hinges at body origins")
-        if (model.ntendon or np.any(model.dof_frictionloss) or np.any(model.jnt_stiffness)
+            raise ValueError("Expected a fixed base and zero-reference hinges or slides at body origins")
+        if np.any(model.dof_frictionloss) and not ignore_frictionloss:
+            raise ValueError("Dry joint friction requires a constraint solve. Pass ignore_frictionloss=True to omit it")
+        if (model.ntendon or np.any(model.jnt_stiffness)
                 or np.any(model.body_gravcomp) or model.opt.density or model.opt.viscosity):
             raise ValueError("Unsupported passive forces")
 
@@ -44,7 +48,7 @@ class Arm(NamedTuple):
         return cls(model.body_parentid.copy(), model.body_jntadr.copy(), model.body_pos.copy(),
                    rotations(model.body_quat), model.jnt_axis.copy(), model.body_ipos.copy(),
                    inertia, model.body_mass.copy(), model.dof_armature.copy(),
-                   model.dof_damping.copy(), model.opt.gravity.copy())
+                   model.dof_damping.copy(), model.opt.gravity.copy(), slide)
 
 
 # Fixed-size tuples keep the three-vector arithmetic in registers in compiled
@@ -124,18 +128,24 @@ def _terms(m, q, v, work):
         p, j = m.parent[i], m.joint[i]
         Rp = _vec(R[p][0]), _vec(R[p][1]), _vec(R[p][2])
         offset = _mv(Rp, m.offset[i])
-        point = _add(origin[p], offset)
         w, dw = _vec(omega[p]), _vec(alpha[p])
-        acc = _add(accel[p], _add(_cross(dw, offset), _cross(w, _cross(w, offset))))
         rot = _mul(Rp, m.rotation[i])
+        acc = _vec(accel[p])
+        if j >= 0 and m.slide[j]:
+            direction = _mv(rot, m.axis[j])
+            offset = _add(offset, _scale(direction, q[j]))
+            acc = _add(acc, _scale(_cross(w, direction), 2 * v[j]))
+        point = _add(origin[p], offset)
+        acc = _add(acc, _add(_cross(dw, offset), _cross(w, _cross(w, offset))))
         if j >= 0:
             direction = _mv(rot, m.axis[j])
             for k in range(3):
                 axis[j, k] = direction[k]
-            rot = _mul(rot, _rotate(m.axis[j], q[j]))
-            relative = _scale(direction, v[j])
-            dw = _add(dw, _cross(w, relative))
-            w = _add(w, relative)
+            if not m.slide[j]:
+                rot = _mul(rot, _rotate(m.axis[j], q[j]))
+                relative = _scale(direction, v[j])
+                dw = _add(dw, _cross(w, relative))
+                w = _add(w, relative)
         for k in range(3):
             origin[i, k], omega[i, k], alpha[i, k], accel[i, k] = point[k], w[k], dw[k], acc[k]
             for l in range(3):
@@ -151,16 +161,23 @@ def _terms(m, q, v, work):
         while a:
             j = m.joint[a]
             if j >= 0:
-                linear = _cross(axis[j], _add(center, _scale(origin[a], -1.)))
+                if m.slide[j]:
+                    linear = _vec(axis[j])
+                    angular = (0., 0., 0.)
+                else:
+                    linear = _cross(axis[j], _add(center, _scale(origin[a], -1.)))
+                    angular = _mv(I, axis[j])
+                    bias[j] += _dot(axis[j], moment)
                 for k in range(3):
                     jac[j, k] = linear[k]
-                bias[j] += _dot(linear, force) + _dot(axis[j], moment)
-                angular = _mv(I, axis[j])
+                bias[j] += _dot(linear, force)
                 b = i
                 while True:
                     k = m.joint[b]
                     if k >= 0:
-                        mass[j, k] += m.mass[i] * _dot(linear, jac[k]) + _dot(angular, axis[k])
+                        mass[j, k] += m.mass[i] * _dot(linear, jac[k])
+                        if not m.slide[k]:
+                            mass[j, k] += _dot(angular, axis[k])
                         mass[k, j] = mass[j, k]
                     if b == a:
                         break
@@ -233,6 +250,8 @@ def _validate(model):
         if (a.shape != shape or not np.all(np.isfinite(a))
                 or (a.dtype.kind != "i" if i < 2 else a.dtype != np.float64)):
             raise ValueError(f"Invalid arm field {Arm._fields[i]}")
+    if model.slide.shape != (n,) or model.slide.dtype != bool:
+        raise ValueError("Expected boolean slide mask for all joints")
     if (not n or not b or model.joint[0] != -1 or np.any(model.parent < 0)
             or np.any(model.parent[1:] >= np.arange(1, b)) or np.any(model.joint < -1)
             or not np.array_equal(np.sort(model.joint[model.joint >= 0]), np.arange(n))

@@ -17,7 +17,7 @@ def reference(model, q, v, tau, dt):
                                | mj.mjtDisableBit.mjDSBL_EULERDAMP)
     model.opt.integrator = mj.mjtIntegrator.mjINT_EULER
     model.opt.timestep = dt
-    arm = Arm.from_mujoco(model)
+    arm = Arm.from_mujoco(model, ignore_frictionloss=True)
     d = mj.MjData(model)
     out = np.empty((*tau.shape[:2], 2, model.nv))
     errors = []
@@ -61,7 +61,7 @@ def main():
     if numba.config.DISABLE_JIT:
         raise RuntimeError("Enable JIT to compare parallel throughput")
     model = mj.MjModel.from_xml_path(args.xml)
-    arm = Arm.from_mujoco(model)
+    arm = Arm.from_mujoco(model, ignore_frictionloss=True)
     rng = np.random.default_rng(args.seed)
     shape = (args.batch, model.nv)
     lo, hi = np.where(model.jnt_limited[:, None], model.jnt_range, [-1., 1.]).T
@@ -93,9 +93,14 @@ def main():
         if refresh == 1:
             np.testing.assert_allclose(states, ref, rtol=1e-8, atol=1e-9)
         diff = states[:, :, 0] - ref[:, :, 0]
+        metrics = {}
+        for kind, unit in ((mj.mjtJoint.mjJNT_HINGE, "rad"), (mj.mjtJoint.mjJNT_SLIDE, "m")):
+            errors = diff[:, :, model.jnt_type == kind]
+            if errors.size:
+                metrics["rms_" + unit] = np.sqrt(np.mean(errors**2))
+                metrics["max_" + unit] = np.max(abs(errors))
         print(json.dumps(dict(engine="robophysics", threads=numba.get_num_threads(),
-                              refresh=refresh, steps_s=throughput(run, count),
-                              rms_rad=np.sqrt(np.mean(diff**2)), max_rad=np.max(abs(diff)))))
+                              refresh=refresh, steps_s=throughput(run, count), **metrics)))
 
 
 if __name__ == "__main__":
