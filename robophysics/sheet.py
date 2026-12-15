@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import _self_contact
 from ._backend import njit
 from ._math import _add, _cross, _dot, _scale
 
@@ -141,7 +142,7 @@ def _geometry(x, faces):
 class Sheet:
     """A freely moving sheet. Set pinned[i] and targets[i] for driven vertices."""
 
-    def __init__(self, vertices, faces, material, *, warm_start=0.0):
+    def __init__(self, vertices, faces, material, *, warm_start=0.0, self_friction=None):
         self.x = np.array(vertices, dtype=float, order="C", copy=True)
         self.faces = np.array(faces, copy=True)
         f = self.faces
@@ -160,6 +161,14 @@ class Sheet:
         self.faces = f.astype(np.int64)
         self.material = material
         self.edges, self.hinges = _topology(self.faces)
+        if self_friction is not None and (not np.isfinite(self_friction) or self_friction < 0):
+            raise ValueError("Expected a nonnegative sheet friction coefficient")
+        self._self_friction = self_friction
+        self._features = (
+            None
+            if self_friction is None
+            else _self_contact.primitives(len(self.x), self.edges, self.faces)
+        )
         i, j = self.edges.T
         self.lengths = np.linalg.norm(self.x[i] - self.x[j], axis=1)
         area, _ = _geometry(self.x, self.faces)
@@ -244,7 +253,8 @@ class Sheet:
             _predict_forces(x, w, self.edges, self.hinges, le, lh)
         if _constraints is not None:
             _constraints.prepare(self, x, w)
-        passes = iterations if _constraints is None else 1
+        rows = None
+        passes = iterations if _constraints is None and self._features is None else 1
         for _ in range(iterations // passes):
             _project(
                 x,
@@ -262,6 +272,10 @@ class Sheet:
             )
             if _constraints is not None:
                 _constraints.solve(x)
+            if self._features is not None:
+                if rows is None:
+                    rows = _self_contact.contacts(self.x, x, *self._features, m.thickness)
+                _self_contact.project(self.x, x, w, m.thickness, self._self_friction, *rows)
         if not np.all(np.isfinite(x)):
             raise FloatingPointError("Non-finite sheet state")
         if np.isfinite(m.yield_angle):

@@ -281,9 +281,25 @@ sheet.step(0.001, iterations=8, floor=0, fluid=wind)
 The example coefficients are illustrative. Calibrate stiffness for the
 mesh resolution and material. Stretch is in N/m, bending in N m/rad, yield
 in radians and areal mass in kg/m². Omitting yield gives elastic bending.
-The current implementation supports driven pins and a frictionless horizontal
-floor. It lacks self-contact, tearing, anisotropy and fiber-scale models.
-Pins prescribe motion and imply an existing attachment.
+The horizontal floor is frictionless. Driven pins prescribe motion and
+imply an existing attachment. Tearing, anisotropy and individual fibers
+are outside this model.
+
+### Contact between layers
+
+Pass `self_friction=0.3` to `Sheet` to enforce the material thickness between
+layers with Coulomb friction. Use zero for frictionless contact. The default
+`None` skips self-contact. The mesh can include disconnected pieces.
+The solver sweeps nonincident vertex-face and edge-edge pairs, advances
+along their predicted paths to find the contact normal, then projects
+normal and tangential corrections alongside stretch, bending and robot loads.
+Contact uses the same vertex masses and zero inverse mass for driven pins.
+
+Start with separated layers and thickness small compared with edge lengths.
+The solver fixes contact features after the first projection in each step.
+Large corrections later in that step can create missed contacts. Intersecting
+initial geometry and incompatible pin targets cannot be reliably resolved.
+Check separation under step refinement for tight folds and heavy loads.
 
 ## Robot and sheet contact
 
