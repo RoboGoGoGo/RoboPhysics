@@ -20,6 +20,25 @@ def slide(**kwargs):
 
 
 class FixtureTests(unittest.TestCase):
+    def test_import_joint_axis_and_inertial_frame(self):
+        from xml.etree import ElementTree as ET
+
+        from robophysics.fixture_xml import load_fixture
+
+        root = ET.fromstring("""<mujoco><worldbody><body pos="1 0 0"><body>
+        <inertial pos=".5 0 0" mass="2" diaginertia=".1 .2 .2"/>
+        <joint type="hinge" name="swing" axis="0 0 1" range="-1 1"/>
+        <geom type="box" size=".5 .01 .2" pos=".5 0 0"/>
+        <geom type="mesh" contype="0" conaffinity="0"/>
+        </body></body></worldbody></mujoco>""")
+        f = load_fixture(root, "swing", yaw=np.pi / 2)
+        self.assertAlmostEqual(f.inertia, 0.7)
+        np.testing.assert_allclose(f.com, [0, 1.5, 0], atol=1e-12)
+        np.testing.assert_allclose(f.pivot, [0, 1, 0], atol=1e-12)
+        root.find(".//geom").set("type", "mesh")
+        with self.assertRaisesRegex(ValueError, "box"):
+            load_fixture(root, "swing")
+
     def test_payload_slide_impulse_and_stop(self):
         for n in (0, 5):
             for x, expected in [(0.0, 0.2), (0.12, 0.0)]:

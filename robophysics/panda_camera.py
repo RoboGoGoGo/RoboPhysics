@@ -198,11 +198,12 @@ class PandaCamera:
                     fixed.spindle(label, shape.position - dz, shape.position + dz, profile, _STEEL)
             fv, _, ff, fc, fl = fixed.pack()
             self.background = self.camera.render(fv, ff, fc, fl, samples=self.samples)
-        markers = _Geometry() if virtual_targets else g
+        markers = _Geometry() if virtual_targets and targets is not None else g
         for idx, (key, color) in enumerate(
             (("blue", (19, 94, 243)), ("orange", (255, 116, 18))), 2
         ):
-            markers.box(idx, (*targets[key], floor + 0.0001), (0.035, 0.035, 0.0001), color)
+            if targets is not None:
+                markers.box(idx, (*targets[key], floor + 0.0001), (0.035, 0.035, 0.0001), color)
         self.overlay = None
         if markers is not g:
             mv, _, mf, mc, ml = markers.pack()

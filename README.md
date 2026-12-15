@@ -395,6 +395,14 @@ Use `env.fixtures` for live access. Camera IDs start at 200. State
 snapshots include the fixtures, and observations include their positions,
 speeds and applied efforts.
 
+`robophysics.fixture_xml.load_fixture(path, joint_name, origin=(x,y,z), yaw=angle)`
+reads a named joint from a local XML file. It applies fixed ancestor
+transforms and reads local collision boxes or spheres, joint limits,
+damping and friction. Use explicit diagonal inertia or masses or densities
+on the primitives. Angles are in radians. This imports only the moving
+part. Surrounding cabinet walls and neighboring drawers are separate
+geometry. Use `sensor.configure(None)` for a scene without goal markers.
+
 ### Fixed geometry and range sensing
 
 Use `TriangleMesh(vertices, faces)` for indexed two-sided surfaces in
