@@ -116,5 +116,3 @@ class SolidTests(unittest.TestCase):
         camera.configure(None)
         frame = camera.capture(obs)
         self.assertGreater((frame.instance == 10).sum(), 5)
-        with self.assertRaisesRegex(ValueError, "Liquid"):
-            step_bodies([env.payload], 0.001, liquid=object())

@@ -424,8 +424,8 @@ and sphere sweeps against component triangles for probes.
 
 Overlapping pieces contribute additively to mass moments. Rapid rotation
 uses angular padding with predictive contacts and can miss a collision.
-Refine the timestep for thin features. The CPU dry rigid solver supports
-these solids. The liquid and CUDA rigid solvers still require primitives.
+Refine the timestep for thin features. The CPU rigid and liquid solvers support
+these solids. The CUDA rigid solver still requires primitives.
 
 ### Passive drawers and doors
 
@@ -928,10 +928,10 @@ was below 7e-14 N s. Lift remains sensitive to resolution. This is a
 conservation and refinement check without measured membrane loads.
 
 Pass `liquid=water, tank_origin=origin` to `rigid.step` or
-`rigid.step_scene` to include free spheres and oriented boxes alongside
-the robot. A single call advances all three systems. The origin locates
+`rigid.step_scene` to include free spheres, oriented boxes and compound
+solids alongside the robot. A single call advances all three systems. The origin locates
 the tank's lower corner in world coordinates. Use the liquid timestep
-limit, including the rim speed of rotating boxes. Grid nodes inside each
+limit, including the rim speed of rotating bodies. Grid nodes inside each
 solid exchange normal impulses using its mass, lever arm and world inertia.
 The dry contacts and joint constraints act on the resulting velocities.
 Liquid tank walls only confine material points. Supply `floor` separately
@@ -943,6 +943,33 @@ with linear impulse in N s and angular impulse about its center in N m s.
 These measurements exclude dry contacts. Use geometry several cells thick
 and start outside the water. This split update can miss thin surfaces or
 leave residual penetration. Verify load and liquid volume under refinement.
+
+For a mesh payload, the grid tests the convex pieces separately in the
+body frame. Each node uses the closest face of the deepest containing
+piece. This approximates the outward normal near overlapping pieces.
+By default the solver expands the component bounds and face planes
+by half a cell for liquid contact. Narrow gaps can close and thin walls
+can still leak. Use `Liquid(..., mesh_margin=0.0)` to sample the original
+mesh, or set a margin in metres. Dry contacts and inertia are unchanged.
+
+The following test uses a local LIBERO collision asset. It drops 8 g
+of water into a 240 g porcelain mug on a table. It records the fraction
+of particles that ever pass below the base plane, volume drift and the
+mean table force during the last 40 ms. It reports failed runs and
+returns a nonzero exit status if any numerical guard trips.
+
+```sh
+python -m benchmarks.wet_mug path/to/porcelain_mug_col.obj
+```
+
+Five of six runs reached 160 ms with the default margin. No particles
+passed below the base plane in those runs. Mean table force ranged from
+2.418 to 2.433 N against a combined weight of 2.433 N. Peak volume drift
+was large (13.6–28.0%). At 2.5 mm spacing and 31.25 µs per step the
+volume guard stopped the run at 128.875 ms. At 5 mm and 125 µs with
+`--margin 0`, 26% of particles ended below the base. These results
+demonstrate load transfer. Fluid retention and volume accuracy during
+longer manipulation are still open.
 
 `python -m benchmarks.impact` measures the entry of a 64 g box into a
 64 g water column over 30 ms in zero gravity, starting 10 mm apart at

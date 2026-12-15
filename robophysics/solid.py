@@ -110,10 +110,14 @@ class Solid:
                 self.triangles[:, 2] - self.triangles[:, 0],
             )
         )
+        # Body-frame supporting planes grouped by component for liquid grid queries.
         self.bounds = np.array([[p.min(axis=0), p.max(axis=0)] for p, _, _, _ in self.parts])
         self.indices = np.concatenate([i for *_, i in self.parts])
         self.offsets = np.cumsum([0] + [len(i) for *_, i in self.parts])
+        limits = np.einsum("ij,ij->i", self.normals, self.triangles[:, 0])
+        self.planes = np.column_stack((self.normals, limits))[self.indices]
         for a in (
+            self.planes,
             self.vertices,
             self.faces,
             self.axes,

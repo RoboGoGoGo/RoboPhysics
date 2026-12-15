@@ -61,6 +61,56 @@ def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity):
                         node[a] += w * (mass * v[p, a] + _dot(affine[a], r))
 
 
+class _Hulls(NamedTuple):
+    parts: np.ndarray  # body -> range of convex components
+    bounds: np.ndarray
+    faces: np.ndarray  # component -> range of supporting planes
+    planes: np.ndarray
+
+
+def _hulls(bodies, margin):
+    """Pack immutable mesh data once per solve, leaving primitives with empty ranges."""
+    meshes = [b.solid for b in bodies if b.solid is not None]
+    parts = np.cumsum([0] + [len(b.solid.bounds) if b.solid is not None else 0 for b in bodies])
+    if not meshes:
+        return _Hulls(parts, np.empty((0, 2, 3)), np.zeros(1, np.int64), np.empty((0, 4)))
+    sizes = np.concatenate([np.diff(s.offsets) for s in meshes])
+    bounds = np.concatenate([s.bounds for s in meshes])
+    planes = np.concatenate([s.planes for s in meshes])
+    bounds[:, 0] -= margin
+    bounds[:, 1] += margin
+    planes[:, 3] += margin
+    return _Hulls(parts, bounds, np.cumsum(np.r_[0, sizes]), planes)
+
+
+@njit(cache=True)
+def _hull_face(hulls, b, local):
+    # Use the closest face of the deepest containing piece. A node in an
+    # overlap sees one boundary, and nodes in open cavities see none.
+    best = 0.0
+    face = -1
+    for part in range(hulls.parts[b], hulls.parts[b + 1]):
+        bounds = hulls.bounds[part]
+        if not (
+            bounds[0, 0] <= local[0] <= bounds[1, 0]
+            and bounds[0, 1] <= local[1] <= bounds[1, 1]
+            and bounds[0, 2] <= local[2] <= bounds[1, 2]
+        ):
+            continue
+        depth = np.inf
+        nearest = -1
+        for i in range(hulls.faces[part], hulls.faces[part + 1]):
+            plane = hulls.planes[i]
+            gap = plane[3] - _dot(plane, local)
+            if gap <= best:
+                break
+            if gap < depth:
+                depth, nearest = gap, i
+        else:
+            best, face = depth, nearest
+    return face
+
+
 class _Solids(NamedTuple):
     centers: np.ndarray
     rotations: np.ndarray
@@ -70,6 +120,7 @@ class _Solids(NamedTuple):
     inv_inertia: np.ndarray
     velocity: np.ndarray
     impulses: np.ndarray
+    hulls: _Hulls
 
 
 @njit(cache=True)
@@ -83,6 +134,12 @@ def _solid_contact(node, point, solids):
                 continue
             d = np.sqrt(dist2)
             normal = (r[0] / d, r[1] / d, r[2] / d)
+        elif solids.hulls.parts[b] != solids.hulls.parts[b + 1]:
+            R = solids.rotations[b]
+            face = _hull_face(solids.hulls, b, _mv(R.T, r))
+            if face < 0:
+                continue
+            normal = _mv(R, solids.hulls.planes[face])
         else:
             R = solids.rotations[b]
             local = _mv(R.T, r)
@@ -224,6 +281,7 @@ class Liquid:
         sound_speed=10.0,
         viscosity=1e-6,
         bed_drag=0.0,
+        mesh_margin=None,
     ):
         if (
             len(cells) != 3
@@ -235,6 +293,11 @@ class Liquid:
             or bed_drag < 0
         ):
             raise ValueError("Invalid tank or material properties")
+        # The contact band covers half a grid cell by default to sample
+        # thin walls and seams. Dry contacts always use the original mesh.
+        self.mesh_margin = dx / 2 if mesh_margin is None else float(mesh_margin)
+        if not 0 <= self.mesh_margin < np.inf:
+            raise ValueError("Expected a finite nonnegative mesh margin")
         self.dx = dx
         self.bed_drag = bed_drag
         self.extent = np.array(cells) * dx
@@ -284,6 +347,8 @@ class Liquid:
             peak = max(peak, speed)
         if solids is not None and len(solids.radii):
             reach = np.maximum(solids.radii, np.linalg.norm(solids.half, axis=1))
+            if len(solids.hulls.planes):
+                reach[np.diff(solids.hulls.parts) > 0] += np.sqrt(3) * self.mesh_margin
             speeds = np.linalg.norm(solids.velocity[:, :3], axis=1) + reach * np.linalg.norm(
                 solids.velocity[:, 3:], axis=1
             )

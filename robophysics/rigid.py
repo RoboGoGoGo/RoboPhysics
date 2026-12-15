@@ -14,7 +14,7 @@ from ._rotation import midpoint
 from .arm import _array
 from .contact import _jacobian, _prepare_step
 from .fixture import Fixture
-from .liquid import _Solids
+from .liquid import _hulls, _Solids
 from .mesh import surface_contacts
 from .scene import StaticScene
 from .solid import Solid, sphere_contacts
@@ -582,8 +582,6 @@ def _integrate(
         velocity[start + 3 : start + 6] = initial_spin[-1]
         inertia.append(inv_I)
     if liquid is not None:
-        if any(b.solid is not None for b in bodies):
-            raise ValueError("Liquid coupling requires spheres or boxes")
         origin = _array(tank_origin, (3,))
         solids = _Solids(
             np.array([b.position for b in bodies]).reshape(count, 3) - origin,
@@ -596,6 +594,7 @@ def _integrate(
             np.array(inertia).reshape(count, 3, 3),
             velocity[n:].reshape(count, 6),
             np.zeros((count, 6)),
+            _hulls(bodies, liquid.mesh_margin),
         )
         if c is None:
             reaction = liquid._advance(dt, gravity, (), joint_inv[:0, :0], solids)
