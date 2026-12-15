@@ -76,6 +76,38 @@ mean completed 0/16 and 4/4 respectively. MuJoCo agreed on all 40 verdicts.
 The largest difference in package position across the RGB trials was
 4.05 mm. These are results for this split and contact geometry.
 
+### Contact sensitivity and parallel collection
+
+On Linux with EGL, `--workers` sets the number of independent renderers.
+Reduce it to fit available GPU memory. `--replay-workers` controls CPU
+verification. Both default to one. The following commands use 96×96 RGB
+frames and generate separate datasets for the two contact settings.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+uv run --script scripts/panda_pipeline.py run runs/rigid --seed 7300 --two-packages --train-layouts 8 --test-layouts 8 --size 96 --workers 6 --replay-workers 8
+uv run --script scripts/panda_pipeline.py compare runs/rigid
+uv run --script scripts/panda_pipeline.py run runs/compliant --seed 8200 --two-packages --compliant-pads --train-layouts 8 --test-layouts 8 --size 96 --workers 6 --replay-workers 8
+uv run --script scripts/panda_pipeline.py compare runs/compliant
+```
+
+With rigid contacts, one red-to-orange grasp on layout 7310 tilted the
+package by 22.8 degrees. The placement error reached 12.22 mm, above the
+12 mm limit. The reference solver passed this case. Re-executing the same
+controls with the optional per-point spring and damper gave 1.31–1.34 mm
+error across timesteps of 0.5, 1 and 2 ms and 24, 48 and 96 iterations.
+This case informed the choice to test compliance on separate layouts.
+
+The fresh seed 8200 run used RoboPhysics `a06fef6`, RoboScenario `0ecedad`
+and RoboPolicy `5f02ff2`. All 96 recordings replayed, including 16 failed
+weak grips. On eight held-out layouts the RGB policy completed 32/32
+transfers and the image-blind mean completed 0/32. Both completed 8/8
+keep-still trials. The largest RGB placement error was 5.88 mm. MuJoCo
+agreed on all 80 verdicts with a maximum trajectory difference of 1.40 mm
+across the two packages. The two runs use different layouts and fitted
+policies, so their success rates alone cannot isolate the effect of pad
+compliance. The spring and damper still require hardware calibration.
+
 ### Reproduction record
 
 The seed 500 run above used RoboScenario `84f8626`, RoboPolicy `0afa273`
