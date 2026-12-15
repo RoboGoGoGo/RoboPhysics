@@ -6,129 +6,82 @@ compiles the same functions with Numba.
 
 ## Run a complete Panda experiment
 
-With Git, uv and a working headless EGL display, put the three repositories
-side by side. The launcher resolves its dependencies in an isolated Python
-environment. The first run also compiles the numerical kernels.
+Put the three checkouts side by side. Git and uv are sufficient on a CPU
+machine. The launcher installs NumPy, SciPy, Numba and Pillow in an isolated
+environment. The first run compiles the numerical kernels. RoboPhysics
+provides the robot model, dynamics, contact solver and camera. No external
+simulator, model download, display server or graphics driver is required.
 
 ```sh
 git clone https://github.com/RoboGoGoGo/RoboPhysics.git robophysics
 git clone https://github.com/RoboGoGoGo/RoboScenario.git roboscenario
 git clone https://github.com/RoboGoGoGo/RoboPolicy.git robopolicy
 cd robophysics
-uv run --script scripts/panda_pipeline.py run runs/transfer --seed 500 --train-layouts 8 --test-layouts 4
+uv run --script scripts/panda_pipeline.py run runs/choice --two-packages --compliant-pads --seed 9250 --train-layouts 8 --test-layouts 8 --size 96 --workers 6 --replay-workers 8
 ```
 
-Open `runs/transfer/evaluation/review.html` in a browser. Select a layout and
-instruction to compare synchronized frames and force traces. Inspect the
-numerical results in `summary.json` and `evaluation/report.json`. Every
-placement starts with open fingers above the table. The score requires
-sustained support during lift, release and a settled object at the target.
+Open `runs/choice/evaluation/review.html` locally for synchronized frames
+and force traces. See `summary.json` and `evaluation/report.json` for
+trial outcomes. Each layout has four transfers, a keep-still command and
+a deliberately weak grip. Package and destination colors swap sides
+independently. Scoring checks lift, support, release and settled placement.
+Moving the unrequested package by 1 mm, rotating it by 2 degrees or applying
+0.05 N of contact force to it also fails the trial.
 
-RoboScenario records independent attempts for two target colors, a
-keep-still command and a weak-grip control. Target colors alternate sides
-across layouts. Replay checks saved states, contact forces and applied
-joint efforts. RoboPolicy fits a trajectory regressor on the successful
-training recordings and compares it with a per-instruction mean on reserved
-layouts. The learned component uses the initial RGB frame, fixed color
-segmentation and three exact instructions. Joint feedback tracks its
-predictions. The visual policy cannot replan after a slip.
+RoboScenario replays the controls and checks states, efforts, forces, RGB,
+depth and instance IDs. RoboPolicy fits trajectories on successful training
+episodes using fixed color segmentation and the initial RGB frame. Joint
+feedback tracks the predicted commands. The policy accepts five exact
+instructions and cannot replan after a slip. A per-instruction average
+provides an image-blind baseline.
 
-Use `--resume` with the same options to recover a run. These commands
-check existing recordings or execute individual stages.
+The command above produced 80 successful recordings and 16 failed weak
+grips. All 96 replayed. The fit used 40 training episodes. On eight held-out
+layouts the RGB policy completed 32/32 transfers and the baseline completed
+0/32. Both passed 8/8 keep-still checks. This evaluates a fixed camera and
+package family in simulation. Physical pad parameters still need calibration.
+
+Omit `--two-packages` for one package and three instructions. Omit
+`--compliant-pads` for rigid pads. Collection and replay use independent CPU
+processes, each defaulting to one worker. Use `--resume` with identical
+settings after interruption. Start a new directory for a different camera
+or contact model. Legacy RGB-only collections support dynamics replay and
+offline review.
 
 ```sh
-uv run --script scripts/panda_pipeline.py audit runs/transfer/episodes --replay
-uv run --script scripts/panda_pipeline.py compare runs/transfer
-uv run --script scripts/panda_pipeline.py train runs/transfer/episodes runs/second.json
-uv run --script scripts/panda_pipeline.py evaluate runs/transfer/episodes runs/second.json runs/second-eval
-uv run --script scripts/panda_pipeline.py review runs/transfer/episodes runs/second-eval runs/second.html
+uv run --script scripts/panda_pipeline.py audit runs/choice/episodes --replay
+uv run --script scripts/panda_pipeline.py train runs/choice/episodes runs/second.json
+uv run --script scripts/panda_pipeline.py evaluate runs/choice/episodes runs/second.json runs/second-eval
+uv run --script scripts/panda_pipeline.py review runs/choice/episodes runs/second-eval runs/second.html
 ```
 
-The main run uses the rigid solver below and renders the camera with
-MuJoCo. The optional `compare` command re-executes both policies' recorded
-Cartesian targets with MuJoCo dynamics and a shared joint-feedback controller.
-Inspect `evaluation/reference.json` for differences in payload motion
-and success. This compares two solvers under the same simplified geometry.
-Neither establishes performance on physical hardware.
+### Native camera
 
-### Select an object and destination
+```python
+from robophysics.panda import Panda
+from robophysics.panda_camera import PandaCamera
 
-```sh
-uv run --script scripts/panda_pipeline.py run runs/choice --two-packages --train-layouts 8 --test-layouts 4 --seed 501 --replay-workers 4
-uv run --script scripts/panda_pipeline.py compare runs/choice
+env = Panda()
+obs = env.reset(xy=(0.31, 0.0))
+sensor = PandaCamera(env, size=256)
+sensor.configure({"blue": (0.29, 0.1), "orange": (0.33, -0.1)})
+rgb, depth, instance = sensor.capture(obs)
 ```
 
-This run counterbalances red and green package positions independently
-of blue and orange target positions. Each start has four transfers,
-keep-still and a weak-grip control. Moving the unrequested package by
-1 mm, rotating it by 2 degrees or making contact with it at 0.05 N or
-more fails the transfer. The independent comparison places both free
-packages in MuJoCo, matches pairwise friction and reports the maximum
-position difference across both trajectories. The camera and five
-instruction strings are fixed. Replay workers check full episodes on
-separate CPU processes.
-
-With seed 501, RoboScenario `46351b2`, RoboPolicy `bc0c79d` and MuJoCo
-3.3.7, all 72 recordings replayed, including 12 failed weak grips.
-The model trained on 40 successful episodes. On four other layouts the RGB
-policy completed 16/16 transfers and 4/4 keep-still trials. The instruction
-mean completed 0/16 and 4/4 respectively. MuJoCo agreed on all 40 verdicts.
-The largest difference in package position across the RGB trials was
-4.05 mm. These are results for this split and contact geometry.
-
-### Contact sensitivity and parallel collection
-
-On Linux with EGL, `--workers` sets the number of independent renderers.
-Reduce it to fit available GPU memory. `--replay-workers` controls CPU
-verification. Both default to one. The following commands use 96×96 RGB
-frames and generate separate datasets for the two contact settings.
-
-```sh
-export OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1
-uv run --script scripts/panda_pipeline.py run runs/rigid --seed 7300 --two-packages --train-layouts 8 --test-layouts 8 --size 96 --workers 6 --replay-workers 8
-uv run --script scripts/panda_pipeline.py compare runs/rigid
-uv run --script scripts/panda_pipeline.py run runs/compliant --seed 8200 --two-packages --compliant-pads --train-layouts 8 --test-layouts 8 --size 96 --workers 6 --replay-workers 8
-uv run --script scripts/panda_pipeline.py compare runs/compliant
-```
-
-With rigid contacts, one red-to-orange grasp on layout 7310 tilted the
-package by 22.8 degrees. The placement error reached 12.22 mm, above the
-12 mm limit. The reference solver passed this case. Re-executing the same
-controls with the optional per-point spring and damper gave 1.31–1.34 mm
-error across timesteps of 0.5, 1 and 2 ms and 24, 48 and 96 iterations.
-This case informed the choice to test compliance on separate layouts.
-
-The fresh seed 8200 run used RoboPhysics `a06fef6`, RoboScenario `0ecedad`
-and RoboPolicy `5f02ff2`. All 96 recordings replayed, including 16 failed
-weak grips. On eight held-out layouts the RGB policy completed 32/32
-transfers and the image-blind mean completed 0/32. Both completed 8/8
-keep-still trials. The largest RGB placement error was 5.88 mm. MuJoCo
-agreed on all 80 verdicts with a maximum trajectory difference of 1.40 mm
-across the two packages. The two runs use different layouts and fitted
-policies, so their success rates alone cannot isolate the effect of pad
-compliance. The spring and damper still require hardware calibration.
-
-### Reproduction record
-
-The seed 500 run above used RoboScenario `84f8626`, RoboPolicy `0afa273`
-and MuJoCo 3.3.7. The collector replayed 48 episodes, including 12 failed
-weak-grip controls. The fit used 24 successful recordings from eight
-training layouts. Four other layouts were reserved for evaluation.
-
-| Controller | Placement | Keep still | Largest difference in payload position between solvers |
-| --- | ---: | ---: | ---: |
-| RGB trajectory regression | 8/8 | 4/4 | 5.63 mm |
-| Per-instruction average | 0/8 | 4/4 | 22.85 mm |
-
-The reference comparison used matched pairwise friction. Both solvers
-gave the same verdicts on these 24 trials. The separate near-threshold
-grasp comparison below includes a disagreement. This dataset covers
-a single package geometry family and fixed camera setup.
+Configure geometry after each reset. Joint and payload poses come from
+the supplied observation. The procedural robot surfaces approximate the
+link shapes. Shading and projected table shadows affect RGB only.
+`robophysics.camera.Pinhole` also accepts indexed world-space triangles,
+per-face colors and instance IDs. Pixel centers have integer coordinates.
+Depth is optical-axis distance in metres. Zero denotes background for depth
+and IDs. Use `sensor.camera.unproject` on (x, y, depth) triples to recover
+world coordinates. With `samples=3` RGB averages nine rays, while depth and
+labels retain the center ray.
 
 ## Install and check
 
 ```sh
-python -m pip install -e '.[fast,validation]'
+python -m pip install -e '.[fast]'
 python -m unittest discover -s tests -v
 NUMBA_DISABLE_JIT=1 python -m unittest discover -s tests -v
 ```
@@ -142,26 +95,31 @@ It takes joint torques directly. Contacts, joint limits, actuator dynamics,
 and constraints between branches are excluded.
 
 ```python
-import mujoco
-from robophysics.arm import Arm, rollout
+from robophysics.arm import rollout
+from robophysics.panda import Panda
 
-arm = Arm.from_mujoco(mujoco.MjModel.from_xml_path("arm.xml"))
+arm = Panda().arm
 # q and v have shape (batch, joints), tau has shape (batch, steps, joints).
 states = rollout(arm, q, v, tau, dt=0.001, refresh=1)
 positions = states[:, :, 0]
 velocities = states[:, :, 1]
 ```
 
-MuJoCo is optional for model import and independent validation. The importer
-expects one or zero joints per body, zero reference positions and joints at
-body origins. For models with dry joint friction the importer requires
-explicit opt-in to omit it via `ignore_frictionloss=True`. The rollout runs
-independently of MuJoCo and returns every post-step state.
+For supported local XML files, use `Articulation.from_mjcf(path).arm`
+from `robophysics.articulation`. Free-space rollout excludes dry friction
+and returns every post-step state. The Panda environment applies joint
+constraints and dry friction in its contact solver.
 
 ### Accuracy and throughput
 
-Run from the checkout with an arm MJCF, such as robosuite's Panda robot XML.
-The model and its assets must be available locally.
+Optional external comparisons have their own dependencies. To compare saved
+controls in a separate MuJoCo environment, run
+`uv run --script scripts/panda_reference.py runs/choice`. It writes
+`evaluation/reference.json`. See [previous cross-solver results](docs/previous-comparisons.md)
+for measured differences and a contact sensitivity analysis.
+The standalone arm and Panda comparison
+benchmarks below require MuJoCo and local XML assets. They can be run
+from a separate environment with `pip install -e '.[fast]' mujoco==3.3.7 robosuite==1.5.2`.
 
 ```sh
 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=8 python -m benchmarks.arm path/to/robot.xml
@@ -402,8 +360,8 @@ the response. It records the impulse, deflection and residual penetration
 on active contact faces. Timing includes post-step measurements.
 
 ```sh
-python -m benchmarks.contact path/to/robot.xml --body right_hand --n 24 --duration .2 --iterations 12 48 96
-python -m benchmarks.contact path/to/robot.xml --body right_hand --n 24 --duration .2 --iterations 12 48 --warm-start 1
+python -m benchmarks.contact --body right_hand --n 24 --duration .2 --iterations 12 48 96
+python -m benchmarks.contact --body right_hand --n 24 --duration .2 --iterations 12 48 --warm-start 1
 ```
 
 Compare forces across step sizes, iteration counts and mesh densities.

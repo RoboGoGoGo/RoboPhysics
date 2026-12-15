@@ -1,8 +1,25 @@
-"""Re-execute held-out control sequences with an independent MuJoCo plant."""
+# /// script
+# requires-python = ">=3.12,<3.13"
+# dependencies = [
+#   "numpy==1.26.4",
+#   "numba==0.68.1",
+#   "scipy==1.17.1",
+#   "robosuite==1.5.2",
+#   "mujoco==3.3.7",
+# ]
+# ///
+"""Optional external cross-check, isolated from the native experiment."""
 
 import json
+import os
+import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
+
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parents[1]
+    sys.path[:0] = [str(root), str(root.parent / "roboscenario" / "src")]
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 import mujoco as mj
 import numpy as np
@@ -143,3 +160,9 @@ def compare(path):
     atomic_json(folder / "reference.json", {"summary": result, "comparisons": comparisons})
     print(json.dumps(result))
     return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("Expected a run directory")
+    raise SystemExit(compare(sys.argv[1]))

@@ -4,11 +4,12 @@ import argparse
 import json
 from time import perf_counter
 
-import mujoco as mj
 import numpy as np
 
-from robophysics.arm import Arm, dynamics
+from robophysics.arm import dynamics
+from robophysics.articulation import Articulation
 from robophysics.contact import Sphere, _closest, point_jacobian, step
+from robophysics.panda import Panda
 from robophysics.sheet import Material, Sheet
 
 
@@ -76,7 +77,7 @@ def trial(arm, initial, body, n, duration, dt, iterations, warm_start=0.0):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("xml")
+    p.add_argument("xml", nargs="?", help="Explicit fixed-base arm XML. Defaults to built-in Panda.")
     p.add_argument("--body", default="right_hand")
     p.add_argument("--n", type=int, default=12)
     p.add_argument("--duration", type=float, default=0.1)
@@ -84,12 +85,11 @@ def main():
     p.add_argument("--dt", type=float, nargs="+", default=[0.001, 0.0005])
     p.add_argument("--warm-start", type=float, default=0.0)
     args = p.parse_args()
-    model = mj.MjModel.from_xml_path(args.xml)
+    model = Articulation.from_mjcf(args.xml) if args.xml else Panda().articulation
     # Isolate indentation from initial sag and avoid a preload transient.
-    model.opt.gravity[:] = 0
-    arm = Arm.from_mujoco(model)
-    q = np.where(model.jnt_limited, model.jnt_range.mean(axis=1), 0.0)
-    body = model.body(args.body).id
+    arm = model.arm._replace(gravity=np.zeros(3))
+    q = model.limits.mean(axis=1)
+    body = model.body_names.index(args.body)
     trial(arm, q, body, args.n, 0.003, 0.001, 4, args.warm_start)
     for dt in args.dt:
         for iterations in args.iterations:
