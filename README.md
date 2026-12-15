@@ -1,8 +1,72 @@
 # RoboPhysics
 
-Experimental Python physics kernels for robot simulation. Inputs and outputs use
-SI units. NumPy is the only required dependency. The optional CPU backend
-compiles the same Python functions with Numba. No C++ build is required.
+RoboPhysics simulates articulated robots, rigid payloads, thin sheets and fluids
+in Python using SI units. The core requires NumPy. The optional CPU backend
+compiles the same functions with Numba.
+
+## Run a complete Panda experiment
+
+With Git, uv and a working headless EGL display, put the three repositories
+side by side. The launcher resolves its dependencies in an isolated Python
+environment. The first run also compiles the numerical kernels.
+
+```sh
+git clone https://github.com/RoboGoGoGo/RoboPhysics.git robophysics
+git clone https://github.com/RoboGoGoGo/RoboScenario.git roboscenario
+git clone https://github.com/RoboGoGoGo/RoboPolicy.git robopolicy
+cd robophysics
+uv run --script scripts/panda_pipeline.py run runs/transfer --seed 500 --train-layouts 8 --test-layouts 4
+```
+
+Open `runs/transfer/evaluation/review.html` in a browser. Select a layout and
+instruction to compare synchronized frames and force traces. Inspect the
+numerical results in `summary.json` and `evaluation/report.json`. Every
+placement starts with open fingers above the table. The score requires
+sustained support during lift, release and a settled object at the target.
+
+RoboScenario records independent attempts for two target colors, a
+keep-still command and a weak-grip control. Target colors alternate sides
+across layouts. Replay checks saved states, contact forces and applied
+joint efforts. RoboPolicy fits a trajectory regressor on the successful
+training recordings and compares it with a per-instruction mean on reserved
+layouts. The learned component uses the initial RGB frame, fixed color
+segmentation and three exact instructions. Joint feedback tracks its
+predictions. The visual policy cannot replan after a slip.
+
+Use `--resume` with the same options to recover a run. These commands
+check existing recordings or execute individual stages.
+
+```sh
+uv run --script scripts/panda_pipeline.py audit runs/transfer/episodes --replay
+uv run --script scripts/panda_pipeline.py compare runs/transfer
+uv run --script scripts/panda_pipeline.py train runs/transfer/episodes runs/second.json
+uv run --script scripts/panda_pipeline.py evaluate runs/transfer/episodes runs/second.json runs/second-eval
+uv run --script scripts/panda_pipeline.py review runs/transfer/episodes runs/second-eval runs/second.html
+```
+
+The main run uses the rigid solver below and renders the camera with
+MuJoCo. The optional `compare` command re-executes both policies' recorded
+Cartesian targets with MuJoCo dynamics and a shared joint-feedback controller.
+Inspect `evaluation/reference.json` for differences in payload motion
+and success. This compares two solvers under the same simplified geometry.
+Neither establishes performance on physical hardware.
+
+### Reproduction record
+
+The seed 500 run above used RoboScenario `84f8626`, RoboPolicy `0afa273`
+and MuJoCo 3.3.7. The collector replayed 48 episodes, including 12 failed
+weak-grip controls. The fit used 24 successful recordings from eight
+training layouts. Four other layouts were reserved for evaluation.
+
+| Controller | Placement | Keep still | Largest difference in payload position between solvers |
+| --- | ---: | ---: | ---: |
+| RGB trajectory regression | 8/8 | 4/4 | 5.63 mm |
+| Per-instruction average | 0/8 | 4/4 | 22.85 mm |
+
+The reference comparison used matched pairwise friction. Both solvers
+gave the same verdicts on these 24 trials. The separate near-threshold
+grasp comparison below includes a disagreement. This dataset covers
+a single package geometry family and fixed camera setup.
 
 ## Install and check
 

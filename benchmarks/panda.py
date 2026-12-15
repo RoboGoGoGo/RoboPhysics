@@ -32,7 +32,7 @@ def load_model(robot_xml, hand_xml):
     return model, root
 
 
-def reference_model(root, model, q, pads, block, floor, dt):
+def reference_model(root, model, q, pads, block, floor, dt, *, match_friction=False):
     """Construct an independently solved soft-contact scene with matched geometry."""
 
     def vector(x):
@@ -51,6 +51,7 @@ def reference_model(root, model, q, pads, block, floor, dt):
     ET.SubElement(
         obj,
         "geom",
+        name="payload_surface",
         type="box",
         size=vector(block.half),
         mass=str(block.mass),
@@ -60,24 +61,43 @@ def reference_model(root, model, q, pads, block, floor, dt):
     ET.SubElement(
         world,
         "geom",
+        name="table_surface",
         type="plane",
         size="0 0 .01",
         pos=vector((0, 0, floor)),
         friction=str(np.sqrt(0.5 * block.friction)),
         **config,
     )
-    for pad in pads:
+    pairs = ET.SubElement(scene, "contact")
+
+    def pair(first, second, mu):
+        ET.SubElement(
+            pairs,
+            "pair",
+            geom1=first,
+            geom2=second,
+            friction=vector((mu, mu, 0.005, 0.0001, 0.0001)),
+            **config,
+        )
+
+    if match_friction:
+        pair("payload_surface", "table_surface", np.sqrt(0.5 * block.friction))
+    for index, pad in enumerate(pads):
         name = model.body(pad.body).name
         link = world.find(f'.//body[@name="{name}"]')
         ET.SubElement(
             link,
             "geom",
+            name=f"pad_{index}",
             type="sphere",
             size=str(pad.radius),
             pos=vector(pad.center),
             friction=str(pad.friction),
             **config,
         )
+        if match_friction:
+            pair(f"pad_{index}", "payload_surface", np.sqrt(block.friction * pad.friction))
+            pair(f"pad_{index}", "table_surface", np.sqrt(0.5 * pad.friction))
     ref = mj.MjModel.from_xml_string(ET.tostring(scene, encoding="unicode"))
     data = mj.MjData(ref)
     data.qpos[:9] = q
