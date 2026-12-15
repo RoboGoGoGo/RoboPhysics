@@ -27,6 +27,11 @@ def main():
     from robopolicy.panda_transfer import main as policy_main
     from roboscenario.panda_physics import main as data_main
 
+    if sys.argv[1:2] == ["room"]:
+        from panda_room import main as room_main
+
+        return room_main(sys.argv[2:])
+
     if sys.argv[1:2] == ["compare"]:
         raise SystemExit(
             "External comparison moved to uv run --script scripts/panda_reference.py RUN_DIRECTORY"

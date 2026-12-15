@@ -56,6 +56,43 @@ uv run --script scripts/panda_pipeline.py evaluate runs/choice/episodes runs/sec
 uv run --script scripts/panda_pipeline.py review runs/choice/episodes runs/second-eval runs/second.html
 ```
 
+### Evaluate a checkpoint in a room
+
+Train with full arm contacts and finite finger patches. Supply a numeric
+RoboScenario room snapshot and a base pose in metres and radians. Choose
+the base height so that the intended work surface is 0.36 m above it.
+The commands below use a living-room snapshot and a table at z = 0.618 m.
+Room snapshots are separate inputs and are not included in the wheel.
+
+```sh
+uv run --script scripts/panda_pipeline.py run runs/links --two-packages --link-collisions --finite-pads --seed 9900 --train-layouts 8 --test-layouts 4 --size 96 --workers 8 --replay-workers 8
+uv run --script scripts/panda_pipeline.py room runs/links path/to/native.npz runs/edge --origin 2.17 -1.485 0.258 --approximate --seed 10100 --layouts 4 --workers 8 --save-traces
+uv run --script scripts/panda_pipeline.py room runs/links path/to/native.npz runs/edge --origin 2.17 -1.485 0.258 --approximate --seed 10100 --layouts 4 --workers 8 --verify
+```
+
+The room command removes the implicit plane and uses the same fixed
+geometry for contact and sensing. Use `--yaw` for a rotated base.
+`--approximate` allows bounding boxes for unsupported shapes. Movable
+fixtures are omitted unless `--freeze` is requested. Each layout has new
+seeds, paired starting states and three controllers. The third controller
+checks the initial depth image at the RGB policy's predicted release,
+using the known work height and a 32 × 44 mm package footprint. It holds
+position on refusal. Only the evaluator reads fixture IDs and raycasts.
+
+On four layouts per setup with the same checkpoint and seeds, the RGB
+policy placed 16/16 packages on each of a bedroom desk, laundry counter
+and centered living-room table. Moving the base 235 mm along the table
+put eight targets beyond its edge. RGB placed 8/16 and dropped eight.
+The depth check retained the eight successes and refused eight, with
+zero drops and no refusals on the centered setups. The image-blind mean
+placed 0/16 in each setup. This tests repeated layouts with synthetic
+goal colors and ideal depth. It does not test hardware transfer.
+
+`report.json` retains failures, refusals, maximum downward displacement
+and checksums. Verification repeats prediction, simulation and rendering
+and checks every recorded array. Use the same numerical environment for
+exact comparisons.
+
 ### Timestep sensitivity
 
 On `run` or `collect`, choose `--physics-hz 500` (default), `1000` or
@@ -112,7 +149,8 @@ and IDs. Use `sensor.camera.unproject` on (x, y, depth) triples to recover
 world coordinates. With `samples=3` RGB averages nine rays, while depth and
 labels retain the center ray.
 
-With `ground_plane=False`, goal squares are RGB overlays. Depth and
+With `sensor.configure(targets, virtual_targets=True)`, goal squares are
+RGB overlays. This is the mode used for room transfers. Depth and
 instance IDs still describe the surfaces behind them. To check a proposed
 placement, pass axial depth, bottom-face center and horizontal half extents
 to `sensor.camera.check_support(depth, (0.31, 0.1, 0.36), (0.016, 0.022))`.

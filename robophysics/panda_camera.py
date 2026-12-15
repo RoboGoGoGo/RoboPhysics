@@ -159,8 +159,8 @@ class PandaCamera:
 
     ID 1 is the table, 2 and 3 are targets, 10+i identifies payload i.
     Robot IDs equal 100 plus the link index. ID zero is background.
-    Fixed scene geometry uses 1000 plus its index. With the ground
-    disabled, goals are RGB annotations without any depth or ID.
+    Fixed scene geometry uses 1000 plus its index. Virtual targets
+    are RGB annotations without any depth or ID.
     """
 
     def __init__(self, env, size=128, *, camera=None, samples=1):
@@ -171,7 +171,7 @@ class PandaCamera:
         )
         self.geometry = None
 
-    def configure(self, targets):
+    def configure(self, targets, *, virtual_targets=False):
         g = _Geometry()
         floor = self.env.floor
         if self.env.ground_plane:
@@ -194,7 +194,7 @@ class PandaCamera:
                     fixed.spindle(label, shape.position - dz, shape.position + dz, profile, _STEEL)
             fv, _, ff, fc, fl = fixed.pack()
             self.background = self.camera.render(fv, ff, fc, fl, samples=self.samples)
-        markers = g if self.env.ground_plane else _Geometry()
+        markers = _Geometry() if virtual_targets else g
         for idx, (key, color) in enumerate(
             (("blue", (19, 94, 243)), ("orange", (255, 116, 18))), 2
         ):

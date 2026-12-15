@@ -71,8 +71,13 @@ class CameraTests(unittest.TestCase):
         obs = env.reset(xy=(0.31, 0.0))
         sensor = PandaCamera(env, 128)
         cam = sensor.camera
-        sensor.configure({"blue": [0.3, 0.1], "orange": [0.31, -0.1]})
+        targets = {"blue": [0.3, 0.1], "orange": [0.31, -0.1]}
+        sensor.configure(targets)
+        painted = sensor.capture(obs)
+        self.assertTrue(np.any(painted.instance == 2))
+        sensor.configure(targets, virtual_targets=True)
         rgb, depth, labels = sensor.capture(obs)
+        np.testing.assert_array_equal(rgb, painted.rgb)
         for y, label, channel in [(0.1, 1000, 2), (-0.1, 1001, 0)]:
             u, v = np.rint(cam.project([0.31, y, 0.36])[:2]).astype(int)
             self.assertEqual(labels[v, u], label)
