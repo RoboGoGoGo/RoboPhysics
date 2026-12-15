@@ -10,7 +10,7 @@ from ._panda_model import panda_model
 from .arm import dynamics
 from .articulation import Articulation
 from .contact import Sphere, _jacobian
-from .rigid import Body, step_scene
+from .rigid import Body, LinkPairs, step_scene
 
 HOME = (0.0, -np.pi / 4, 0.0, -3 * np.pi / 4, 0.0, np.pi / 2, np.pi / 4, 0.038, -0.038)
 EFFORT = np.array([80.0] * 4 + [12.0] * 3 + [20.0] * 2)
@@ -42,6 +42,42 @@ def panda_xml(assets, *, visual=False):
     return root
 
 
+def _link_proxies(model, pads):
+    """Sphere chains for nonadjacent link, fixture and payload contacts."""
+    names = model.body_names
+    probes = list(pads)
+    groups = [6] * len(probes)
+
+    def place(group, link, xyz, r):
+        probes.append(Sphere(link, tuple(xyz), r, 0.5, compliant=False, floor_contact=group >= 4))
+        groups.append(group)
+
+    # Segment offsets live in the parent link frame. Adjacent joint
+    # housings overlap by construction and must never constrain each other.
+    for group, name, r in [
+        (0, "link1", 0.054),
+        (1, "link3", 0.048),
+        (2, "link4", 0.047),
+        (3, "link5", 0.044),
+        (4, "link7", 0.042),
+        (5, "right_hand", 0.04),
+    ]:
+        link = names.index(name)
+        delta = model.arm.offset[link]
+        count = max(1, int(np.ceil(np.linalg.norm(delta) / (r * 0.9))))
+        for j in range(1, count + 1):
+            place(group, int(model.arm.parent[link]), delta * (j / count), r)
+    for x in np.linspace(-0.052, 0.052, 6):
+        place(6, names.index("right_gripper"), (x, 0, 0.026), 0.023)
+    # The grasping face lies on the slider origin plane. Keep the
+    # structural finger behind that face even under pad compression.
+    for finger, sign in (("leftfinger", 1), ("rightfinger", -1)):
+        for z in (0.009, 0.018, 0.027):
+            place(6, names.index(finger), (0, sign * 0.009, z), 0.007)
+    pairs = ((i, j) for i, g in enumerate(groups) for j in range(i) if abs(g - groups[j]) >= 3)
+    return LinkPairs(probes, pairs)
+
+
 class Panda:
     """Nine actuated joints, a table and free bodies. All lengths in metres."""
 
@@ -56,6 +92,7 @@ class Panda:
         pad_compliance=None,
         scene=None,
         ground_plane=True,
+        link_collisions=False,
     ):
         if not (np.isfinite(dt) and 0 < dt <= 0.002 and np.isfinite(floor)):
             raise ValueError("Choose a positive timestep up to 2 ms and a finite table height")
@@ -86,6 +123,8 @@ class Panda:
             for link, sign in zip(self.fingers, (1, -1), strict=True)
             for x, z in ((-0.004, -0.004), (0.004, -0.004), (0.0, 0.004))
         )
+        self.link_pairs = _link_proxies(self.articulation, self.pads) if link_collisions else None
+        self.probes = self.pads if self.link_pairs is None else self.link_pairs.spheres
         self.home_rotation = dynamics(self.arm, HOME, np.zeros(9))[3][self.wrist]
         self.reset()
 
@@ -119,6 +158,7 @@ class Panda:
         self.ticks = 0
         self.last_forces = np.zeros(4)
         self.body_forces = np.zeros((len(self.bodies), 4))
+        self.link_loads = np.zeros((len(self.arm.parent), 4))
         return self.observe()
 
     @property
@@ -127,14 +167,18 @@ class Panda:
 
     def snapshot(self):
         """All mutable physical state for branching rollouts on this model."""
-        return copy.deepcopy(
-            (self.q, self.v, self.bodies, self.ticks, self.last_forces, self.body_forces)
-        )
+        data = (self.q, self.v, self.bodies, self.ticks, self.last_forces, self.body_forces)
+        if self.link_pairs is not None:
+            data += (self.link_loads,)
+        return copy.deepcopy(data)
 
     def restore(self, state):
-        self.q, self.v, self.bodies, self.ticks, self.last_forces, self.body_forces = copy.deepcopy(
-            state
-        )
+        if len(state) != 6 + int(self.link_pairs is not None):
+            raise ValueError("Snapshot collision settings differ")
+        restored = copy.deepcopy(state)
+        self.q, self.v, self.bodies, self.ticks, self.last_forces, self.body_forces = restored[:6]
+        if self.link_pairs is not None:
+            self.link_loads = restored[6]
         return self.observe()
 
     def _center(self, pos, rot):
@@ -153,6 +197,8 @@ class Panda:
             "velocity": self.payload.velocity.copy(),
             "angular_momentum": self.payload.angular_momentum.copy(),
         }
+        if self.link_pairs is not None:
+            obs["link_loads"] = self.link_loads.copy()
         if len(self.bodies) > 1:
             for name in ("position", "rotation", "velocity", "angular_momentum"):
                 obs["body_" + name] = np.stack([getattr(b, name) for b in self.bodies])
@@ -193,6 +239,7 @@ class Panda:
         if mode == "cartesian" and abs(a[3]) > 20 or mode == "effort" and np.any(abs(a) > EFFORT):
             raise ValueError("Actuator limit exceeded")
         impulses = np.zeros_like(self.body_forces)
+        link_impulses = np.zeros_like(self.link_loads)
         table = 0.0
         trace = np.empty((self.substeps, 9))
 
@@ -210,7 +257,8 @@ class Panda:
                 feedback if mode == "cartesian" else trace[k],
                 self.dt,
                 self.bodies,
-                self.pads,
+                self.probes,
+                link_pairs=self.link_pairs,
                 floor=self.floor if self.ground_plane else -np.inf,
                 pad_compliance=self.pad_compliance,
                 scene=self.scene,
@@ -220,6 +268,16 @@ class Panda:
             )
             for h in hits:
                 normal = h.impulse @ h.normal
+                if h.sphere is not None and self.link_pairs is not None:
+                    link = self.probes[h.sphere].body
+                    if h.other_sphere is not None:
+                        link_impulses[link, 3] += normal
+                        link_impulses[self.probes[h.other_sphere].body, 3] += normal
+                        continue
+                    category = 2 if h.pad_table else (1 if h.fixed is not None else 0)
+                    link_impulses[link, category] += normal
+                    if h.sphere >= len(self.pads):
+                        continue
                 if h.body is None:
                     table += normal
                 elif h.other is not None:
@@ -230,6 +288,7 @@ class Panda:
                     impulses[h.body, channel] += normal
             self.ticks += 1
         self.body_forces = impulses / (self.dt * self.substeps)
+        self.link_loads = link_impulses / (self.dt * self.substeps)
         self.last_forces[:3] = self.body_forces[0, :3]
         self.last_forces[3] = table / (self.dt * self.substeps)
         return self.observe(), trace

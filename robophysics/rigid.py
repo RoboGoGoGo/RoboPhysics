@@ -30,11 +30,13 @@ def _possible_contacts(
     """
     n = len(arm.axis)
     points = np.empty((len(links), 3))
+    speeds = np.empty_like(points)
     active = np.empty((len(links), len(bounds) + 1), dtype=np.bool_)
     for i, link in enumerate(links):
         p = origins[link] + rotations[link] @ offsets[i]
         points[i] = p
         u = _jacobian(arm, origins, rotations, link, p) @ velocity[:n]
+        speeds[i] = u
         active[i, -1] = p[2] + min(0.0, dt * u[2]) <= floor + radii[i] + 1e-7
         for j in range(len(bounds)):
             start = n + 6 * j
@@ -45,7 +47,39 @@ def _possible_contacts(
                 speed2 += (u[k] - velocity[start + k] - w[k]) ** 2
             reach = bounds[j] + radii[i] + dt * np.sqrt(speed2) + 1e-7
             active[i, j] = _dot(delta, delta) <= reach * reach
-    return points, active
+    return points, active, speeds
+
+
+@njit(cache=True)
+def _link_candidates(centers, speeds, radii, pairs, dt):
+    hits = []
+    for k in range(len(pairs)):
+        i, j = pairs[k]
+        dist2, speed2 = 0.0, 0.0
+        for axis in range(3):
+            dist2 += (centers[i, axis] - centers[j, axis]) ** 2
+            speed2 += (speeds[i, axis] - speeds[j, axis]) ** 2
+        if dist2 <= (radii[i] + radii[j] + dt * np.sqrt(speed2) + 1e-7) ** 2:
+            hits.append(k)
+    return hits
+
+
+class LinkPairs:
+    """Explicit collision pairs indexed into the robot sphere sequence."""
+
+    def __init__(self, spheres, pairs):
+        self.spheres = tuple(spheres)
+        unique = set()
+        for i, j in pairs:
+            if not all(
+                isinstance(k, (int, np.integer)) and 0 <= k < len(self.spheres) for k in (i, j)
+            ):
+                raise ValueError("Invalid link collision pair index")
+            if self.spheres[i].body == self.spheres[j].body:
+                raise ValueError("Cannot pair probes on the same link")
+            unique.add((min(i, j), max(i, j)))
+        self.indices = np.array(sorted(unique), dtype=np.int64).reshape(-1, 2)
+        self.indices.flags.writeable = False
 
 
 @njit(cache=True)
@@ -136,6 +170,7 @@ class Impact:
     other: int | None = None  # Index receiving the opposite impulse for a body pair
     spin_impulse: float = 0.0  # N m s about the normal, on the same receiver as impulse
     fixed: int | None = None  # Index in StaticScene.shapes for a world fixture
+    other_sphere: int | None = None  # Opposite robot probe for a self contact
 
 
 def _twist_rows(rows, arm, c, inertia, sparse, width, lever):
@@ -145,7 +180,7 @@ def _twist_rows(rows, arm, c, inertia, sparse, width, lever):
     response = np.zeros_like(jac)
     for i, row in enumerate(rows):
         index, _, normal, _, _, _, fixed, body = row[:8]
-        if index is None:
+        if index is None or row[9] == 0:
             continue
         link = c.spheres[index].body
         direction = (lever if fixed else -lever) * normal
@@ -285,6 +320,7 @@ def step(
     liquid=None,
     tank_origin=(0.0, 0.0, 0.0),
     scene=None,
+    link_pairs=None,
 ):
     """Advance an arm and one dynamic body. Return new q, v and active impacts."""
     return step_scene(
@@ -307,6 +343,7 @@ def step(
         liquid=liquid,
         tank_origin=tank_origin,
         scene=scene,
+        link_pairs=link_pairs,
     )
 
 
@@ -331,6 +368,7 @@ def step_scene(
     liquid=None,
     tank_origin=(0.0, 0.0, 0.0),
     scene=None,
+    link_pairs=None,
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -355,6 +393,7 @@ def step_scene(
         tank_origin,
         pad_compliance,
         scene,
+        link_pairs,
     )
 
 
@@ -412,6 +451,7 @@ def _integrate(
     tank_origin,
     pad_compliance=None,
     scene=None,
+    link_pairs=None,
 ):
     if scene is not None and not isinstance(scene, StaticScene):
         raise ValueError("Expected a StaticScene")
@@ -432,6 +472,10 @@ def _integrate(
     ):
         raise ValueError("Invalid rigid contact settings")
     spheres = c.spheres if c is not None else ()
+    if link_pairs is not None and (
+        not isinstance(link_pairs, LinkPairs) or link_pairs.spheres != spheres
+    ):
+        raise ValueError("Collision pairs must match the robot spheres")
     joint_inv = c.inv if c is not None else np.empty((0, 0))
     transition = np.broadcast_to(np.asarray(slip_speed, dtype=float), q.shape).copy()
     if not np.isfinite(transition).all() or np.any(transition < 0):
@@ -476,7 +520,9 @@ def _integrate(
     sparse = width > row_width
     rows = []
 
-    def add(index, point, normal, gap, friction, receiver, other=None, fixed=None):
+    def add(
+        index, point, normal, gap, friction, receiver, other=None, fixed=None, other_sphere=None
+    ):
         J = np.zeros((3, row_width))
         pad_table = receiver is None
         if index is not None:
@@ -484,6 +530,10 @@ def _integrate(
             J[:, :n] = -_jacobian(arm, c.origins, c.rotations, link, point)
         if pad_table:
             J *= -1.0
+            if other_sphere is not None:
+                J[:, :n] -= _jacobian(
+                    arm, c.origins, c.rotations, spheres[other_sphere].body, point
+                )
             projected = normal @ J[:, :n]
             if projected @ joint_inv @ projected < 1e-14:
                 return
@@ -508,7 +558,12 @@ def _integrate(
                 return
         target = (-gap if gap > 0 else 0.2 * max(0.0, -gap - 1e-7)) / dt
         softness = 0.0
-        if index is not None and pad_compliance is not None:
+        if (
+            index is not None
+            and pad_compliance is not None
+            and spheres[index].compliant
+            and other_sphere is None
+        ):
             # Backward Euler evaluates spring compression and damping at the
             # solved velocity. Restrict damping to motion after gap closure.
             stiffness = pad_compliance.stiffness
@@ -516,7 +571,9 @@ def _integrate(
             softness = 1.0 / (dt * denom)
             if gap <= 0.0:
                 target = -gap * stiffness / denom
-        if pad_table:
+        if other_sphere is not None:
+            material = spheres[other_sphere].friction
+        elif pad_table:
             material = floor_friction if fixed is None else scene.shapes[fixed].friction
         else:
             material = bodies[receiver].friction
@@ -533,6 +590,7 @@ def _integrate(
                 other,
                 softness,
                 fixed,
+                other_sphere,
             )
         )
 
@@ -551,13 +609,14 @@ def _integrate(
             for point in points:
                 add(None, point, up, point[2] - floor, floor_friction, j)
     if spheres:
-        points, active = _possible_contacts(
+        radii = np.array([s.radius for s in spheres], dtype=float)
+        points, active, speeds = _possible_contacts(
             arm,
             c.origins,
             c.rotations,
             np.array([s.body for s in spheres], dtype=np.int64),
             np.array([s.center for s in spheres], dtype=float),
-            np.array([s.radius for s in spheres], dtype=float),
+            radii,
             np.array([b.position for b in bodies]),
             np.array(
                 [b.radius if b.radius is not None else np.linalg.norm(b.half) for b in bodies]
@@ -568,7 +627,7 @@ def _integrate(
         )
     for i, s in enumerate(spheres):
         center = points[i]
-        if active[i, -1]:
+        if active[i, -1] and s.floor_contact:
             add(i, center - up * s.radius, up, center[2] - s.radius - floor, s.friction, None)
         for j, body in enumerate(bodies):
             if not active[i, j]:
@@ -583,24 +642,38 @@ def _integrate(
                 j,
             )
 
-    if scene is not None:
-        for i, s in enumerate(spheres):
+    if spheres and link_pairs is not None:
+        for k in _link_candidates(points, speeds, radii, link_pairs.indices, dt):
+            i, j = map(int, link_pairs.indices[k])
+            axis = points[i] - points[j]
+            length = np.linalg.norm(axis)
+            if length < 1e-14:
+                raise ValueError("Coincident self-contact sphere centers")
+            normal = axis / length
+            point = 0.5 * (points[i] + points[j] + (radii[j] - radii[i]) * normal)
+            add(
+                i,
+                point,
+                normal,
+                length - radii[i] - radii[j],
+                spheres[i].friction,
+                None,
+                other_sphere=j,
+            )
+    if scene is not None and spheres:
+        for i, k in scene._probe_candidates(points, speeds, radii, dt):
+            s = spheres[i]
             center = points[i]
-            delta = dt * (_jacobian(arm, c.origins, c.rotations, s.body, center) @ velocity[:n])
-            extent = s.radius + 1e-7
-            for k in scene._candidates(
-                center + np.minimum(delta, 0) - extent, center + np.maximum(delta, 0) + extent
-            ):
-                distance, inward = scene.shapes[k]._distance(center)
-                add(
-                    i,
-                    center + s.radius * inward,
-                    -inward,
-                    distance - s.radius,
-                    s.friction,
-                    None,
-                    fixed=k,
-                )
+            distance, inward = scene.shapes[k]._distance(center)
+            add(
+                i,
+                center + s.radius * inward,
+                -inward,
+                distance - s.radius,
+                s.friction,
+                None,
+                fixed=k,
+            )
 
     if count > 1 or scene is not None:
         delta = velocity[n:].reshape(count, 6) * dt
@@ -708,11 +781,12 @@ def _integrate(
             row[1],
             row[2],
             p,
-            row[6] and row[10] is None,
+            row[6] and row[10] is None and row[11] is None,
             row[7],
             row[8],
             lever * moment,
             row[10],
+            row[11],
         )
         for row, p, moment in zip(rows, impulses, spin, strict=True)
         if row[2] @ p > 0

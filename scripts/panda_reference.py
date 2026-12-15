@@ -111,6 +111,8 @@ def compare(path):
     ):
         raise ValueError("Mismatched evaluation data")
     config = json.loads(manifest.read_text())["config"]
+    if "workcell" in config or "patch_radius" in config.get("pad_compliance", {}):
+        raise ValueError("The external comparison lacks these contact models. Use native verify.")
     scenes = {case["id"]: case["layout"] for case in config["cases"] if case["split"] == "test"}
     expected = {
         (case, goal, method)

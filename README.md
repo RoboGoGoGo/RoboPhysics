@@ -199,7 +199,12 @@ world coordinates and act on the payload. Contact friction is the geometric
 mean of the two coefficients. The optional `slip_speed` gives dry joint
 friction a linear transition near zero velocity in rad/s or m/s. Its default
 of zero allows static friction. Use timesteps small relative to the time
-to cross a contact feature. Robot links cannot collide with each other.
+to cross a contact feature. For robot self-contact, supply
+`link_pairs=LinkPairs(probes, [(i, j), ...])` from `robophysics.rigid`.
+The two indices select spheres in the same probe sequence passed to
+`step_scene`. Self-contact uses the relative point Jacobian of the two
+links. The impulse acts on `Impact.sphere` and its opposite acts on
+`Impact.other_sphere`. Exclude overlapping joint housings.
 Pad contact with the table reports
 `Impact.pad_table=True` separately from contacts with the payload.
 
@@ -208,8 +213,8 @@ Use `step_scene(arm, q, v, effort, dt, bodies, pads, floor=height)` from
 instances in a stable order. Optional `forces` and `torques` have shape
 `(len(bodies), 3)` in world coordinates. The solver applies a shared set
 of constraints so a push can move a neighbor and a stack can transmit load
-to the table. Each impulse acts on `bodies[hit.body]` unless it is a
-pad-table contact. For a pair, `bodies[hit.other]` receives the opposite
+to the table. When `hit.body` is present, its impulse acts on
+`bodies[hit.body]`. For a pair, `bodies[hit.other]` receives the opposite
 impulse at the same point. Both indices can be zero, so check against `None`.
 
 Sweep and prune bounds candidate pairs using translation and rotation.
@@ -340,7 +345,25 @@ actual nine-joint effort. Effort mode holds one vector over the interval.
 on the payload, the table on the payload and the table on the pads.
 Object pose and velocity are privileged simulator state. Snapshot and
 restore branch the full mutable state within the same model and settings.
-Contact proxies cover the finger pads. Other link geometry is visual only.
+By default only the pads collide. Use `Panda(link_collisions=True)` to add
+collision spheres along the arm, wrist, palm and finger shanks. Nonadjacent
+segments at least three groups apart also collide with one another. These
+proxies approximate the link housings. They cannot certify mesh clearance.
+Upper links near the base ignore the infinite tabletop plane. All links
+interact with finite fixtures. For a raised bench use a `StaticScene`
+with `ground_plane=False`.
+
+In this mode `obs["link_loads"]` gives per-link mean normal loads in N
+against payloads, fixtures, the infinite plane and other robot links,
+in that order. A self contact contributes to both links. These are sums
+of load magnitudes, not vector resultants. Only the six fingertip probes
+use the optional compliant contact law.
+
+The experiment launcher accepts `--link-collisions` on `run` and `collect`.
+This uses a finite 50 × 64 cm bench, records the load channels, and checks
+unintended arm contacts during scoring. Combine with `--finite-pads` for
+compliant fingers with 2 mm friction patches. Use a new directory when
+changing collision settings.
 
 `env.reset(extra_bodies=[...])` copies additional `Body` instances into
 the simulation. In a multi-object scene, observations also include

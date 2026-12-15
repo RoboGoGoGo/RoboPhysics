@@ -17,6 +17,20 @@ class Sphere:
     center: tuple[float, float, float]  # local offset in the body frame
     radius: float
     friction: float = 0.5
+    compliant: bool = True  # Participates in optional rigid pad compliance
+    floor_contact: bool = True  # Infinite plane only. Finite fixtures always apply.
+
+    def __post_init__(self):
+        if (
+            not isinstance(self.body, (int, np.integer))
+            or self.body < 0
+            or not 0 < self.radius < np.inf
+            or not 0 <= self.friction < np.inf
+        ):
+            raise ValueError("Invalid collision sphere")
+        object.__setattr__(self, "center", tuple(_array(self.center, (3,))))
+        object.__setattr__(self, "radius", float(self.radius))
+        object.__setattr__(self, "friction", float(self.friction))
 
 
 @dataclass(frozen=True)
@@ -285,16 +299,8 @@ def _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss):
     n = len(arm.axis)
     q, v = (_array(a, (n,)) for a in (q, v))
     spheres = tuple(spheres)
-    for s in spheres:
-        if (
-            not isinstance(s.body, (int, np.integer))
-            or not 0 <= s.body < len(arm.mass)
-            or not np.isfinite([s.radius, s.friction]).all()
-            or s.radius <= 0
-            or s.friction < 0
-        ):
-            raise ValueError("Invalid collision sphere")
-        _array(s.center, (3,))
+    if any(not isinstance(s, Sphere) or s.body >= len(arm.mass) for s in spheres):
+        raise ValueError("Invalid collision sphere")
     if limits is not None:
         limits = _array(limits, (n, 2))
         if np.any(limits[:, 0] > limits[:, 1]):

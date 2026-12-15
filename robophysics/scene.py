@@ -73,6 +73,21 @@ def _query(low, high, skip, leaf, lo, hi):
 
 
 @njit(cache=True)
+def _swept_probes(low, high, skip, leaf, points, speeds, radii, dt):
+    hits = []
+    lo = np.empty(3)
+    hi = np.empty(3)
+    for i in range(len(points)):
+        for k in range(3):
+            dx = dt * speeds[i, k]
+            lo[k] = points[i, k] + min(dx, 0.0) - radii[i] - 1e-7
+            hi[k] = points[i, k] + max(dx, 0.0) + radii[i] + 1e-7
+        for idx in _query(low, high, skip, leaf, lo, hi):
+            hits.append((i, idx))
+    return hits
+
+
+@njit(cache=True)
 def _interval(origin, direction, low, high):
     enter, leave = -np.inf, np.inf
     for axis in range(3):
@@ -171,6 +186,11 @@ class StaticScene:
 
     def _candidates(self, low, high):
         return _query(self._low, self._high, self._skip, self._leaf, low, high)
+
+    def _probe_candidates(self, points, speeds, radii, dt):
+        return _swept_probes(
+            self._low, self._high, self._skip, self._leaf, points, speeds, radii, dt
+        )
 
     def query(self, low, high):
         """Return indices whose world bounds overlap the closed query box."""

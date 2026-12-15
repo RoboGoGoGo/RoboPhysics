@@ -140,6 +140,12 @@ def _arm_geometry(g, env):
         g.box(hand, (0, sign * 0.029, 0.026), (0.018, 0.0006, 0.0015), (53, 207, 218))
         g.box(hand, (sign * 0.037, 0, 0.004), (0.003, 0.019, 0.003), _STEEL)
     for link, sign in zip(env.fingers, (1, -1), strict=True):
+        if env.link_pairs is not None:
+            g.box(link, (0, sign * 0.01, 0.004), (0.011, 0.009, 0.004), _STEEL)
+            g.box(link, (0, sign * 0.009, 0.019), (0.009, 0.007, 0.014), _RUBBER)
+            g.box(link, (0, sign * 0.01, 0.041), (0.008, 0.004, 0.008), _RUBBER)
+            g.box(link, (0, sign * 0.003, 0.041), (0.008, 0.003, 0.008), (75, 81, 86))
+            continue
         g.box(link, (0, 0, 0.004), (0.011, 0.009, 0.004), _STEEL)
         g.box(link, (0, -sign * 0.004, 0.019), (0.009, 0.005, 0.014), _RUBBER)
         g.box(link, (0, 0, 0.039), (0.008, 0.006, 0.012), _RUBBER)
