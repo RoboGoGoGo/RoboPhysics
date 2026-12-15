@@ -11,6 +11,7 @@ dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
 fast = ["numba>=0.60", "scipy>=1.10"]
+cuda = ["torch>=2.7", "triton>=3.3"]
 validation = ["mujoco>=3.3"]
 panda = ["robosuite==1.5.2", "mujoco==3.3.7", "numpy>=1.26,<2", "numba>=0.60", "scipy>=1.10"]
 

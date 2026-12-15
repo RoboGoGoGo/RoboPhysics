@@ -80,6 +80,13 @@ class Fluid:
     """Single-phase low Mach flow on a periodic grid, indexed in x,y,z order."""
 
     def __init__(self, shape, dx, dt, density, viscosity, velocity=(0, 0, 0), drag=1.0):
+        u = self._configure(shape, dx, dt, density, viscosity, velocity, drag)
+        cu = 3 * (u @ _C.T)
+        self._f = _W * (1 + cu + 0.5 * cu**2 - 1.5 * (u * u).sum(axis=-1, keepdims=True))
+        self._out = np.empty_like(self._f)
+        self._kick = np.zeros_like(u, order="C")
+
+    def _configure(self, shape, dx, dt, density, viscosity, velocity, drag):
         if (
             len(shape) != 3
             or not all(isinstance(n, int) and n >= 3 for n in shape)
@@ -95,13 +102,10 @@ class Fluid:
             raise ValueError("Viscosity outside representable range")
         self.unit_speed = dx / dt
         self.unit_mass = dx**3 * density
-        u = np.broadcast_to(np.asarray(velocity, dtype=float), self.shape + (3,)) / self.unit_speed
+        u = np.broadcast_to(np.asarray(velocity, dtype=float) / self.unit_speed, self.shape + (3,))
         if not np.isfinite(u).all() or np.linalg.norm(u, axis=-1).max() > 0.1:
             raise ValueError("Choose dt so that speed * dt / dx <= 0.1")
-        cu = 3 * (u @ _C.T)
-        self._f = _W * (1 + cu + 0.5 * cu**2 - 1.5 * (u * u).sum(axis=-1, keepdims=True))
-        self._out = np.empty_like(self._f)
-        self._kick = np.zeros_like(u, order="C")
+        return u
 
     def fields(self):
         """Density in kg/m^3 and velocity in m/s at each cell center."""
@@ -120,21 +124,24 @@ class Fluid:
             )
         self._f, self._out = self._out, self._f
 
-    def exchange(self, centers, speed, normals, area, material, dt, gravity):
-        """Sample cell-centered flow and spread equal and opposite drag impulses."""
+    def _stencil(self, centers, dt):
         if dt != self.dt:
             raise ValueError("Sheet and grid must use the same dt")
         cell = centers / self.dx - 0.5
         lower = np.floor(cell).astype(np.int64)
         frac = cell - lower
-        stencil = []
-        flow = np.zeros_like(centers)
         for corner in product((0, 1), repeat=3):
             index = tuple(((lower + corner) % self.shape).T)
             weight = np.prod(np.where(corner, frac, 1 - frac), axis=1)[:, None]
+            yield index, weight
+
+    def exchange(self, centers, speed, normals, area, material, dt, gravity):
+        """Sample cell-centered flow and spread equal and opposite drag impulses."""
+        stencil = list(self._stencil(centers, dt))
+        flow = np.zeros_like(centers)
+        for index, weight in stencil:
             f = self._f[index]
             flow += weight * (f @ _C) * (self.unit_speed / f.sum(axis=1, keepdims=True))
-            stencil.append((index, weight))
         impulse, buoyancy = _load(
             flow - speed, normals, area, self.density, material, dt, gravity, self.drag
         )

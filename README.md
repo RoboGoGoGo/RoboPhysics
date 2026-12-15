@@ -380,6 +380,40 @@ The local checks include a finite-difference hinge gradient, plastic memory,
 neutral buoyancy, shear-wave decay, conservation of fluid mass, and drag
 momentum exchange between the sheet and grid.
 
+### CUDA periodic flow
+
+On Linux with a supported NVIDIA GPU, install the optional CUDA dependencies.
+The CPU path remains available without PyTorch or Triton.
+
+```sh
+python -m pip install -e '.[fast,cuda]'
+python -m unittest discover -s tests -p test_cuda_flow.py -v
+NUMBA_NUM_THREADS=4 python -m benchmarks.flow --side 96 --steps 100 --backend cpu float64 float32
+```
+
+Use `robophysics.cuda_flow.CudaFluid` with the same arguments as `Fluid`.
+The optional keywords are `device="cuda"` and `precision="float64"`.
+Use `precision="float32"` for lower memory use. Compare mass drift and
+velocity errors over the intended time horizon. Grid populations stay on
+the device between steps. `fields()` returns NumPy arrays. Sheet coupling
+transfers the sampled cell populations and their reaction impulses. The
+sheet solver still runs on CPU. A failed stability check raises before
+the new grid replaces the last valid state.
+
+One 96³ shear-wave run with five warm-up steps and 100 timed steps gave
+the following results. The GPU used an RTX A6000, PyTorch 2.7.1 and
+Triton 3.3.1. Timing includes the stability check at every step and
+excludes initialization, JIT compilation, field export and sheet coupling.
+
+| Backend | ms per step | Relative mass error | Maximum shear velocity error (m/s) |
+| --- | ---: | ---: | ---: |
+| CPU, four Numba threads | 43.65 | 8.66e-15 | 1.14e-5 |
+| CUDA float64 | 1.07 | 2.22e-16 | 1.14e-5 |
+| CUDA float32 | 0.30 | 1.76e-6 | 1.20e-5 |
+
+The timing applies to a filled periodic grid. Free-surface liquid,
+rigid contacts and robot control use separate solvers.
+
 ## Moving liquid surfaces
 
 `robophysics.liquid.Liquid` advances equal-mass material points on a dense
