@@ -160,7 +160,8 @@ class PandaCamera:
 
     ID 1 is the table, 2 and 3 are targets, 10+i identifies payload i.
     Robot IDs equal 100 plus the link index. ID zero is background.
-    Fixed scene geometry uses 1000 plus its index. Virtual targets
+    Moving fixtures use 200 plus their index. Fixed scene geometry uses
+    1000 plus its index. Virtual targets
     are RGB annotations without any depth or ID.
     """
 
@@ -222,6 +223,20 @@ class PandaCamera:
                     [((1 - np.cos(t)) / 2, r * np.sin(t)) for t in theta],
                     color,
                 )
+        if len(self.env.fixtures) > 800:
+            raise ValueError("Too many moving fixture IDs")
+        for index, fixture in enumerate(self.env.fixtures, 200):
+            for part in fixture.parts:
+                if part.radius is None:
+                    g.box(index, (0, 0, 0), part.half, _STEEL)
+                    g.vertices[-1] = g.vertices[-1] @ part.rotation.T + part.position
+                else:
+                    dz = np.array([0.0, 0.0, part.radius])
+                    profile = [
+                        ((1 - np.cos(t)) / 2, part.radius * np.sin(t))
+                        for t in np.linspace(0, np.pi, 16)
+                    ]
+                    g.spindle(index, part.position - dz, part.position + dz, profile, _STEEL)
         v, frames, f, colors, labels = g.pack()
         self.object_count = len(self.env.bodies)
         arm = _Geometry()
@@ -234,7 +249,7 @@ class PandaCamera:
             np.concatenate((colors, ac)),
             np.concatenate((labels, al + 100)),
         )
-        self.rotations = np.repeat(np.eye(3)[None], 100 + len(self.env.arm.mass), axis=0)
+        self.rotations = np.repeat(np.eye(3)[None], 200 + len(self.env.fixtures), axis=0)
         self.origins = np.zeros((len(self.rotations), 3))
         self.casters = self.geometry[2][self.geometry[4] >= 10]
 
@@ -242,8 +257,10 @@ class PandaCamera:
         if self.geometry is None or len(self.env.bodies) != self.object_count:
             raise ValueError("Configure camera geometry after reset")
         _, _, pos, rot = dynamics(self.env.arm, obs["q"], obs["v"])
-        self.origins[100:] = pos
-        self.rotations[100:] = rot
+        self.origins[100 : 100 + len(pos)] = pos
+        self.rotations[100 : 100 + len(pos)] = rot
+        for i, fixture in enumerate(self.env.fixtures):
+            self.origins[200 + i], self.rotations[200 + i] = fixture.transform(obs["fixture_q"][i])
         objects = slice(10, 10 + self.object_count)
         self.origins[objects] = obs.get("body_position", obs["object"])
         self.rotations[objects] = obs.get("body_rotation", obs["rotation"])

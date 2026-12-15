@@ -94,6 +94,7 @@ class Panda:
         ground_plane=True,
         link_collisions=False,
         rotation_method="midpoint",
+        fixtures=(),
     ):
         if not (np.isfinite(dt) and 0 < dt <= 0.002 and np.isfinite(floor)):
             raise ValueError("Choose a positive timestep up to 2 ms and a finite table height")
@@ -116,6 +117,7 @@ class Panda:
         self.scene = scene
         self.ground_plane = ground_plane
         self.rotation_method = rotation_method
+        self._fixture_template = copy.deepcopy(tuple(fixtures))
         names = self.articulation.body_names
         self.fingers = tuple(names.index(name) for name in ("leftfinger", "rightfinger"))
         self.wrist = names.index("right_hand")
@@ -160,6 +162,7 @@ class Panda:
         ):
             raise ValueError("Initial joints outside limits")
         self.bodies = (primary, *copy.deepcopy(extras))
+        self.fixtures = copy.deepcopy(self._fixture_template)
         self.q, self.v = q, np.zeros(9)
         self.ticks = 0
         self.last_forces = np.zeros(4)
@@ -176,15 +179,19 @@ class Panda:
         data = (self.q, self.v, self.bodies, self.ticks, self.last_forces, self.body_forces)
         if self.link_pairs is not None:
             data += (self.link_loads,)
+        if self.fixtures:
+            data += (self.fixtures,)
         return copy.deepcopy(data)
 
     def restore(self, state):
-        if len(state) != 6 + int(self.link_pairs is not None):
+        if len(state) != 6 + int(self.link_pairs is not None) + bool(self.fixtures):
             raise ValueError("Snapshot collision settings differ")
         restored = copy.deepcopy(state)
         self.q, self.v, self.bodies, self.ticks, self.last_forces, self.body_forces = restored[:6]
         if self.link_pairs is not None:
             self.link_loads = restored[6]
+        if self.fixtures:
+            self.fixtures = restored[-1]
         return self.observe()
 
     def _center(self, pos, rot):
@@ -205,6 +212,9 @@ class Panda:
         }
         if self.link_pairs is not None:
             obs["link_loads"] = self.link_loads.copy()
+        if self.fixtures:
+            for key in ("q", "v", "effort"):
+                obs["fixture_" + key] = np.array([getattr(f, key) for f in self.fixtures])
         if len(self.bodies) > 1:
             for name in ("position", "rotation", "velocity", "angular_momentum"):
                 obs["body_" + name] = np.stack([getattr(b, name) for b in self.bodies])
@@ -265,6 +275,7 @@ class Panda:
                 self.bodies,
                 self.probes,
                 link_pairs=self.link_pairs,
+                fixtures=self.fixtures,
                 floor=self.floor if self.ground_plane else -np.inf,
                 pad_compliance=self.pad_compliance,
                 scene=self.scene,
@@ -280,7 +291,11 @@ class Panda:
                         link_impulses[link, 3] += normal
                         link_impulses[self.probes[h.other_sphere].body, 3] += normal
                         continue
-                    category = 2 if h.pad_table else (1 if h.fixed is not None else 0)
+                    category = (
+                        2
+                        if h.pad_table
+                        else (1 if h.fixed is not None or h.fixture is not None else 0)
+                    )
                     link_impulses[link, category] += normal
                     if h.sphere >= len(self.pads):
                         continue

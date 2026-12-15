@@ -13,6 +13,7 @@ from ._math import _cross, _dot
 from ._rotation import midpoint
 from .arm import _array
 from .contact import _jacobian, _prepare_step
+from .fixture import Fixture
 from .liquid import _Solids
 from .mesh import surface_contacts
 from .scene import StaticScene
@@ -42,7 +43,7 @@ def _possible_contacts(
         speeds[i] = u
         active[i, -1] = p[2] + min(0.0, dt * u[2]) <= floor + radii[i] + 1e-7
         for j in range(len(bounds)):
-            start = n + 6 * j
+            start = len(velocity) - 6 * (len(bounds) - j)
             delta = p - centers[j]
             w = _cross(velocity[start + 3 : start + 6], delta)
             speed2 = 0.0
@@ -193,6 +194,7 @@ class Impact:
     spin_impulse: float = 0.0  # N m s about the normal, on the same receiver as impulse
     fixed: int | None = None  # Index in StaticScene.shapes for a world fixture
     other_sphere: int | None = None  # Opposite robot probe for a self contact
+    fixture: int | None = None  # Moving fixture receiving the opposite impulse
 
 
 @njit(cache=True)
@@ -204,7 +206,7 @@ def _angular_row(arm, rotations, link, direction, row):
         link = arm.parent[link]
 
 
-def _twist_rows(rows, arm, c, inertia, sparse, width, lever):
+def _twist_rows(rows, arm, c, inertia, sparse, width, lever, fixtures, inverse):
     """Project relative angular velocity onto the contact normal in m/s."""
     n = len(arm.axis)
     jac = np.zeros((len(rows), width))
@@ -216,9 +218,14 @@ def _twist_rows(rows, arm, c, inertia, sparse, width, lever):
         link = c.spheres[index].body
         direction = (lever if fixed else -lever) * normal
         _angular_row(arm, c.rotations, link, direction, jac[i])
-        response[i, :n] = c.inv @ jac[i, :n]
+        m = n + len(fixtures)
+        if row[12] is not None:
+            fixture = fixtures[row[12]]
+            if fixture.pivot is not None:
+                jac[i, n + row[12]] = -direction @ fixture.axis
+        response[i, :m] = inverse @ jac[i, :m]
         if not fixed:
-            start = n + 6 * (0 if sparse else body) + 3
+            start = m + 6 * (0 if sparse else body) + 3
             jac[i, start : start + 3] = -direction
             response[i, start : start + 3] = inertia[body] @ (-direction)
     return jac, response
@@ -350,6 +357,7 @@ def step(
     tank_origin=(0.0, 0.0, 0.0),
     scene=None,
     link_pairs=None,
+    fixtures=(),
 ):
     """Advance an arm and one dynamic body. Return new q, v and active impacts."""
     return step_scene(
@@ -373,6 +381,7 @@ def step(
         tank_origin=tank_origin,
         scene=scene,
         link_pairs=link_pairs,
+        fixtures=fixtures,
     )
 
 
@@ -398,6 +407,7 @@ def step_scene(
     tank_origin=(0.0, 0.0, 0.0),
     scene=None,
     link_pairs=None,
+    fixtures=(),
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -423,6 +433,7 @@ def step_scene(
         pad_compliance,
         scene,
         link_pairs,
+        fixtures,
     )
 
 
@@ -439,6 +450,7 @@ def step_bodies(
     liquid=None,
     tank_origin=(0.0, 0.0, 0.0),
     scene=None,
+    fixtures=(),
 ):
     """Advance free bodies, optionally with liquid. Return the dry contact impulses."""
     if not np.isfinite(dt) or dt <= 0:
@@ -459,6 +471,7 @@ def step_bodies(
         liquid,
         tank_origin,
         scene=scene,
+        fixtures=fixtures,
     )
     return contacts
 
@@ -492,6 +505,7 @@ def _integrate(
     pad_compliance=None,
     scene=None,
     link_pairs=None,
+    fixtures=(),
 ):
     if scene is not None and not isinstance(scene, StaticScene):
         raise ValueError("Expected a StaticScene")
@@ -499,7 +513,12 @@ def _integrate(
         raise ValueError("Expected PadCompliance")
     bodies = tuple(bodies)
     count = len(bodies)
-    if (not count and c is None) or len({id(b) for b in bodies}) != count:
+    fixtures = tuple(fixtures)
+    if len(set(map(id, fixtures))) != len(fixtures) or not all(
+        isinstance(f, Fixture) for f in fixtures
+    ):
+        raise ValueError("Expected distinct fixtures")
+    if (not count and c is None and not fixtures) or len({id(b) for b in bodies}) != count:
         raise ValueError("Expected an arm or distinct free bodies")
     forces = np.zeros((count, 3)) if forces is None else _array(forces, (count, 3))
     torques = np.zeros((count, 3)) if torques is None else _array(torques, (count, 3))
@@ -520,11 +539,20 @@ def _integrate(
     transition = np.broadcast_to(np.asarray(slip_speed, dtype=float), q.shape).copy()
     if not np.isfinite(transition).all() or np.any(transition < 0):
         raise ValueError("Expected nonnegative friction transition speeds")
-    n = len(q)
+    robot_n = len(q)
+    n = robot_n + len(fixtures)
     width = n + 6 * count
     velocity = np.empty(width)
     if c is not None:
-        velocity[:n] = c.dq / dt
+        velocity[:robot_n] = c.dq / dt
+    if fixtures:
+        block = np.zeros((n, n))
+        block[:robot_n, :robot_n] = joint_inv
+        for i, f in enumerate(fixtures, robot_n):
+            velocity[i] = f.free_velocity(gravity, dt)
+            block[i, i] = 1 / (f.inertia + dt * f.damping)
+        joint_inv = block
+        transition = np.pad(transition, (0, len(fixtures)))
     inertia = []
     momenta = []
     initial_spin = []
@@ -556,10 +584,10 @@ def _integrate(
             np.zeros((count, 6)),
         )
         if c is None:
-            reaction = liquid._advance(dt, gravity, (), joint_inv, solids)
+            reaction = liquid._advance(dt, gravity, (), joint_inv[:0, :0], solids)
         else:
             reaction = c.liquid_impulses(liquid, dt, origin, solids)
-            velocity[:n] = c.dq / dt
+            velocity[:robot_n] = c.dq / dt
     # Each row couples the articulated tree to at most two free bodies.
     # Keep direct velocity access for small scenes where the widths coincide.
     row_width = n + 6 * min(2, count)
@@ -567,17 +595,29 @@ def _integrate(
     rows = []
 
     def add(
-        index, point, normal, gap, friction, receiver, other=None, fixed=None, other_sphere=None
+        index,
+        point,
+        normal,
+        gap,
+        friction,
+        receiver,
+        other=None,
+        fixed=None,
+        other_sphere=None,
+        fixture=None,
+        fixture_material=None,
     ):
         J = np.zeros((3, row_width))
         pad_table = receiver is None
         if index is not None:
             link = int(spheres[index].body)
-            J[:, :n] = -_jacobian(arm, c.origins, c.rotations, link, point)
+            J[:, :robot_n] = -_jacobian(arm, c.origins, c.rotations, link, point)
+        if fixture is not None:
+            J[:, robot_n + fixture] = (1 if pad_table else -1) * fixtures[fixture].jacobian(point)
         if pad_table:
             J *= -1.0
             if other_sphere is not None:
-                J[:, :n] -= _jacobian(
+                J[:, :robot_n] -= _jacobian(
                     arm, c.origins, c.rotations, spheres[other_sphere].body, point
                 )
             projected = normal @ J[:, :n]
@@ -619,6 +659,8 @@ def _integrate(
                 target = -gap * stiffness / denom
         if other_sphere is not None:
             material = spheres[other_sphere].friction
+        elif fixture is not None and pad_table:
+            material = fixture_material
         elif pad_table:
             material = floor_friction if fixed is None else scene.shapes[fixed].friction
         else:
@@ -637,6 +679,7 @@ def _integrate(
                 softness,
                 fixed,
                 other_sphere,
+                fixture,
             )
         )
 
@@ -727,7 +770,7 @@ def _integrate(
                 fixed=k,
             )
 
-    if count > 1 or scene is not None:
+    if count > 1 or scene is not None or fixtures:
         delta = velocity[n:].reshape(count, 6) * dt
         motion = delta[:, :3]
         # An extreme corner travels at most radius times angle under free rotation.
@@ -735,6 +778,38 @@ def _integrate(
             0.0 if b.radius is not None else np.linalg.norm(b.half) * np.linalg.norm(d[3:])
             for b, d in zip(bodies, delta, strict=True)
         ]
+    for fidx, fixture in enumerate(fixtures):
+        travel = velocity[robot_n + fidx] * dt
+        for part in fixture.shapes():
+            shift = fixture.jacobian(part.position) * travel
+            bound = part.radius if part.radius is not None else np.linalg.norm(part.half)
+            pad = 0.0 if fixture.pivot is None else bound * abs(travel)
+            if spheres:
+                delta = points - part.position
+                reach = bound + radii + np.linalg.norm(speeds * dt - shift, axis=1) + pad + 1e-7
+                for i in np.flatnonzero(np.einsum("ij,ij->i", delta, delta) <= reach**2):
+                    s = spheres[i]
+                    distance, inward = part._distance(points[i])
+                    add(
+                        int(i),
+                        points[i] + s.radius * inward,
+                        -inward,
+                        distance - s.radius,
+                        s.friction,
+                        None,
+                        fixture=fidx,
+                        fixture_material=part.friction,
+                    )
+            for j, b in enumerate(bodies):
+                limit = b.radius if b.radius is not None else np.linalg.norm(b.half)
+                rel = motion[j] - shift
+                if (
+                    np.linalg.norm(b.position - part.position)
+                    > bound + limit + np.linalg.norm(rel) + 1e-7
+                ):
+                    continue
+                for point, normal, gap in manifold(part, b, rel, padding[j] + pad):
+                    add(None, point, normal, gap, part.friction, j, fixture=fidx)
     if scene is not None:
         for j, b in enumerate(bodies):
             extent = (
@@ -802,15 +877,23 @@ def _integrate(
     targets = np.array([row[3] for row in rows])
     mu = np.array([row[4] for row in rows])
     if c is None or c.bounds is None:
-        lower, upper = np.full(n, -np.inf), np.full(n, np.inf)
+        lower, upper = np.full(robot_n, -np.inf), np.full(robot_n, np.inf)
     else:
         lower, upper = c.bounds.T / dt
+    cap = c.cap / dt if c is not None else np.empty(0)
+    if fixtures:
+        bounds = np.stack([(f.limits - f.q) / dt for f in fixtures])
+        lower = np.concatenate((lower, bounds[:, 0]))
+        upper = np.concatenate((upper, bounds[:, 1]))
+        cap = np.concatenate((cap, [f.frictionloss * dt for f in fixtures]))
     # Uniform pressure on a disk has mean moment arm 2r/3. Scaling the
     # angular row by this lever makes its dual variable a linear impulse.
     lever = 0.0 if pad_compliance is None else 2 * pad_compliance.patch_radius / 3
     twist = twist_response = np.empty((0, row_width))
     if lever and any(r[0] is not None for r in rows):
-        twist, twist_response = _twist_rows(rows, arm, c, inertia, sparse, row_width, lever)
+        twist, twist_response = _twist_rows(
+            rows, arm, c, inertia, sparse, row_width, lever, fixtures, joint_inv
+        )
     impulses, spin = _solve(
         velocity,
         columns,
@@ -825,7 +908,7 @@ def _integrate(
         joint_inv,
         lower,
         upper,
-        c.cap / dt if c is not None else np.empty(0),
+        cap,
         transition,
         iterations,
         twist,
@@ -841,6 +924,9 @@ def _integrate(
     ]
     if liquid is not None:
         liquid._commit(reaction, solids.impulses)
+    for i, f in enumerate(fixtures, robot_n):
+        f.v = float(velocity[i])
+        f.q = float(np.clip(f.q + dt * f.v, *f.limits))
     for i, body in enumerate(bodies):
         start = n + 6 * i
         body.angular_momentum[:], body.rotation[:] = attitudes[i]
@@ -852,14 +938,15 @@ def _integrate(
             row[1],
             row[2],
             p,
-            row[6] and row[10] is None and row[11] is None,
+            row[6] and row[10] is None and row[11] is None and row[12] is None,
             row[7],
             row[8],
             lever * moment,
             row[10],
             row[11],
+            row[12],
         )
         for row, p, moment in zip(rows, impulses, spin, strict=True)
         if row[2] @ p > 0
     ]
-    return q + dt * velocity[:n], velocity[:n], impacts
+    return q + dt * velocity[:robot_n], velocity[:robot_n], impacts

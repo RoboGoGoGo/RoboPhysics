@@ -364,6 +364,37 @@ of five 1,840-step runs increased from 961 steps/s at revision
 validation and angular contact calculations. At 500 Hz this is 2.72
 simulated seconds per second for this trajectory.
 
+### Passive drawers and doors
+
+`robophysics.fixture.Fixture` binds a group of boxes and spheres to a
+slide axis. Supply a world pivot for a hinge. Specify each part at joint
+position zero, including its mass in kg. The assembly computes the center
+of mass and joint inertia. Overlapping primitives contribute additively.
+
+```python
+from robophysics.fixture import Fixture
+from robophysics.scene import Fixed
+from robophysics.rigid import step_bodies
+
+drawer = Fixture(parts, masses, axis=[1, 0, 0], limits=[0, 0.16], damping=50)
+door = Fixture(panels, panel_masses, axis=[0, 0, 1], limits=[0, 1.5],
+               pivot=[0.6, 0.1, 0.4], frictionloss=0.1)
+hits = step_bodies(payloads, 0.001, fixtures=[drawer, door])
+```
+
+The solver updates `q` and `v` with joint stops, gravity, viscous damping,
+dry friction and contact impulses from free bodies and robot probes.
+`effort` applies a persistent force or torque, initially zero.
+`Impact.fixture` identifies the moving fixture. Place fixtures so that
+their permitted travel clears fixed geometry and other fixtures. The
+solver omits fixture-to-fixture, fixture-to-scene and fixture-to-liquid
+contact. A fixture has one independent joint.
+
+`Panda(fixtures=[drawer])` copies the starting fixture state on reset.
+Use `env.fixtures` for live access. Camera IDs start at 200. State
+snapshots include the fixtures, and observations include their positions,
+speeds and applied efforts.
+
 ### Fixed geometry and range sensing
 
 Use `TriangleMesh(vertices, faces)` for indexed two-sided surfaces in
