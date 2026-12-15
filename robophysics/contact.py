@@ -5,9 +5,9 @@ from typing import NamedTuple
 
 import numpy as np
 
-from .arm import _array, _validate, dynamics
 from ._backend import njit
 from ._math import _add, _cross, _dot, _mv, _scale
+from .arm import _array, _validate, dynamics
 from .liquid import Boundary
 
 
@@ -43,7 +43,7 @@ def _closest(triangle, p):
     best = np.inf
     for i, j in ((0, 1), (1, 2), (2, 0)):
         direction = triangle[j] - triangle[i]
-        t = min(1., max(0., (p - triangle[i]) @ direction / (direction @ direction)))
+        t = min(1.0, max(0.0, (p - triangle[i]) @ direction / (direction @ direction)))
         d = triangle[i] + t * direction - p
         if d @ d < best:
             best = d @ d
@@ -58,8 +58,9 @@ def point_jacobian(arm, origins, rotations, body, point):
     nb = len(arm.mass)
     if not isinstance(body, (int, np.integer)) or not 0 <= body < nb:
         raise ValueError("Invalid body index")
-    return _jacobian(arm, _array(origins, (nb, 3)), _array(rotations, (nb, 3, 3)),
-                     int(body), _array(point, (3,)))
+    return _jacobian(
+        arm, _array(origins, (nb, 3)), _array(rotations, (nb, 3, 3)), int(body), _array(point, (3,))
+    )
 
 
 @njit(cache=True)
@@ -90,7 +91,9 @@ class _Rows(NamedTuple):
 
 
 @njit(cache=True)
-def _prepare(arm, origins, rotations, body, center, radius, pad_radius, inv, dq, x, predicted, faces, w):
+def _prepare(
+    arm, origins, rotations, body, center, radius, pad_radius, inv, dq, x, predicted, faces, w
+):
     J = _jacobian(arm, origins, rotations, body, center)
     target = center + J @ dq
     lo = np.minimum(center, target) - radius
@@ -100,17 +103,29 @@ def _prepare(arm, origins, rotations, body, center, radius, pad_radius, inv, dq,
     for f in range(len(faces)):
         a, b, c = faces[f]
         for k in range(3):
-            if (min(x[a,k], x[b,k], x[c,k], predicted[a,k], predicted[b,k], predicted[c,k]) > hi[k]
-                    or max(x[a,k], x[b,k], x[c,k], predicted[a,k], predicted[b,k], predicted[c,k]) < lo[k]):
+            if (
+                min(x[a, k], x[b, k], x[c, k], predicted[a, k], predicted[b, k], predicted[c, k])
+                > hi[k]
+                or max(x[a, k], x[b, k], x[c, k], predicted[a, k], predicted[b, k], predicted[c, k])
+                < lo[k]
+            ):
                 break
         else:
             candidates[count] = f
             count += 1
 
-    rows = _Rows(np.empty(count, dtype=np.int64), np.empty((count, 3)), np.empty((count, 3)),
-                 np.empty((count, 3)), np.empty(count), np.empty((count, 3, len(dq))),
-                 np.empty((count, len(dq), 3)), np.empty(count), np.empty(count),
-                 np.zeros((count, 3)))
+    rows = _Rows(
+        np.empty(count, dtype=np.int64),
+        np.empty((count, 3)),
+        np.empty((count, 3)),
+        np.empty((count, 3)),
+        np.empty(count),
+        np.empty((count, 3, len(dq))),
+        np.empty((count, len(dq), 3)),
+        np.empty(count),
+        np.empty(count),
+        np.zeros((count, 3)),
+    )
     used = 0
     for f in candidates[:count]:
         ids = faces[f]
@@ -145,7 +160,7 @@ def _prepare(arm, origins, rotations, body, center, radius, pad_radius, inv, dq,
 def _relative(x, initial, ids, weights, J, dq):
     result = np.empty(3)
     for k in range(3):
-        value = 0.
+        value = 0.0
         for j in range(3):
             value += weights[j] * (x[ids[j], k] - initial[ids[j], k])
         for j in range(len(dq)):
@@ -174,8 +189,8 @@ def _solve_rows(rows, used, faces, x, initial, dq, friction):
         J, B = rows.jac[i], rows.response[i]
         relative = _relative(x, initial, ids, weights, J, dq)
         old = _dot(n, lam)
-        normal = max(0., old - (rows.gap[i] + _dot(n, relative)) / rows.kn[i])
-        if normal == 0. and old == 0.:
+        normal = max(0.0, old - (rows.gap[i] + _dot(n, relative)) / rows.kn[i])
+        if normal == 0.0 and old == 0.0:
             continue
         _apply(x, ids, weighted, dq, B, _scale(n, normal - old))
         tangent = _add(lam, _scale(n, -old))
@@ -187,7 +202,7 @@ def _solve_rows(rows, used, faces, x, initial, dq, friction):
             length = np.sqrt(_dot(trial, trial))
             if length > limit:
                 trial = _scale(trial, limit / length)
-            _apply(x, ids, weighted, dq, B, _add(trial, _scale(tangent, -1.)))
+            _apply(x, ids, weighted, dq, B, _add(trial, _scale(tangent, -1.0)))
             tangent = trial
         for k in range(3):
             lam[k] = n[k] * normal + tangent[k]
@@ -213,9 +228,10 @@ class _Constraints:
             body = int(sphere.body)
             center = self.origins[body] + self.rotations[body] @ sphere.center
             jac = _jacobian(self.arm, self.origins, self.rotations, body, center)
-            J[3*i:3*i+3] = jac
-            boundaries.append(Boundary(tuple(center - tank_origin), sphere.radius,
-                                       tuple(jac @ self.dq / dt)))
+            J[3 * i : 3 * i + 3] = jac
+            boundaries.append(
+                Boundary(tuple(center - tank_origin), sphere.radius, tuple(jac @ self.dq / dt))
+            )
         response = self.inv @ J.T
         impulses = liquid._advance(dt, self.arm.gravity, boundaries, J @ response)
         self.dq += dt * (response @ impulses.ravel())
@@ -227,13 +243,30 @@ class _Constraints:
             body = int(sphere.body)
             center = self.origins[body] + self.rotations[body] @ sphere.center
             radius = sphere.radius + sheet.material.thickness / 2
-            self.rows.append(_prepare(self.arm, self.origins, self.rotations, body, center,
-                                      radius, sphere.radius, self.inv, self.dq, sheet.x,
-                                      predicted, sheet.faces, w))
+            self.rows.append(
+                _prepare(
+                    self.arm,
+                    self.origins,
+                    self.rotations,
+                    body,
+                    center,
+                    radius,
+                    sphere.radius,
+                    self.inv,
+                    self.dq,
+                    sheet.x,
+                    predicted,
+                    sheet.faces,
+                    w,
+                )
+            )
 
     def solve(self, x):
-        for sphere, (rows, used) in zip(self.spheres, self.rows):
+        for sphere, (rows, used) in zip(self.spheres, self.rows, strict=True):
             _solve_rows(rows, used, self.faces, x, self.initial, self.dq, sphere.friction)
+        self.solve_joints()
+
+    def solve_joints(self):
         for j in range(len(self.dq)):
             k = self.inv[j, j]
             if self.cap[j]:
@@ -250,8 +283,13 @@ def _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss):
     q, v, effort = (_array(a, (n,)) for a in (q, v, effort))
     spheres = tuple(spheres)
     for s in spheres:
-        if (not isinstance(s.body, (int, np.integer)) or not 0 <= s.body < len(arm.mass)
-                or not np.isfinite([s.radius, s.friction]).all() or s.radius <= 0 or s.friction < 0):
+        if (
+            not isinstance(s.body, (int, np.integer))
+            or not 0 <= s.body < len(arm.mass)
+            or not np.isfinite([s.radius, s.friction]).all()
+            or s.radius <= 0
+            or s.friction < 0
+        ):
             raise ValueError("Invalid collision sphere")
         _array(s.center, (3,))
     if limits is not None:
@@ -264,8 +302,20 @@ def _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss):
     return q, _Constraints(arm, q, v, effort, dt, spheres, limits, frictionloss)
 
 
-def step_liquid(arm, q, v, effort, dt, liquid, spheres, *, tank_origin=(0., 0., 0.),
-                limits=None, frictionloss=None, iterations=12):
+def step_liquid(
+    arm,
+    q,
+    v,
+    effort,
+    dt,
+    liquid,
+    spheres,
+    *,
+    tank_origin=(0.0, 0.0, 0.0),
+    limits=None,
+    frictionloss=None,
+    iterations=12,
+):
     """Advance the liquid in place. Return q, v and per-sphere impulses on the arm."""
     if not isinstance(iterations, int) or iterations <= 0:
         raise ValueError("Expected positive joint constraint iterations")
@@ -273,21 +323,45 @@ def step_liquid(arm, q, v, effort, dt, liquid, spheres, *, tank_origin=(0., 0., 
     impulses = constraints.liquid_impulses(liquid, dt, _array(tank_origin, (3,)))
     if limits is not None or frictionloss is not None:
         for _ in range(iterations):
-            constraints.solve(None)
+            constraints.solve_joints()
     return q + constraints.dq, constraints.dq / dt, impulses
 
 
-def step(arm, q, v, effort, dt, sheet, spheres, *, iterations=12, fluid=None,
-         floor=-np.inf, forces=None, limits=None, frictionloss=None):
+def step(
+    arm,
+    q,
+    v,
+    effort,
+    dt,
+    sheet,
+    spheres,
+    *,
+    iterations=12,
+    fluid=None,
+    floor=-np.inf,
+    forces=None,
+    limits=None,
+    frictionloss=None,
+):
     """Advance a robot and sheet. Return new q, v and active contacts.
 
     Joint input arrays are read-only. Sheet and optional fluid advance in place.
     Pass limits as [joints, 2] and dry friction magnitudes as [joints].
     """
     q, constraints = _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss)
-    sheet.step(dt, iterations=iterations, forces=forces, floor=floor,
-               fluid=fluid, gravity=arm.gravity, _constraints=constraints)
-    contacts = [Contact(index, int(row.face[i]), row.normal[i].copy(), row.multiplier[i] / dt)
-                for index, (row, used) in enumerate(constraints.rows)
-                for i in range(used) if row.multiplier[i] @ row.normal[i] > 0]
+    sheet.step(
+        dt,
+        iterations=iterations,
+        forces=forces,
+        floor=floor,
+        fluid=fluid,
+        gravity=arm.gravity,
+        _constraints=constraints,
+    )
+    contacts = [
+        Contact(index, int(row.face[i]), row.normal[i].copy(), row.multiplier[i] / dt)
+        for index, (row, used) in enumerate(constraints.rows)
+        for i in range(used)
+        if row.multiplier[i] @ row.normal[i] > 0
+    ]
     return q + constraints.dq, constraints.dq / dt, contacts

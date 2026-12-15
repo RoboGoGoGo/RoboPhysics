@@ -28,28 +28,52 @@ class Arm(NamedTuple):
         import mujoco as mj
 
         slide = model.jnt_type == mj.mjtJoint.mjJNT_SLIDE
-        if (np.any(~slide & (model.jnt_type != mj.mjtJoint.mjJNT_HINGE))
-                or np.any(model.body_jntnum > 1) or np.any(model.jnt_pos)
-                or np.any(model.qpos0) or model.nv == 0 or model.nmocap):
-            raise ValueError("Expected a fixed base and zero-reference hinges or slides at body origins")
+        if (
+            np.any(~slide & (model.jnt_type != mj.mjtJoint.mjJNT_HINGE))
+            or np.any(model.body_jntnum > 1)
+            or np.any(model.jnt_pos)
+            or np.any(model.qpos0)
+            or model.nv == 0
+            or model.nmocap
+        ):
+            raise ValueError(
+                "Expected a fixed base and zero-reference hinges or slides at body origins"
+            )
         if np.any(model.dof_frictionloss) and not ignore_frictionloss:
-            raise ValueError("Dry joint friction requires a constraint solve. Pass ignore_frictionloss=True to omit it")
-        if (model.ntendon or np.any(model.jnt_stiffness)
-                or np.any(model.body_gravcomp) or model.opt.density or model.opt.viscosity):
+            raise ValueError(
+                "Dry joint friction requires a constraint solve. Pass ignore_frictionloss=True to omit it"
+            )
+        if (
+            model.ntendon
+            or np.any(model.jnt_stiffness)
+            or np.any(model.body_gravcomp)
+            or model.opt.density
+            or model.opt.viscosity
+        ):
             raise ValueError("Unsupported passive forces")
 
         def rotations(quats):
             out = np.empty((len(quats), 3, 3))
-            for r, q in zip(out, quats):
+            for r, q in zip(out, quats, strict=True):
                 mj.mju_quat2Mat(r.ravel(), q)
             return out
 
         r = rotations(model.body_iquat)
         inertia = (r * model.body_inertia[:, None, :]) @ r.transpose(0, 2, 1)
-        return cls(model.body_parentid.copy(), model.body_jntadr.copy(), model.body_pos.copy(),
-                   rotations(model.body_quat), model.jnt_axis.copy(), model.body_ipos.copy(),
-                   inertia, model.body_mass.copy(), model.dof_armature.copy(),
-                   model.dof_damping.copy(), model.opt.gravity.copy(), slide)
+        return cls(
+            model.body_parentid.copy(),
+            model.body_jntadr.copy(),
+            model.body_pos.copy(),
+            rotations(model.body_quat),
+            model.jnt_axis.copy(),
+            model.body_ipos.copy(),
+            inertia,
+            model.body_mass.copy(),
+            model.dof_armature.copy(),
+            model.dof_damping.copy(),
+            model.opt.gravity.copy(),
+            slide,
+        )
 
 
 @njit(cache=True)
@@ -57,18 +81,28 @@ def _rotate(axis, angle):
     x, y, z = axis
     s, c = np.sin(angle), np.cos(angle)
     d = 1 - c
-    return ((c+x*x*d, x*y*d-z*s, x*z*d+y*s),
-            (x*y*d+z*s, c+y*y*d, y*z*d-x*s),
-            (x*z*d-y*s, y*z*d+x*s, c+z*z*d))
+    return (
+        (c + x * x * d, x * y * d - z * s, x * z * d + y * s),
+        (x * y * d + z * s, c + y * y * d, y * z * d - x * s),
+        (x * z * d - y * s, y * z * d + x * s, c + z * z * d),
+    )
 
 
 @njit(cache=True)
 def _workspace(n, nb):
     R = np.empty((nb, 3, 3))
     R[0] = np.eye(3)
-    return (np.empty((n, n)), np.empty(n), np.zeros((nb, 3)), R,
-            np.zeros((nb, 3)), np.zeros((nb, 3)), np.empty((nb, 3)),
-            np.empty((n, 3)), np.empty((n, 3)))
+    return (
+        np.empty((n, n)),
+        np.empty(n),
+        np.zeros((nb, 3)),
+        R,
+        np.zeros((nb, 3)),
+        np.zeros((nb, 3)),
+        np.empty((nb, 3)),
+        np.empty((n, 3)),
+        np.empty((n, 3)),
+    )
 
 
 @njit(cache=True)
@@ -78,9 +112,9 @@ def _terms(m, q, v, work):
     for k in range(3):
         accel[0, k] = -m.gravity[k]
     for j in range(len(q)):
-        bias[j] = 0.
+        bias[j] = 0.0
         for k in range(len(q)):
-            mass[j, k] = m.armature[j] if j == k else 0.
+            mass[j, k] = m.armature[j] if j == k else 0.0
     for i in range(1, len(m.mass)):
         p, j = m.parent[i], m.joint[i]
         Rp = _vec(R[p][0]), _vec(R[p][1]), _vec(R[p][2])
@@ -105,14 +139,14 @@ def _terms(m, q, v, work):
                 w = _add(w, relative)
         for k in range(3):
             origin[i, k], omega[i, k], alpha[i, k], accel[i, k] = point[k], w[k], dw[k], acc[k]
-            for l in range(3):
-                R[i, k, l] = rot[k][l]
+            for col in range(3):
+                R[i, k, col] = rot[k][col]
 
         r = _mv(rot, m.com[i])
         center = _add(point, r)
-        I = _mul(_mul(rot, m.inertia[i]), _transpose(rot))
+        inertia = _mul(_mul(rot, m.inertia[i]), _transpose(rot))
         force = _scale(_add(acc, _add(_cross(dw, r), _cross(w, _cross(w, r)))), m.mass[i])
-        moment = _add(_mv(I, dw), _cross(w, _mv(I, w)))
+        moment = _add(_mv(inertia, dw), _cross(w, _mv(inertia, w)))
         # Walk from the link to the root. Descendant columns are ready first.
         a = i
         while a:
@@ -120,10 +154,10 @@ def _terms(m, q, v, work):
             if j >= 0:
                 if m.slide[j]:
                     linear = _vec(axis[j])
-                    angular = (0., 0., 0.)
+                    angular = (0.0, 0.0, 0.0)
                 else:
-                    linear = _cross(axis[j], _add(center, _scale(origin[a], -1.)))
-                    angular = _mv(I, axis[j])
+                    linear = _cross(axis[j], _add(center, _scale(origin[a], -1.0)))
+                    angular = _mv(inertia, axis[j])
                     bias[j] += _dot(axis[j], moment)
                 for k in range(3):
                     jac[j, k] = linear[k]
@@ -201,18 +235,26 @@ def _array(x, shape):
 def _validate(model):
     # Check indices before handing the tree to bounds-check-free compiled loops.
     n, b = len(model.armature), len(model.mass)
-    shapes = [(b,), (b,), (b, 3), (b, 3, 3), (n, 3), (b, 3), (b, 3, 3),
-              (b,), (n,), (n,), (3,)]
-    for i, (a, shape) in enumerate(zip(model, shapes)):
-        if (a.shape != shape or not np.all(np.isfinite(a))
-                or (a.dtype.kind != "i" if i < 2 else a.dtype != np.float64)):
+    shapes = [(b,), (b,), (b, 3), (b, 3, 3), (n, 3), (b, 3), (b, 3, 3), (b,), (n,), (n,), (3,)]
+    for i, (a, shape) in enumerate(zip(model[:-1], shapes, strict=True)):
+        if (
+            a.shape != shape
+            or not np.all(np.isfinite(a))
+            or (a.dtype.kind != "i" if i < 2 else a.dtype != np.float64)
+        ):
             raise ValueError(f"Invalid arm field {Arm._fields[i]}")
     if model.slide.shape != (n,) or model.slide.dtype != bool:
         raise ValueError("Expected boolean slide mask for all joints")
-    if (not n or not b or model.joint[0] != -1 or np.any(model.parent < 0)
-            or np.any(model.parent[1:] >= np.arange(1, b)) or np.any(model.joint < -1)
-            or not np.array_equal(np.sort(model.joint[model.joint >= 0]), np.arange(n))
-            or not np.allclose(np.linalg.norm(model.axis, axis=1), 1)):
+    if (
+        not n
+        or not b
+        or model.joint[0] != -1
+        or np.any(model.parent < 0)
+        or np.any(model.parent[1:] >= np.arange(1, b))
+        or np.any(model.joint < -1)
+        or not np.array_equal(np.sort(model.joint[model.joint >= 0]), np.arange(n))
+        or not np.allclose(np.linalg.norm(model.axis, axis=1), 1)
+    ):
         raise ValueError("Expected a parent-first tree and one unit axis per hinge")
 
 
@@ -233,7 +275,7 @@ def rollout(model, q, velocity, torques, dt, refresh=1):
     refresh > 1 holds the inertia and Coriolis/gravity terms fixed for that
     many steps. Damping, joint torques and integration still update every step.
     """
-    if (not isinstance(refresh, int) or refresh < 1 or not np.isfinite(dt) or dt <= 0):
+    if not isinstance(refresh, int) or refresh < 1 or not np.isfinite(dt) or dt <= 0:
         raise ValueError("Expected positive dt and integer refresh interval")
     _validate(model)
     tau = np.asarray(torques)
@@ -242,8 +284,15 @@ def rollout(model, q, velocity, torques, dt, refresh=1):
     batch, steps, _ = tau.shape
     n = len(model.armature)
     out = np.empty((batch, steps, 2, n))
-    _batch(model, _array(q, (batch, n)), _array(velocity, (batch, n)),
-           _array(tau, (batch, steps, n)), dt, refresh, out)
+    _batch(
+        model,
+        _array(q, (batch, n)),
+        _array(velocity, (batch, n)),
+        _array(tau, (batch, steps, n)),
+        dt,
+        refresh,
+        out,
+    )
     if not np.all(np.isfinite(out)):
         raise FloatingPointError("Non-finite rollout")
     return out

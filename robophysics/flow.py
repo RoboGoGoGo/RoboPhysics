@@ -25,18 +25,24 @@ def _load(relative, normals, area, density, material, dt, gravity, drag):
 class Current:
     """Uniform medium below a fixed horizontal level. Vacuum above the level."""
 
-    def __init__(self, density, velocity=(0, 0, 0), level=np.inf, drag=1.):
+    def __init__(self, density, velocity=(0, 0, 0), level=np.inf, drag=1.0):
         self.velocity = np.array(velocity, dtype=float)
-        if (self.velocity.shape != (3,) or not np.isfinite(self.velocity).all()
-                or not np.isfinite([density, drag]).all() or density <= 0 or drag < 0
-                or not level > -np.inf):
+        if (
+            self.velocity.shape != (3,)
+            or not np.isfinite(self.velocity).all()
+            or not np.isfinite([density, drag]).all()
+            or density <= 0
+            or drag < 0
+            or not level > -np.inf
+        ):
             raise ValueError("Invalid current")
         self.density, self.level, self.drag = density, level, drag
 
     def exchange(self, centers, speed, normals, area, material, dt, gravity):
-        density = np.where(centers[:, 2] <= self.level, self.density, 0.)
-        drag, lift = _load(self.velocity - speed, normals, area, density, material,
-                           dt, gravity, self.drag)
+        density = np.where(centers[:, 2] <= self.level, self.density, 0.0)
+        drag, lift = _load(
+            self.velocity - speed, normals, area, density, material, dt, gravity, self.drag
+        )
         return drag + lift
 
 
@@ -46,7 +52,7 @@ def _advance(f, out, relaxation, kick):
     for i in prange(nx):
         for j in range(ny):
             for k in range(nz):
-                rho = px = py = pz = 0.
+                rho = px = py = pz = 0.0
                 for a in range(19):
                     val = f[i, j, k, a]
                     rho += val
@@ -58,25 +64,29 @@ def _advance(f, out, relaxation, kick):
                 dv = kick[i, j, k, 1] / rho
                 dw = kick[i, j, k, 2] / rho
                 # Exact difference of equilibria gives a local momentum kick.
-                before = 1 - 1.5 * (u*u + v*v + w*w)
-                after = 1 - 1.5 * ((u+du)**2 + (v+dv)**2 + (w+dw)**2)
+                before = 1 - 1.5 * (u * u + v * v + w * w)
+                after = 1 - 1.5 * ((u + du) ** 2 + (v + dv) ** 2 + (w + dw) ** 2)
                 for a in range(19):
                     x, y, z = _C[a]
-                    cu = 3 * (x*u + y*v + z*w)
-                    cv = cu + 3 * (x*du + y*dv + z*dw)
-                    eq = _W[a] * rho * (before + cu + .5 * cu * cu)
-                    shifted = _W[a] * rho * (after + cv + .5 * cv * cv)
+                    cu = 3 * (x * u + y * v + z * w)
+                    cv = cu + 3 * (x * du + y * dv + z * dw)
+                    eq = _W[a] * rho * (before + cu + 0.5 * cu * cu)
+                    shifted = _W[a] * rho * (after + cv + 0.5 * cv * cv)
                     val = shifted + (1 - relaxation) * (f[i, j, k, a] - eq)
-                    out[(np.int64(i)+x+nx) % nx, (j+y+ny) % ny, (k+z+nz) % nz, a] = val
+                    out[(np.int64(i) + x + nx) % nx, (j + y + ny) % ny, (k + z + nz) % nz, a] = val
 
 
 class Fluid:
     """Single-phase low Mach flow on a periodic grid, indexed in x,y,z order."""
 
-    def __init__(self, shape, dx, dt, density, viscosity, velocity=(0, 0, 0), drag=1.):
-        if (len(shape) != 3 or not all(isinstance(n, int) and n >= 3 for n in shape)
-                or not np.isfinite([dx, dt, density, viscosity, drag]).all()
-                or min(dx, dt, density, viscosity) <= 0 or drag < 0):
+    def __init__(self, shape, dx, dt, density, viscosity, velocity=(0, 0, 0), drag=1.0):
+        if (
+            len(shape) != 3
+            or not all(isinstance(n, int) and n >= 3 for n in shape)
+            or not np.isfinite([dx, dt, density, viscosity, drag]).all()
+            or min(dx, dt, density, viscosity) <= 0
+            or drag < 0
+        ):
             raise ValueError("Invalid grid or fluid properties")
         self.shape = tuple(shape)
         self.dx, self.dt, self.density, self.drag = dx, dt, density, drag
@@ -86,10 +96,10 @@ class Fluid:
         self.unit_speed = dx / dt
         self.unit_mass = dx**3 * density
         u = np.broadcast_to(np.asarray(velocity, dtype=float), self.shape + (3,)) / self.unit_speed
-        if not np.isfinite(u).all() or np.linalg.norm(u, axis=-1).max() > .1:
+        if not np.isfinite(u).all() or np.linalg.norm(u, axis=-1).max() > 0.1:
             raise ValueError("Choose dt so that speed * dt / dx <= 0.1")
         cu = 3 * (u @ _C.T)
-        self._f = _W * (1 + cu + .5 * cu**2 - 1.5 * (u*u).sum(axis=-1, keepdims=True))
+        self._f = _W * (1 + cu + 0.5 * cu**2 - 1.5 * (u * u).sum(axis=-1, keepdims=True))
         self._out = np.empty_like(self._f)
         self._kick = np.zeros_like(u, order="C")
 
@@ -105,14 +115,16 @@ class Fluid:
     def _step(self):
         _advance(self._f, self._out, self.relaxation, self._kick)
         if not np.isfinite(self._out).all() or self._out.min() < 0:
-            raise FloatingPointError("Unstable fluid populations. Reduce velocity or refine the grid")
+            raise FloatingPointError(
+                "Unstable fluid populations. Reduce velocity or refine the grid"
+            )
         self._f, self._out = self._out, self._f
 
     def exchange(self, centers, speed, normals, area, material, dt, gravity):
         """Sample cell-centered flow and spread equal and opposite drag impulses."""
         if dt != self.dt:
             raise ValueError("Sheet and grid must use the same dt")
-        cell = centers / self.dx - .5
+        cell = centers / self.dx - 0.5
         lower = np.floor(cell).astype(np.int64)
         frac = cell - lower
         stencil = []
@@ -123,8 +135,9 @@ class Fluid:
             f = self._f[index]
             flow += weight * (f @ _C) * (self.unit_speed / f.sum(axis=1, keepdims=True))
             stencil.append((index, weight))
-        impulse, buoyancy = _load(flow - speed, normals, area, self.density, material,
-                                  dt, gravity, self.drag)
+        impulse, buoyancy = _load(
+            flow - speed, normals, area, self.density, material, dt, gravity, self.drag
+        )
         self._kick.fill(0)
         for index, weight in stencil:
             np.add.at(self._kick, index, -weight * impulse / (self.unit_speed * self.unit_mass))

@@ -11,22 +11,23 @@ from ._math import _dot
 @dataclass(frozen=True)
 class Boundary:
     """Instantaneous spherical boundary with prescribed rigid motion in world space."""
+
     center: tuple[float, float, float]
     radius: float
-    velocity: tuple[float, float, float] = (0., 0., 0.)
+    velocity: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
 @njit(cache=True)
 def _stencil(p, dx, weights, offset):
     base = np.empty(3, dtype=np.int64)
     for a in range(3):
-        base[a] = int(np.floor(p[a] / dx - .5))
+        base[a] = int(np.floor(p[a] / dx - 0.5))
         t = p[a] / dx - base[a]
-        weights[0, a] = .5 * (1.5-t)**2
-        weights[1, a] = .75 - (t-1.)**2
-        weights[2, a] = .5 * (t-.5)**2
+        weights[0, a] = 0.5 * (1.5 - t) ** 2
+        weights[1, a] = 0.75 - (t - 1.0) ** 2
+        weights[2, a] = 0.5 * (t - 0.5) ** 2
         for i in range(3):
-            offset[i, a] = (i-t) * dx
+            offset[i, a] = (i - t) * dx
     return base
 
 
@@ -40,23 +41,23 @@ def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity):
         base = _stencil(x[p], dx, weights, offset)
         # No tensile pressure at the free surface. Dynamic viscosity uses
         # the symmetric part of the velocity gradient.
-        pressure = bulk * max(1 / J[p] - 1, 0.)
+        pressure = bulk * max(1 / J[p] - 1, 0.0)
         scale = 4 * dt * volume * J[p] / dx**2
         for a in range(3):
             for b in range(3):
-                stress = viscosity * (C[p,a,b] + C[p,b,a])
+                stress = viscosity * (C[p, a, b] + C[p, b, a])
                 if a == b:
                     stress -= pressure
-                affine[a,b] = mass * C[p,a,b] - scale * stress
+                affine[a, b] = mass * C[p, a, b] - scale * stress
         for i in range(3):
             for j in range(3):
                 for k in range(3):
-                    w = weights[i,0] * weights[j,1] * weights[k,2]
-                    r = offset[i,0], offset[j,1], offset[k,2]
-                    node = grid[base[0]+i+1, base[1]+j+1, base[2]+k+1]
+                    w = weights[i, 0] * weights[j, 1] * weights[k, 2]
+                    r = offset[i, 0], offset[j, 1], offset[k, 2]
+                    node = grid[base[0] + i + 1, base[1] + j + 1, base[2] + k + 1]
                     node[3] += w * mass
                     for a in range(3):
-                        node[a] += w * (mass * v[p,a] + _dot(affine[a], r))
+                        node[a] += w * (mass * v[p, a] + _dot(affine[a], r))
 
 
 @njit(cache=True)
@@ -66,20 +67,20 @@ def _project(grid, dx, dt, gravity, boundaries, mobility):
     for i in range(grid.shape[0]):
         for j in range(grid.shape[1]):
             for k in range(grid.shape[2]):
-                node = grid[i,j,k]
-                if node[3] <= 0.:
+                node = grid[i, j, k]
+                if node[3] <= 0.0:
                     continue
                 for a in range(3):
                     node[a] = node[a] / node[3] + gravity[a] * dt
                 for b in range(len(boundaries)):
                     s = boundaries[b]
-                    r = (i-1)*dx-s[0], (j-1)*dx-s[1], (k-1)*dx-s[2]
+                    r = (i - 1) * dx - s[0], (j - 1) * dx - s[1], (k - 1) * dx - s[2]
                     dist2 = _dot(r, r)
-                    if dist2 >= s[3]**2 or dist2 < 1e-24:
+                    if dist2 >= s[3] ** 2 or dist2 < 1e-24:
                         continue
                     # Frictionless unilateral contact. Rotation of a sphere
                     # contributes no normal velocity.
-                    relative = node[0]-s[4], node[1]-s[5], node[2]-s[6]
+                    relative = node[0] - s[4], node[1] - s[5], node[2] - s[6]
                     normal_speed = _dot(relative, r)
                     if normal_speed >= 0:
                         continue
@@ -89,20 +90,20 @@ def _project(grid, dx, dt, gravity, boundaries, mobility):
                     if len(mobility):
                         for a in range(3):
                             for d in range(3):
-                                denom += node[3] * r[a] * mobility[3*b+a, 3*b+d] * r[d]
+                                denom += node[3] * r[a] * mobility[3 * b + a, 3 * b + d] * r[d]
                     inward = normal_speed / denom
                     for a in range(3):
                         node[a] -= r[a] * inward
                         impulse = node[3] * r[a] * inward
-                        reaction[b,a] += impulse
+                        reaction[b, a] += impulse
                         for d in range(len(mobility)):
-                            boundaries[d // 3, 4 + d % 3] += mobility[d, 3*b+a] * impulse
+                            boundaries[d // 3, 4 + d % 3] += mobility[d, 3 * b + a] * impulse
                 index = i, j, k
                 for a in range(3):
                     if index[a] <= 1:
-                        node[a] = max(0., node[a])
+                        node[a] = max(0.0, node[a])
                     elif index[a] >= grid.shape[a] - 2:
-                        node[a] = min(0., node[a])
+                        node[a] = min(0.0, node[a])
     return reaction
 
 
@@ -110,28 +111,28 @@ def _project(grid, dx, dt, gravity, boundaries, mobility):
 def _gather(grid, x, J, dx, dt, out_x, out_v, out_C, out_J):
     weights = np.empty((3, 3))
     offset = np.empty((3, 3))
-    peak = 0.
+    peak = 0.0
     for p in range(len(x)):
         base = _stencil(x[p], dx, weights, offset)
         vel, grad = out_v[p], out_C[p]
-        vel.fill(0.)
-        grad.fill(0.)
+        vel.fill(0.0)
+        grad.fill(0.0)
         for i in range(3):
             for j in range(3):
                 for k in range(3):
-                    w = weights[i,0] * weights[j,1] * weights[k,2]
-                    r = offset[i,0], offset[j,1], offset[k,2]
-                    node = grid[base[0]+i+1, base[1]+j+1, base[2]+k+1]
+                    w = weights[i, 0] * weights[j, 1] * weights[k, 2]
+                    r = offset[i, 0], offset[j, 1], offset[k, 2]
+                    node = grid[base[0] + i + 1, base[1] + j + 1, base[2] + k + 1]
                     for a in range(3):
                         contribution = w * node[a]
                         vel[a] += contribution
                         for b in range(3):
-                            grad[a,b] += contribution * r[b] * (4 / dx**2)
+                            grad[a, b] += contribution * r[b] * (4 / dx**2)
         for a in range(3):
-            out_x[p,a] = x[p,a] + dt * vel[a]
-            if not 0 <= out_x[p,a] <= (grid.shape[a]-3) * dx:
+            out_x[p, a] = x[p, a] + dt * vel[a]
+            if not 0 <= out_x[p, a] <= (grid.shape[a] - 3) * dx:
                 raise FloatingPointError("Particle escaped the tank. Reduce dt")
-        divergence = grad[0,0] + grad[1,1] + grad[2,2]
+        divergence = grad[0, 0] + grad[1, 1] + grad[2, 2]
         out_J[p] = J[p] * (1 + dt * divergence)
         if not 0.1 < out_J[p] < 10:
             raise FloatingPointError("Excessive volume change. Reduce dt or increase resolution")
@@ -142,11 +143,24 @@ def _gather(grid, x, J, dx, dt, out_x, out_v, out_C, out_J):
 class Liquid:
     """Equal-mass material points in a rectangular, free-slip tank."""
 
-    def __init__(self, points, particle_volume, cells, dx, *, density=1000.,
-                 sound_speed=10., viscosity=1e-6):
-        if (len(cells) != 3 or not all(isinstance(n, int) and n >= 3 for n in cells)
-                or not np.isfinite([particle_volume, dx, density, sound_speed, viscosity]).all()
-                or min(particle_volume, dx, density, sound_speed) <= 0 or viscosity < 0):
+    def __init__(
+        self,
+        points,
+        particle_volume,
+        cells,
+        dx,
+        *,
+        density=1000.0,
+        sound_speed=10.0,
+        viscosity=1e-6,
+    ):
+        if (
+            len(cells) != 3
+            or not all(isinstance(n, int) and n >= 3 for n in cells)
+            or not np.isfinite([particle_volume, dx, density, sound_speed, viscosity]).all()
+            or min(particle_volume, dx, density, sound_speed) <= 0
+            or viscosity < 0
+        ):
             raise ValueError("Invalid tank or material properties")
         self.dx = dx
         self.extent = np.array(cells) * dx
@@ -166,17 +180,17 @@ class Liquid:
         return self.x, self.v, self.gradient, self.ratio
 
     def _validate(self):
-        for a, b in zip(self._state(), self._buffers):
+        for a, b in zip(self._state(), self._buffers, strict=True):
             if a.shape != b.shape or a.dtype != np.float64 or not np.isfinite(a).all():
                 raise ValueError("Invalid particle state")
-        if (np.any(self.x < 0) or np.any(self.x > self.extent) or np.any(self.ratio <= 0)):
+        if np.any(self.x < 0) or np.any(self.x > self.extent) or np.any(self.ratio <= 0):
             raise ValueError("Invalid particle position or volume")
 
     @property
     def mass(self):
         return self.density * self.volume * len(self.x)
 
-    def step(self, dt, *, gravity=(0., 0., -9.81), boundaries=()):
+    def step(self, dt, *, gravity=(0.0, 0.0, -9.81), boundaries=()):
         """Advance one step and return the reaction impulse on each boundary."""
         return self._advance(dt, gravity, boundaries, np.empty((0, 0)))
 
@@ -194,16 +208,26 @@ class Liquid:
             if not np.isfinite(data[i]).all() or b.radius <= 0:
                 raise ValueError("Invalid spherical boundary")
             peak = max(peak, np.linalg.norm(b.velocity))
-        if (dt * (self.sound_speed + peak + dt * np.linalg.norm(g)) > .4 * self.dx
-                or dt * self.viscosity > .08 * self.dx**2):
+        if (
+            dt * (self.sound_speed + peak + dt * np.linalg.norm(g)) > 0.4 * self.dx
+            or dt * self.viscosity > 0.08 * self.dx**2
+        ):
             raise ValueError("Acoustic or viscous timestep limit exceeded")
-        self._grid.fill(0.)
-        _scatter(self._grid, *self._state(), self.dx, dt, self.volume, self.density,
-                 self.density * self.sound_speed**2, self.density * self.viscosity)
+        self._grid.fill(0.0)
+        _scatter(
+            self._grid,
+            *self._state(),
+            self.dx,
+            dt,
+            self.volume,
+            self.density,
+            self.density * self.sound_speed**2,
+            self.density * self.viscosity,
+        )
         reaction = _project(self._grid, self.dx, dt, g, data, mobility)
         peak = _gather(self._grid, self.x, self.ratio, self.dx, dt, *self._buffers)
-        if dt * (self.sound_speed + peak) > .4 * self.dx:
+        if dt * (self.sound_speed + peak) > 0.4 * self.dx:
             raise FloatingPointError("Flow accelerated beyond stability limit. Reduce dt")
-        for dest, src in zip(self._state(), self._buffers):
+        for dest, src in zip(self._state(), self._buffers, strict=True):
             dest[:] = src
         return reaction

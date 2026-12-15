@@ -10,10 +10,10 @@ from ._math import _add, _cross, _dot, _scale
 
 @dataclass(frozen=True)
 class Material:
-    areal_mass: float         # kg/m^2
-    thickness: float          # displaced thickness in m
-    stretch: float            # edge stiffness in N/m
-    bending: float            # hinge stiffness in N m/rad
+    areal_mass: float  # kg/m^2
+    thickness: float  # displaced thickness in m
+    stretch: float  # edge stiffness in N/m
+    bending: float  # hinge stiffness in N m/rad
     yield_angle: float = np.inf  # maximum elastic bend in radians
 
     def __post_init__(self):
@@ -24,11 +24,11 @@ class Material:
 
 @njit(cache=True)
 def _angle(x, h, grad):
-    # Oriented edge i -> j. The opposite vertices k,l are on adjacent faces.
-    i, j, k, l = h
-    neg = _scale(x[i], -1.)
+    # Oriented edge i -> j. The opposite vertices k,m are on adjacent faces.
+    i, j, k, m = h
+    neg = _scale(x[i], -1.0)
     e = _add(x[j], neg)
-    u, v = _add(x[k], neg), _add(x[l], neg)
+    u, v = _add(x[k], neg), _add(x[m], neg)
     a, b = _cross(e, u), _cross(v, e)
     ee, aa, bb = _dot(e, e), _dot(a, a), _dot(b, b)
     if min(ee, aa, bb) < 1e-26:
@@ -56,7 +56,7 @@ def _predict_forces(x, w, edges, hinges, le, lh):
     grad = np.empty((4, 3))
     for t in range(len(edges)):
         i, j = edges[t]
-        d = _add(x[i], _scale(x[j], -1.))
+        d = _add(x[i], _scale(x[j], -1.0))
         length = np.sqrt(_dot(d, d))
         if length < 1e-13:
             raise ValueError("Collapsed edge")
@@ -79,7 +79,7 @@ def _project(x, w, edges, lengths, hinges, rest, stretch, bend, iterations, floo
     for _ in range(iterations):
         for t in range(len(edges)):
             i, j = edges[t]
-            d = _add(x[i], _scale(x[j], -1.))
+            d = _add(x[i], _scale(x[j], -1.0))
             r = np.sqrt(_dot(d, d))
             if r < 1e-13:
                 raise ValueError("Collapsed edge")
@@ -141,13 +141,21 @@ def _geometry(x, faces):
 class Sheet:
     """A freely moving sheet. Set pinned[i] and targets[i] for driven vertices."""
 
-    def __init__(self, vertices, faces, material, *, warm_start=0.):
+    def __init__(self, vertices, faces, material, *, warm_start=0.0):
         self.x = np.array(vertices, dtype=float, order="C", copy=True)
         self.faces = np.array(faces, copy=True)
         f = self.faces
-        if (self.x.ndim != 2 or self.x.shape[1] != 3 or not np.isfinite(self.x).all()
-                or f.ndim != 2 or f.shape[1] != 3 or not len(f) or f.dtype.kind not in "iu"
-                or f.min() < 0 or f.max() >= len(self.x)):
+        if (
+            self.x.ndim != 2
+            or self.x.shape[1] != 3
+            or not np.isfinite(self.x).all()
+            or f.ndim != 2
+            or f.shape[1] != 3
+            or not len(f)
+            or f.dtype.kind not in "iu"
+            or f.min() < 0
+            or f.max() >= len(self.x)
+        ):
             raise ValueError("Invalid vertices or triangle indices")
         self.faces = f.astype(np.int64)
         self.material = material
@@ -184,15 +192,31 @@ class Sheet:
     def angles(self):
         return _angles(self.x, self.hinges)
 
-    def step(self, dt, *, gravity=(0, 0, -9.81), iterations=8, floor=-np.inf,
-             forces=None, fluid=None, _constraints=None):
+    def step(
+        self,
+        dt,
+        *,
+        gravity=(0, 0, -9.81),
+        iterations=8,
+        floor=-np.inf,
+        forces=None,
+        fluid=None,
+        _constraints=None,
+    ):
         """Advance one step. A supplied fluid advances once alongside the sheet."""
         g = np.asarray(gravity, dtype=float)
-        if (not np.isfinite(dt) or dt <= 0 or not isinstance(iterations, int) or iterations < 1
-                or g.shape != (3,) or not np.isfinite(g).all() or not floor < np.inf):
+        if (
+            not np.isfinite(dt)
+            or dt <= 0
+            or not isinstance(iterations, int)
+            or iterations < 1
+            or g.shape != (3,)
+            or not np.isfinite(g).all()
+            or not floor < np.inf
+        ):
             raise ValueError("Invalid integration settings")
         m = self.material
-        w = np.where(self.pinned, 0., 1. / self.mass)
+        w = np.where(self.pinned, 0.0, 1.0 / self.mass)
         v = self.v + dt * g
         if forces is not None:
             force = np.asarray(forces, dtype=float)
@@ -222,8 +246,20 @@ class Sheet:
             _constraints.prepare(self, x, w)
         passes = iterations if _constraints is None else 1
         for _ in range(iterations // passes):
-            _project(x, w, self.edges, self.lengths, self.hinges, self.rest_angles,
-                     1 / (m.stretch * dt**2), 1 / (m.bending * dt**2), passes, floor, le, lh)
+            _project(
+                x,
+                w,
+                self.edges,
+                self.lengths,
+                self.hinges,
+                self.rest_angles,
+                1 / (m.stretch * dt**2),
+                1 / (m.bending * dt**2),
+                passes,
+                floor,
+                le,
+                lh,
+            )
             if _constraints is not None:
                 _constraints.solve(x)
         if not np.all(np.isfinite(x)):
@@ -232,7 +268,7 @@ class Sheet:
             # Perfect plasticity. Return the elastic part to the yield interval.
             delta = _wrap(_angles(x, self.hinges) - self.rest_angles)
             self.rest_angles += delta - np.clip(delta, -m.yield_angle, m.yield_angle)
-            lh[np.abs(delta) > m.yield_angle] = 0.
+            lh[np.abs(delta) > m.yield_angle] = 0.0
         self._edge_force[:] = le / dt**2
         self._hinge_force[:] = lh / dt**2
         self.v[:] = (x - self.x) / dt
