@@ -1,0 +1,110 @@
+import unittest
+
+import numpy as np
+
+from robophysics.arm import Arm
+from robophysics.contact import Sphere
+from robophysics.rigid import Body, step
+
+
+def jaws():
+    return Arm(
+        np.array([0, 0, 0]),
+        np.array([-1, 0, 1]),
+        np.zeros((3, 3)),
+        np.array([np.eye(3)] * 3),
+        np.array([[1.0, 0.0, 0.0]] * 2),
+        np.zeros((3, 3)),
+        np.zeros((3, 3, 3)),
+        np.array([0.0, 0.08, 0.08]),
+        np.zeros(2),
+        np.zeros(2),
+        np.array([0.0, 0.0, -9.81]),
+        np.array([True, True]),
+    )
+
+
+class RigidTests(unittest.TestCase):
+    def test_symmetric_pinch_threshold(self):
+        # Two force-driven sliders supporting a 200 g block against gravity.
+        # Maximum static upward force is twice mu times the force on each pad.
+        arm = jaws()
+        pads = [Sphere(i, (0.0, 0.0, 0.0), 0.005) for i in (1, 2)]
+        for load in (0.0, 1.0, 1.9, 2.1, 4.0):
+            obj = Body(0.2, [0.0, 0.0, 0.0], half_extents=[0.02, 0.02, 0.04])
+            q, v = [-0.025, 0.025], [0.0, 0.0]
+            for _ in range(25):
+                q, v, contacts = step(arm, q, v, [load, -load], 0.001, obj, pads, iterations=48)
+            expected = min(0.0, 2 * 0.5 * load / obj.mass - 9.81) * 0.025
+            self.assertAlmostEqual(obj.velocity[2], expected, places=6)
+            if load:
+                self.assertEqual(len(contacts), 2)
+                for impact in contacts:
+                    self.assertAlmostEqual(impact.normal @ impact.impulse, load * 0.001, places=7)
+
+    def test_rest_and_friction(self):
+        obj = Body(0.2, [0.0, 0.0, 0.02], half_extents=[0.04, 0.04, 0.02])
+        obj.velocity[0] = 1.0
+        arm = jaws()
+        for _ in range(20):
+            _, _, contacts = step(
+                arm, [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], 0.001, obj, [], floor=0.0
+            )
+        self.assertAlmostEqual(obj.velocity[0], 1 - 9.81 * 0.5 * 0.02, places=5)
+        self.assertAlmostEqual(obj.position[2], 0.02, places=6)
+        self.assertEqual(len(contacts), 4)
+
+    def test_no_support_across_gap(self):
+        obj = Body(0.2, [0.0, 0.0, 0.0], radius=0.02)
+        _, _, hits = step(
+            jaws(),
+            [-0.04, 0.04],
+            [0.0, 0.0],
+            [4.0, -4.0],
+            0.001,
+            obj,
+            [Sphere(i, (0.0, 0.0, 0.0), 0.005) for i in (1, 2)],
+        )
+        self.assertEqual(hits, [])
+        self.assertAlmostEqual(obj.velocity[2], -0.00981)
+
+    def test_free_rotation(self):
+        obj = Body(0.25, [0.0, 0.0, 0.0], half_extents=[0.01, 0.03, 0.04])
+        obj.angular_momentum[:] = [1e-4, 2e-4, -3e-4]
+        initial = obj.angular_momentum.copy()
+        for _ in range(15):
+            step(jaws(), [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], 0.001, obj, [])
+        np.testing.assert_allclose(obj.angular_momentum, initial, atol=1e-14)
+        np.testing.assert_allclose(obj.rotation.T @ obj.rotation, np.eye(3), atol=1e-12)
+
+    def test_joint_friction_regularization(self):
+        obj = Body(0.25, [0.0, 0.0, 0.0], radius=0.01)
+        _, v, _ = step(
+            jaws(),
+            [0.0, 0.0],
+            [0.0, 0.0],
+            [0.5, 0.5],
+            0.001,
+            obj,
+            [],
+            frictionloss=[1.0, 1.0],
+            slip_speed=[0.0, 0.01],
+        )
+        self.assertAlmostEqual(v[0], 0.0)
+        # At low speeds the second joint sees 100 N s/m implicit damping.
+        self.assertAlmostEqual(v[1], 0.5 * 0.001 / (0.08 + 0.001 * 100))
+
+    def test_impact_conserves_horizontal_momentum(self):
+        obj = Body(0.2, [0.0, 0.0, 0.0], radius=0.02, friction=0.0)
+        _, v, hits = step(
+            jaws(),
+            [-0.025, 0.05],
+            [1.0, 0.0],
+            [0.0, 0.0],
+            0.001,
+            obj,
+            [Sphere(1, (0.0, 0.0, 0.0), 0.005)],
+        )
+        self.assertEqual(len(hits), 1)
+        self.assertAlmostEqual(v[0], obj.velocity[0])
+        self.assertAlmostEqual(0.08 * v[0] + 0.2 * obj.velocity[0], 0.08)

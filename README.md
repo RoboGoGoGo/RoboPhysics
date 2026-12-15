@@ -63,6 +63,55 @@ number of steps. Torques and damping still change every step. Check trajectory
 error on the intended workload before using this approximation. Agreement in
 free space does not establish contact accuracy or real-world performance.
 
+## Rigid manipulation
+
+`robophysics.rigid.step` advances the robot and one freely translating and
+rotating uniform box or sphere. Robot contact geometry consists of spheres
+attached to links. The payload can also contact a horizontal table. A
+projected Gauss-Seidel solve handles inelastic impact, Coulomb friction,
+joint stops and dry joint friction. There is no attachment constraint.
+
+```python
+from robophysics.contact import Sphere
+from robophysics.rigid import Body, step
+
+payload = Body(0.2, center, half_extents=(0.016, 0.02, 0.025), friction=0.5)
+pads = [Sphere(link, offset, 0.005) for link, offset in pad_geometry]
+q, v, impacts = step(arm, q, v, effort, 0.001, payload, pads, floor=0.,
+                     limits=joint_ranges, frictionloss=dry_friction)
+```
+
+Positions and velocities on the payload update in place. Impulses are in
+world coordinates and act on the payload. Contact friction is the geometric
+mean of the two coefficients. The optional `slip_speed` gives dry joint
+friction a linear transition near zero velocity in rad/s or m/s. Its default
+of zero allows static friction. Use timesteps small relative to the time
+to cross a contact feature. Interactions between robot links, between
+multiple payloads and between the pads and the table are excluded.
+
+### Panda contact comparison
+
+Use the standalone Panda arm and Panda gripper XML files from robosuite.
+The benchmark assembles their joint and inertia trees, substitutes spherical
+finger pads and runs the same feedback controller in RoboPhysics and MuJoCo.
+Both simulations start with the pads touching the box. A 50 mm wrist lift
+is commanded. A held box must remain at least 40 mm above its initial height
+throughout the final 100 ms. The check covers retention after contact.
+It does not evaluate acquisition, perception or policy learning.
+
+```sh
+python -m benchmarks.panda path/to/robot.xml path/to/panda_gripper.xml
+python -m benchmarks.panda path/to/robot.xml path/to/panda_gripper.xml --dt 0.0005
+python -m benchmarks.panda path/to/robot.xml path/to/panda_gripper.xml --no-dry-friction
+```
+
+A local comparison against MuJoCo 3.17.0 found agreement on eight of nine
+hold outcomes at both 1 ms and 0.5 ms. With a 400 g box, friction 0.5 and
+4 N of finger effort, RoboPhysics predicted a slip and MuJoCo predicted a
+hold. Removing dry joint friction in both solvers gave nine agreements at
+1 ms. Joint friction and contact compliance affect the result near the
+threshold. Neither simulator establishes the physical outcome.
+
 ## Cloth and paper
 
 `Sheet(vertices, faces, material)` in `robophysics.sheet` takes an oriented
