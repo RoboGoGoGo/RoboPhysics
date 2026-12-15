@@ -845,8 +845,24 @@ q, v, impulses = step_liquid(arm, q, v, joint_effort, 0.0001, water, [pad],
 ```
 
 This coupling uses frictionless normal response and one grid pass. Optional
-joint stops and dry friction are applied afterward. The sheet and particle
-liquid currently advance in separate solves.
+joint stops and dry friction are applied afterward.
+
+Use `sheet.step(dt, liquid=water, tank_origin=origin)` to exchange
+impulses between a flexible surface and the liquid grid. The same options
+on `robophysics.contact.step` include robot contact in the update.
+Interior nodes near the sheet project onto the nearest covering triangle.
+Barycentric weights distribute the normal impulse among its vertices.
+`sheet.liquid_impulses` records N s per vertex, including loads on pins.
+The method uses one pass before sheet strain and bending constraints.
+Keep the sheet away from tank walls. It can leak through unresolved folds
+or edges. Ambient flow and particle liquid are separate choices.
+
+`python -m benchmarks.wet_sheet` compares a 64 g liquid block hitting an
+80 mm square membrane. At eight sheet elements per side, center lift after
+20 ms was 7.35, 9.10 and 8.34 mm at four, eight and twelve liquid cells
+per block width. Across six grid combinations the peak momentum error
+was below 7e-14 N s. Lift remains sensitive to resolution. This is a
+conservation and refinement check without measured membrane loads.
 
 Pass `liquid=water, tank_origin=origin` to `rigid.step` or
 `rigid.step_scene` to include free spheres and oriented boxes alongside

@@ -270,13 +270,18 @@ class Liquid:
         """Advance one step and return the reaction impulse on each boundary."""
         return self._advance(dt, gravity, boundaries, np.empty((0, 0)))
 
-    def _advance(self, dt, gravity, boundaries, mobility, solids=None):
+    def _advance(self, dt, gravity, boundaries, mobility, solids=None, membrane=None):
         self._validate()
         g = np.asarray(gravity, dtype=float)
         if not np.isfinite(dt) or dt <= 0 or g.shape != (3,) or not np.isfinite(g).all():
             raise ValueError("Invalid timestep or gravity")
         data = np.empty((len(boundaries), 7))
         peak = np.linalg.norm(self.v, axis=1).max()
+        if membrane is not None:
+            speed = np.linalg.norm(membrane.velocity, axis=1).max()
+            if not np.isfinite(speed) or not np.isfinite(membrane.x).all():
+                raise ValueError("Invalid membrane state")
+            peak = max(peak, speed)
         if solids is not None and len(solids.radii):
             reach = np.maximum(solids.radii, np.linalg.norm(solids.half, axis=1))
             speeds = np.linalg.norm(solids.velocity[:, :3], axis=1) + reach * np.linalg.norm(
@@ -309,10 +314,14 @@ class Liquid:
             self.density * self.viscosity,
         )
         reaction = _project(self._grid, self.dx, dt, g, data, mobility, self.bed_drag, solids)
+        if membrane is not None:
+            from ._wet_sheet import project
+
+            project(self._grid, self.dx, membrane)
         peak = _gather(self._grid, self.x, self.ratio, self.dx, dt, *self._buffers)
         if dt * (self.sound_speed + peak) > 0.4 * self.dx:
             raise FloatingPointError("Flow accelerated beyond stability limit. Reduce dt")
-        if solids is None:
+        if solids is None and membrane is None:
             self._commit(reaction, np.empty((0, 6)))
         return reaction
 

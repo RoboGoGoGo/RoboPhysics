@@ -178,6 +178,7 @@ class Sheet:
             raise ValueError("Unused vertices")
         self.rest_angles = self.angles()
         self.v = np.zeros_like(self.x)
+        self.liquid_impulses = np.zeros_like(self.x)
         self.pinned = np.zeros(len(self.x), dtype=bool)
         self.targets = self.x.copy()
         self.warm_start = warm_start
@@ -210,6 +211,8 @@ class Sheet:
         floor=-np.inf,
         forces=None,
         fluid=None,
+        liquid=None,
+        tank_origin=(0.0, 0.0, 0.0),
         _constraints=None,
     ):
         """Advance one step. A supplied fluid advances once alongside the sheet."""
@@ -235,6 +238,20 @@ class Sheet:
         if not np.isfinite(self.targets[self.pinned]).all():
             raise ValueError("Invalid pin target")
         v[self.pinned] = (self.targets[self.pinned] - self.x[self.pinned]) / dt
+        if liquid is not None:
+            from ._wet_sheet import Membrane
+            from .arm import _array
+
+            if fluid is not None:
+                raise ValueError("Choose either particle liquid or ambient fluid exchange")
+            origin = _array(tank_origin, (3,))
+            membrane = Membrane(
+                self.x - origin, self.faces, v, w, m.thickness, np.zeros_like(self.x)
+            )
+            if _constraints is None:
+                reaction = liquid._advance(dt, g, (), np.empty((0, 0)), membrane=membrane)
+            else:
+                reaction = _constraints.liquid_impulses(liquid, dt, origin, membrane=membrane)
         if fluid is not None:
             area, normals = _geometry(self.x, self.faces)
             centers = self.x[self.faces].mean(axis=1)
@@ -287,3 +304,8 @@ class Sheet:
         self._hinge_force[:] = lh / dt**2
         self.v[:] = (x - self.x) / dt
         self.x[:] = x
+        if liquid is not None:
+            self.liquid_impulses[:] = membrane.impulse
+            liquid._commit(reaction, np.empty((0, 6)))
+        else:
+            self.liquid_impulses.fill(0.0)
