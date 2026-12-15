@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 import numpy as np
 
 from .arm import Arm, dynamics
-from .contact import Sphere, point_jacobian
+from .contact import Sphere, _jacobian
 from .rigid import Body, step_scene
 
 HOME = (0.0, -np.pi / 4, 0.0, -3 * np.pi / 4, 0.0, np.pi / 2, np.pi / 4, 0.038, -0.038)
@@ -144,9 +144,11 @@ class Panda:
 
     def control(self, xyz, grip):
         """Cartesian setpoint plus signed closing force per finger. No payload access."""
-        M, bias, pos, rot = dynamics(self.arm, self.q, self.v)
+        return self._control(xyz, grip, *dynamics(self.arm, self.q, self.v))
+
+    def _control(self, xyz, grip, M, bias, pos, rot):
         center = self._center(pos, rot)
-        linear = point_jacobian(self.arm, pos, rot, self.wrist, center)[:, :7]
+        linear = _jacobian(self.arm, pos, rot, self.wrist, center)[:, :7]
         angular = np.stack(
             [rot[i] @ self.arm.axis[j] for i, j in enumerate(self.arm.joint) if 0 <= j < 7], axis=1
         )
@@ -176,13 +178,19 @@ class Panda:
         impulses = np.zeros_like(self.body_forces)
         table = 0.0
         trace = np.empty((self.substeps, 9))
+
+        def feedback(*terms):
+            trace[k] = self._control(a[:3], a[3], *terms)
+            return trace[k]
+
+        if mode == "effort":
+            trace[:] = a
         for k in range(self.substeps):
-            trace[k] = self.control(a[:3], a[3]) if mode == "cartesian" else a
             self.q, self.v, hits = step_scene(
                 self.arm,
                 self.q,
                 self.v,
-                trace[k],
+                feedback if mode == "cartesian" else trace[k],
                 self.dt,
                 self.bodies,
                 self.pads,

@@ -25,6 +25,31 @@ def jaws():
 
 
 class RigidTests(unittest.TestCase):
+    def test_feedback_uses_current_joint_state_and_validates_effort(self):
+        obj = Body(0.1, [0.4, 0.0, 0.0], radius=0.02)
+
+        def controller(mass, bias, origins, rotations):
+            np.testing.assert_allclose(origins[1], [0.05, 0.0, 0.0])
+            np.testing.assert_allclose(rotations[2], np.eye(3))
+            return bias + mass @ np.array([1.0, 2.0])
+
+        _, v, _ = step(jaws(), [0.05, 0.08], [0.0, 0.0], controller, 0.001, obj, [])
+        np.testing.assert_allclose(v, [0.001, 0.002])
+        before = obj.position.copy()
+        for value in ([1.0], [0.0, np.inf]):
+            with self.assertRaises(ValueError):
+                step(jaws(), [0.0, 0.0], [0.0, 0.0], lambda *args, out=value: out, 0.001, obj, [])
+        np.testing.assert_array_equal(obj.position, before)
+
+    def test_swept_pad_against_moving_sphere(self):
+        # Neither motion alone covers the initial gap.
+        obj = Body(0.2, [0.0, 0.0, 0.0], radius=0.02)
+        obj.velocity[0] = -1.0
+        pad = Sphere(1, (0.0, 0.0, 0.0), 0.005)
+        q, _, hits = step(jaws(), [-0.0265, 0.2], [1.0, 0.0], [0.0, 0.0], 0.001, obj, [pad])
+        self.assertEqual(len(hits), 1)
+        self.assertAlmostEqual(obj.position[0] - q[0], 0.025)
+
     def test_symmetric_pinch_threshold(self):
         # Two force-driven sliders supporting a 200 g block against gravity.
         # Maximum static upward force is twice mu times the force on each pad.

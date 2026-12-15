@@ -194,6 +194,13 @@ with clipped faces and edge contacts. Contacts use the current geometry
 and predicted normal motion. Fast grazing impacts can still be missed.
 Check timestep and solver iteration convergence for the intended load.
 
+For feedback control, pass a callable as `effort`. It receives the current
+mass matrix, bias vector, link origins and rotation matrices in that order.
+Treat these arrays as read-only and return a finite vector of joint efforts.
+Panda uses this interface to share one dynamics calculation between control
+and integration. Before assembling contact constraints the solver bounds
+the closing speed of each pad relative to the moving object and table.
+
 ### Running the Panda
 
 Install with `python -m pip install -e '.[panda]'`. The simulator loads the

@@ -212,6 +212,9 @@ class _Constraints:
     def __init__(self, arm, q, v, effort, dt, spheres, limits, frictionloss):
         self.arm, self.spheres = arm, spheres
         mass, bias, self.origins, self.rotations = dynamics(arm, q, v)
+        if callable(effort):
+            effort = effort(mass, bias, self.origins, self.rotations)
+        effort = _array(effort, q.shape)
         self.inv = np.linalg.inv(mass)
         self.dq = dt * (v + dt * (self.inv @ (effort - bias)))
         self.bounds = None if limits is None else limits - q[:, None]
@@ -280,7 +283,7 @@ class _Constraints:
 
 def _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss):
     n = len(arm.axis)
-    q, v, effort = (_array(a, (n,)) for a in (q, v, effort))
+    q, v = (_array(a, (n,)) for a in (q, v))
     spheres = tuple(spheres)
     for s in spheres:
         if (

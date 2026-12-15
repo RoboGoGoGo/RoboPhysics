@@ -7,11 +7,51 @@ import numpy as np
 
 from ._backend import njit
 from ._collision import manifold, overlapping_pairs
-from ._math import _dot
+from ._math import _cross, _dot
 from .arm import _array
 from .contact import _jacobian, _prepare_step
 
 _CORNERS = np.array(list(product((-1.0, 1.0), repeat=3)))
+_IDENTITY = np.eye(3)
+
+
+@njit(cache=True)
+def _possible_contacts(
+    arm, origins, rotations, links, offsets, radii, centers, bounds, velocity, dt, floor
+):
+    """Reject separated probes before building contact rows.
+
+    A sphere's spin contributes no velocity along its contact normal.
+    Evaluating relative velocity at its center therefore gives a bound
+    on the closing speed, even for rotating boxes.
+    """
+    n = len(arm.axis)
+    points = np.empty((len(links), 3))
+    active = np.empty((len(links), len(bounds) + 1), dtype=np.bool_)
+    for i, link in enumerate(links):
+        p = origins[link] + rotations[link] @ offsets[i]
+        points[i] = p
+        u = _jacobian(arm, origins, rotations, link, p) @ velocity[:n]
+        active[i, -1] = p[2] + min(0.0, dt * u[2]) <= floor + radii[i] + 1e-7
+        for j in range(len(bounds)):
+            start = n + 6 * j
+            delta = p - centers[j]
+            w = _cross(velocity[start + 3 : start + 6], delta)
+            speed2 = 0.0
+            for k in range(3):
+                speed2 += (u[k] - velocity[start + k] - w[k]) ** 2
+            reach = bounds[j] + radii[i] + dt * np.sqrt(speed2) + 1e-7
+            active[i, j] = _dot(delta, delta) <= reach * reach
+    return points, active
+
+
+@njit(cache=True)
+def _floor_possible(points, center, velocity, dt, floor):
+    result = np.empty(len(points), dtype=np.bool_)
+    for k, p in enumerate(points):
+        vz = velocity[2] + velocity[3] * (p[1] - center[1]) - velocity[4] * (p[0] - center[0])
+        result[k] = p[2] + min(0.0, dt * vz) <= floor + 1e-7
+    return result
 
 
 def _skew(r):
@@ -206,6 +246,7 @@ def step_scene(
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
     Body order determines impact indices. Forces and torques are world-space [bodies,3].
+    An effort callback receives the current mass, bias, origins and rotations.
     """
     bodies = tuple(bodies)
     count = len(bodies)
@@ -259,7 +300,7 @@ def step_scene(
                 if idx is None:
                     continue
                 start = n + 6 * idx
-                J[:, start : start + 3] = np.eye(3) * sign
+                J[:, start : start + 3] = _IDENTITY * sign
                 J[:, start + 3 : start + 6] = -sign * _skew(point - bodies[idx].position)
         if gap > 1e-7 and gap + dt * (normal @ J @ velocity) > 0:
             return
@@ -286,13 +327,36 @@ def step_scene(
                 points = body.position + (_CORNERS * body.half) @ body.rotation.T
             else:
                 points = [body.position - up * body.radius]
+            start = n + 6 * j
+            if body.radius is None:
+                points = points[
+                    _floor_possible(points, body.position, velocity[start : start + 6], dt, floor)
+                ]
             for point in points:
                 add(None, point, up, point[2] - floor, floor_friction, j)
+    if c.spheres:
+        points, active = _possible_contacts(
+            arm,
+            c.origins,
+            c.rotations,
+            np.array([s.body for s in c.spheres], dtype=np.int64),
+            np.array([s.center for s in c.spheres], dtype=float),
+            np.array([s.radius for s in c.spheres], dtype=float),
+            np.array([b.position for b in bodies]),
+            np.array(
+                [b.radius if b.radius is not None else np.linalg.norm(b.half) for b in bodies]
+            ),
+            velocity,
+            dt,
+            floor,
+        )
     for i, s in enumerate(c.spheres):
-        center = c.origins[s.body] + c.rotations[s.body] @ s.center
-        if np.isfinite(floor):
+        center = points[i]
+        if active[i, -1]:
             add(i, center - up * s.radius, up, center[2] - s.radius - floor, s.friction, None)
         for j, body in enumerate(bodies):
+            if not active[i, j]:
+                continue
             distance, normal = body._distance(center)
             add(
                 i,
