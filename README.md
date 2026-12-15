@@ -150,9 +150,24 @@ world coordinates and act on the payload. Contact friction is the geometric
 mean of the two coefficients. The optional `slip_speed` gives dry joint
 friction a linear transition near zero velocity in rad/s or m/s. Its default
 of zero allows static friction. Use timesteps small relative to the time
-to cross a contact feature. Interactions between robot links, between
-multiple payloads are excluded. Pad contact with the table reports
+to cross a contact feature. Robot links cannot collide with each other.
+Pad contact with the table reports
 `Impact.pad_table=True` separately from contacts with the payload.
+
+Use `step_scene(arm, q, v, effort, dt, bodies, pads, floor=height)` from
+`robophysics.rigid` for several moving objects. Supply distinct `Body`
+instances in a stable order. Optional `forces` and `torques` have shape
+`(len(bodies), 3)` in world coordinates. The solver applies a shared set
+of constraints so a push can move a neighbor and a stack can transmit load
+to the table. Each impulse acts on `bodies[hit.body]` unless it is a
+pad-table contact. For a pair, `bodies[hit.other]` receives the opposite
+impulse at the same point. Both indices can be zero, so check against `None`.
+
+Sweep and prune bounds candidate pairs using translation and rotation.
+The narrow phase uses sphere distances or oriented box separating axes
+with clipped faces and edge contacts. Contacts use the current geometry
+and predicted normal motion. Fast grazing impacts can still be missed.
+Check timestep and solver iteration convergence for the intended load.
 
 ### Running the Panda
 

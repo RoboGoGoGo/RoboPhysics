@@ -1,4 +1,4 @@
-"""Impulse contact between an articulated robot, a free body and a horizontal table."""
+"""Impulse contact between an articulated robot, free bodies and a horizontal table."""
 
 from dataclasses import dataclass
 from itertools import product
@@ -6,6 +6,7 @@ from itertools import product
 import numpy as np
 
 from ._backend import njit
+from ._collision import manifold, overlapping_pairs
 from ._math import _dot
 from .arm import _array
 from .contact import _jacobian, _prepare_step
@@ -79,11 +80,13 @@ class Body:
 
 @dataclass(frozen=True)
 class Impact:
-    sphere: int | None  # None denotes the table
+    sphere: int | None  # Index of the robot pad, if involved
     point: np.ndarray
     normal: np.ndarray
     impulse: np.ndarray  # impulse on the payload, or the pad for pad-table contacts
     pad_table: bool = False
+    body: int | None = 0  # Index receiving impulse, None for pad-table contact
+    other: int | None = None  # Index receiving the opposite impulse for a body pair
 
 
 @njit(cache=True)
@@ -163,6 +166,53 @@ def step(
     torque=(0, 0, 0),
 ):
     """Advance an arm and one dynamic body. Return new q, v and active impacts."""
+    return step_scene(
+        arm,
+        q,
+        v,
+        effort,
+        dt,
+        [body],
+        spheres,
+        floor=floor,
+        floor_friction=floor_friction,
+        limits=limits,
+        frictionloss=frictionloss,
+        slip_speed=slip_speed,
+        iterations=iterations,
+        forces=[force],
+        torques=[torque],
+    )
+
+
+def step_scene(
+    arm,
+    q,
+    v,
+    effort,
+    dt,
+    bodies,
+    spheres,
+    *,
+    floor=-np.inf,
+    floor_friction=0.5,
+    limits=None,
+    frictionloss=None,
+    slip_speed=0.0,
+    iterations=32,
+    forces=None,
+    torques=None,
+):
+    """Advance all free bodies and articulated joints in one coupled constraint solve.
+
+    Body order determines impact indices. Forces and torques are world-space [bodies,3].
+    """
+    bodies = tuple(bodies)
+    count = len(bodies)
+    if count == 0 or len({id(b) for b in bodies}) != count:
+        raise ValueError("Expected distinct nonempty free bodies")
+    forces = np.zeros((count, 3)) if forces is None else _array(forces, (count, 3))
+    torques = np.zeros((count, 3)) if torques is None else _array(torques, (count, 3))
     if (
         not isinstance(iterations, int)
         or iterations < 1
@@ -175,68 +225,108 @@ def step(
     transition = np.broadcast_to(np.asarray(slip_speed, dtype=float), q.shape).copy()
     if not np.isfinite(transition).all() or np.any(transition < 0):
         raise ValueError("Expected nonnegative friction transition speeds")
-    for value in (body.position, body.velocity, body.angular_momentum):
-        _array(value, (3,))
-    R = _array(body.rotation, (3, 3))
-    if not np.allclose(R.T @ R, np.eye(3), atol=1e-8) or np.linalg.det(R) < 0:
-        raise ValueError("Invalid body orientation")
     n = len(q)
-    inv_I = body._inverse_inertia()
-    velocity = np.concatenate(
-        (
-            c.dq / dt,
-            body.velocity + dt * (arm.gravity + _array(force, (3,)) / body.mass),
-            inv_I @ (body.angular_momentum + dt * _array(torque, (3,))),
-        )
-    )
-    inverse = np.zeros((n + 6, n + 6))
-    inverse[:n, :n] = c.inv
-    inverse[n : n + 3, n : n + 3] = np.eye(3) / body.mass
-    inverse[-3:, -3:] = inv_I
+    width = n + 6 * count
+    velocity = np.empty(width)
+    velocity[:n] = c.dq / dt
+    inertia = []
+    for i, body in enumerate(bodies):
+        for value in (body.position, body.velocity, body.angular_momentum):
+            _array(value, (3,))
+        R = _array(body.rotation, (3, 3))
+        if not np.allclose(R.T @ R, np.eye(3), atol=1e-8) or np.linalg.det(R) < 0:
+            raise ValueError("Invalid body orientation")
+        inv_I = body._inverse_inertia()
+        start = n + 6 * i
+        velocity[start : start + 3] = body.velocity + dt * (arm.gravity + forces[i] / body.mass)
+        velocity[start + 3 : start + 6] = inv_I @ (body.angular_momentum + dt * torques[i])
+        inertia.append(inv_I)
     rows = []
 
-    def add(index, point, normal, gap, friction, pad_table=False):
-        J = np.zeros((3, n + 6))
+    def add(index, point, normal, gap, friction, receiver, other=None):
+        J = np.zeros((3, width))
+        pad_table = receiver is None
         if index is not None:
             link = int(c.spheres[index].body)
             J[:, :n] = -_jacobian(arm, c.origins, c.rotations, link, point)
         if pad_table:
             J *= -1.0
-            if normal @ J @ inverse @ J.T @ normal < 1e-14:
+            projected = normal @ J[:, :n]
+            if projected @ c.inv @ projected < 1e-14:
                 return
         else:
-            J[:, n : n + 3] = np.eye(3)
-            J[:, n + 3 :] = -_skew(point - body.position)
-        # Speculate only where the unconstrained motion could close the gap.
+            for idx, sign in ((receiver, 1.0), (other, -1.0)):
+                if idx is None:
+                    continue
+                start = n + 6 * idx
+                J[:, start : start + 3] = np.eye(3) * sign
+                J[:, start + 3 : start + 6] = -sign * _skew(point - bodies[idx].position)
         if gap > 1e-7 and gap + dt * (normal @ J @ velocity) > 0:
             return
         target = (-gap if gap > 0 else 0.2 * max(0.0, -gap - 1e-7)) / dt
-        other = floor_friction if pad_table else body.friction
-        rows.append((index, point, normal, target, np.sqrt(friction * other), J, pad_table))
+        material = floor_friction if pad_table else bodies[receiver].friction
+        rows.append(
+            (
+                index,
+                point,
+                normal,
+                target,
+                np.sqrt(friction * material),
+                J,
+                pad_table,
+                receiver,
+                other,
+            )
+        )
 
     if np.isfinite(floor):
         up = np.array([0.0, 0.0, 1.0])
-        if body.radius is None:
-            points = body.position + (_CORNERS * body.half) @ body.rotation.T
-        else:
-            points = [body.position - up * body.radius]
-        for point in points:
-            add(None, point, up, point[2] - floor, floor_friction)
+        for j, body in enumerate(bodies):
+            if body.radius is None:
+                points = body.position + (_CORNERS * body.half) @ body.rotation.T
+            else:
+                points = [body.position - up * body.radius]
+            for point in points:
+                add(None, point, up, point[2] - floor, floor_friction, j)
     for i, s in enumerate(c.spheres):
         center = c.origins[s.body] + c.rotations[s.body] @ s.center
         if np.isfinite(floor):
-            add(i, center - up * s.radius, up, center[2] - s.radius - floor, s.friction, True)
-        distance, normal = body._distance(center)
-        add(
-            i,
-            center + 0.5 * (distance + s.radius) * normal,
-            normal,
-            distance - s.radius,
-            s.friction,
-        )
+            add(i, center - up * s.radius, up, center[2] - s.radius - floor, s.friction, None)
+        for j, body in enumerate(bodies):
+            distance, normal = body._distance(center)
+            add(
+                i,
+                center + 0.5 * (distance + s.radius) * normal,
+                normal,
+                distance - s.radius,
+                s.friction,
+                j,
+            )
 
-    jac = np.array([row[5] for row in rows], dtype=float).reshape(-1, 3, n + 6)
-    response = np.ascontiguousarray(inverse @ jac.transpose(0, 2, 1))
+    if count > 1:
+        delta = velocity[n:].reshape(count, 6) * dt
+        motion = delta[:, :3]
+        # An extreme corner travels at most radius times angle under free rotation.
+        padding = [
+            0.0 if b.radius is not None else np.linalg.norm(b.half) * np.linalg.norm(d[3:])
+            for b, d in zip(bodies, delta, strict=True)
+        ]
+        for i, j in overlapping_pairs(bodies, motion, padding):
+            for point, normal, gap in manifold(
+                bodies[i], bodies[j], motion[j] - motion[i], padding[i] + padding[j]
+            ):
+                add(None, point, normal, gap, bodies[i].friction, j, i)
+
+    jac = np.array([row[5] for row in rows], dtype=float).reshape(-1, 3, width)
+    response = np.empty((len(rows), width, 3))
+    jt = jac.transpose(0, 2, 1)
+    response[:, :n] = c.inv @ jt[:, :n]
+    for i, body in enumerate(bodies):
+        start = n + 6 * i
+        response[:, start : start + 3] = jt[:, start : start + 3] / body.mass
+        response[:, start + 3 : start + 6] = inertia[i] @ jt[:, start + 3 : start + 6]
+
+    # The inverse mass is block diagonal. Only the per-body response is stored.
     K = jac @ response
     normals = np.array([row[2] for row in rows], dtype=float).reshape(-1, 3)
     kn = np.einsum("bi,bij,bj->b", normals, K, normals)
@@ -266,9 +356,11 @@ def step(
     )
     if not np.isfinite(velocity).all():
         raise FloatingPointError("Invalid contact response")
-    body._advance(velocity[n : n + 3], velocity[-3:], dt)
+    for i, body in enumerate(bodies):
+        start = n + 6 * i
+        body._advance(velocity[start : start + 3], velocity[start + 3 : start + 6], dt)
     impacts = [
-        Impact(row[0], row[1], row[2], p, row[6])
+        Impact(row[0], row[1], row[2], p, row[6], row[7], row[8])
         for row, p in zip(rows, impulses, strict=True)
         if row[2] @ p > 0
     ]
