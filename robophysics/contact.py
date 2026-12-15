@@ -8,6 +8,7 @@ import numpy as np
 from .arm import _array, _validate, dynamics
 from ._backend import njit
 from ._math import _add, _cross, _dot, _mv, _scale
+from .liquid import Boundary
 
 
 @dataclass(frozen=True)
@@ -203,6 +204,23 @@ class _Constraints:
         self.cap = frictionloss * dt**2
         self.rows = []
 
+    def liquid_impulses(self, liquid, dt, tank_origin):
+        # A grid impulse on any probe changes the velocity of every other
+        # probe on the same kinematic tree through J M^-1 J^T.
+        J = np.empty((3 * len(self.spheres), len(self.dq)))
+        boundaries = []
+        for i, sphere in enumerate(self.spheres):
+            body = int(sphere.body)
+            center = self.origins[body] + self.rotations[body] @ sphere.center
+            jac = _jacobian(self.arm, self.origins, self.rotations, body, center)
+            J[3*i:3*i+3] = jac
+            boundaries.append(Boundary(tuple(center - tank_origin), sphere.radius,
+                                       tuple(jac @ self.dq / dt)))
+        response = self.inv @ J.T
+        impulses = liquid._advance(dt, self.arm.gravity, boundaries, J @ response)
+        self.dq += dt * (response @ impulses.ravel())
+        return impulses
+
     def prepare(self, sheet, predicted, w):
         self.initial, self.faces = sheet.x, sheet.faces
         for sphere in self.spheres:
@@ -227,13 +245,7 @@ class _Constraints:
                 self.dq += self.inv[:, j] * ((clipped - self.dq[j]) / k)
 
 
-def step(arm, q, v, effort, dt, sheet, spheres, *, iterations=12, fluid=None,
-         floor=-np.inf, forces=None, limits=None, frictionloss=None):
-    """Advance a robot and sheet. Return new q, v and active contacts.
-
-    Joint input arrays are read-only. Sheet and optional fluid advance in place.
-    Pass limits as [joints, 2] and dry friction magnitudes as [joints].
-    """
+def _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss):
     n = len(arm.axis)
     q, v, effort = (_array(a, (n,)) for a in (q, v, effort))
     spheres = tuple(spheres)
@@ -249,7 +261,30 @@ def step(arm, q, v, effort, dt, sheet, spheres, *, iterations=12, fluid=None,
     frictionloss = np.zeros(n) if frictionloss is None else _array(frictionloss, (n,))
     if np.any(frictionloss < 0) or not np.isfinite(dt) or dt <= 0:
         raise ValueError("Invalid friction or timestep")
-    constraints = _Constraints(arm, q, v, effort, dt, spheres, limits, frictionloss)
+    return q, _Constraints(arm, q, v, effort, dt, spheres, limits, frictionloss)
+
+
+def step_liquid(arm, q, v, effort, dt, liquid, spheres, *, tank_origin=(0., 0., 0.),
+                limits=None, frictionloss=None, iterations=12):
+    """Advance the liquid in place. Return q, v and per-sphere impulses on the arm."""
+    if not isinstance(iterations, int) or iterations <= 0:
+        raise ValueError("Expected positive joint constraint iterations")
+    q, constraints = _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss)
+    impulses = constraints.liquid_impulses(liquid, dt, _array(tank_origin, (3,)))
+    if limits is not None or frictionloss is not None:
+        for _ in range(iterations):
+            constraints.solve(None)
+    return q + constraints.dq, constraints.dq / dt, impulses
+
+
+def step(arm, q, v, effort, dt, sheet, spheres, *, iterations=12, fluid=None,
+         floor=-np.inf, forces=None, limits=None, frictionloss=None):
+    """Advance a robot and sheet. Return new q, v and active contacts.
+
+    Joint input arrays are read-only. Sheet and optional fluid advance in place.
+    Pass limits as [joints, 2] and dry friction magnitudes as [joints].
+    """
+    q, constraints = _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss)
     sheet.step(dt, iterations=iterations, forces=forces, floor=floor,
                fluid=fluid, gravity=arm.gravity, _constraints=constraints)
     contacts = [Contact(index, int(row.face[i]), row.normal[i].copy(), row.multiplier[i] / dt)

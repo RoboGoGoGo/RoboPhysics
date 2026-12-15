@@ -60,7 +60,7 @@ def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity):
 
 
 @njit(cache=True)
-def _project(grid, dx, dt, gravity, boundaries):
+def _project(grid, dx, dt, gravity, boundaries, mobility):
     # A one-node halo keeps the quadratic basis complete at the tank walls.
     reaction = np.zeros((len(boundaries), 3))
     for i in range(grid.shape[0]):
@@ -80,11 +80,23 @@ def _project(grid, dx, dt, gravity, boundaries):
                     # Frictionless unilateral contact. Rotation of a sphere
                     # contributes no normal velocity.
                     relative = node[0]-s[4], node[1]-s[5], node[2]-s[6]
-                    inward = min(0., _dot(relative, r) / dist2)
+                    normal_speed = _dot(relative, r)
+                    if normal_speed >= 0:
+                        continue
+                    # Resolve the normal velocity of the grid node relative to
+                    # the moving body. A finite body responds during this pass.
+                    denom = dist2
+                    if len(mobility):
+                        for a in range(3):
+                            for d in range(3):
+                                denom += node[3] * r[a] * mobility[3*b+a, 3*b+d] * r[d]
+                    inward = normal_speed / denom
                     for a in range(3):
                         node[a] -= r[a] * inward
                         impulse = node[3] * r[a] * inward
                         reaction[b,a] += impulse
+                        for d in range(len(mobility)):
+                            boundaries[d // 3, 4 + d % 3] += mobility[d, 3*b+a] * impulse
                 index = i, j, k
                 for a in range(3):
                     if index[a] <= 1:
@@ -166,6 +178,9 @@ class Liquid:
 
     def step(self, dt, *, gravity=(0., 0., -9.81), boundaries=()):
         """Advance one step and return the reaction impulse on each boundary."""
+        return self._advance(dt, gravity, boundaries, np.empty((0, 0)))
+
+    def _advance(self, dt, gravity, boundaries, mobility):
         self._validate()
         g = np.asarray(gravity, dtype=float)
         if not np.isfinite(dt) or dt <= 0 or g.shape != (3,) or not np.isfinite(g).all():
@@ -185,7 +200,7 @@ class Liquid:
         self._grid.fill(0.)
         _scatter(self._grid, *self._state(), self.dx, dt, self.volume, self.density,
                  self.density * self.sound_speed**2, self.density * self.viscosity)
-        reaction = _project(self._grid, self.dx, dt, g, data)
+        reaction = _project(self._grid, self.dx, dt, g, data, mobility)
         peak = _gather(self._grid, self.x, self.ratio, self.dx, dt, *self._buffers)
         if dt * (self.sound_speed + peak) > .4 * self.dx:
             raise FloatingPointError("Flow accelerated beyond stability limit. Reduce dt")

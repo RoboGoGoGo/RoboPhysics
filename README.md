@@ -192,6 +192,22 @@ are available as `x`, `v`, `gradient` and `ratio`. The grid is rebuilt each
 step. Update prescribed boundary poses each step. Reaction impulses are
 in N s. Use a boundary radius spanning several grid cells.
 
+For two-way coupling, `step_liquid` takes the same robot state and collision
+spheres as the sheet contact solver. It maps each grid impulse through the
+robot's inverse joint inertia, updating the velocity of all linked spheres
+during the grid pass. The optional tank origin is expressed in world metres.
+
+```python
+from robophysics.contact import step_liquid
+
+q, v, impulses = step_liquid(arm, q, v, joint_effort, 0.0001, water, [pad],
+                              tank_origin=tank_origin)
+```
+
+This coupling uses frictionless normal response and one grid pass. Optional
+joint stops and dry friction are applied afterward. The sheet and particle
+liquid currently advance in separate solves.
+
 Choose `dt` so that `(sound_speed + max_speed) * dt / dx` stays below 0.4
 and `viscosity * dt / dx**2` stays below 0.08. These are stability guards.
 The artificial sound speed controls compressibility and computational cost.

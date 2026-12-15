@@ -3,7 +3,8 @@ import unittest
 import numpy as np
 
 from robophysics.arm import Arm
-from robophysics.contact import Sphere, step
+from robophysics.contact import Sphere, step, step_liquid
+from robophysics.liquid import Liquid
 from robophysics.sheet import Material, Sheet
 
 
@@ -20,6 +21,19 @@ def sheet():
 
 
 class ContactTests(unittest.TestCase):
+    def test_liquid_reaction(self):
+        points = .04 + np.indices((3, 3, 3)).reshape(3, -1).T * .005
+        water = Liquid(points, .005**3, (12, 12, 12), .01)
+        arm = slider()
+        spheres = [Sphere(1, (0., 0., 0.), .025), Sphere(1, (.015, 0., 0.), .02)]
+        _, v, impulses = step_liquid(arm, [0.], [.2], [0.], .0002, water, spheres,
+                                     tank_origin=(-.045, -.045, -.02))
+        self.assertLess(v[0], .2)
+        self.assertAlmostEqual(impulses[:, 2].sum(), .1 * (v[0] - .2))
+        self.assertAlmostEqual(water.mass * water.v[:, 2].mean() + .1 * v[0], .02)
+        energy = water.mass * np.mean((water.v**2).sum(axis=1)) + .1 * v[0]**2
+        self.assertLessEqual(energy, .1 * .2**2)
+
     def test_impact(self):
         s = sheet()
         pad = Sphere(1, (0., 0., 0.), .01)
