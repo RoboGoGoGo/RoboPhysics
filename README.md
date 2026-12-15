@@ -212,6 +212,21 @@ Panda uses this interface to share one dynamics calculation between control
 and integration. Before assembling contact constraints the solver bounds
 the closing speed of each pad relative to the moving object and table.
 
+### Pad compliance
+
+Pass `pad_compliance=PadCompliance(stiffness=40000, damping=20)` to
+`rigid.step`, `rigid.step_scene` or `Panda`. Import `PadCompliance` from
+`robophysics.rigid`. Each pad contact uses an implicit unilateral spring
+and damper in the normal direction. Positive compression can share the
+load across adjacent probes. The Coulomb limit uses the resulting normal
+impulse. Free-body pairs and body-table contacts retain rigid response.
+The default `None` preserves the original rigid pad model.
+
+Stiffness in N/m and damping in N s/m apply per contact point. At the
+example stiffness a single contact supports 10 N at 0.25 mm compression.
+Calibrate these parameters against a measured force-displacement curve
+for the pad geometry and probe count in use.
+
 ### Running the Panda
 
 Install with `python -m pip install -e '.[panda]'`. The simulator loads the

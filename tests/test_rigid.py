@@ -4,7 +4,7 @@ import numpy as np
 
 from robophysics.arm import Arm
 from robophysics.contact import Sphere
-from robophysics.rigid import Body, step
+from robophysics.rigid import Body, PadCompliance, step
 
 
 def jaws():
@@ -25,6 +25,25 @@ def jaws():
 
 
 class RigidTests(unittest.TestCase):
+    def test_pad_spring_load_and_release(self):
+        obj = Body(0.2, [0.0, 0.0, 0.0], half_extents=[0.02] * 3)
+        arm = jaws()._replace(gravity=np.zeros(3))
+        pads = [Sphere(i, (0.0, 0.0, 0.0), 0.005) for i in (1, 2)]
+        q, v = np.array([-0.025, 0.025]), np.zeros(2)
+        material = PadCompliance(40000.0, 20.0)
+        for _ in range(120):
+            q, v, hits = step(arm, q, v, [10.0, -10.0], 0.001, obj, pads, pad_compliance=material)
+        # Each normal spring supports 10 N at a compression of 0.25 mm.
+        np.testing.assert_allclose(q, [-0.02475, 0.02475], atol=1e-9, rtol=0.0)
+        np.testing.assert_allclose([h.normal @ h.impulse / 0.001 for h in hits], 10.0, atol=1e-6)
+        _, _, hits = step(
+            arm, q, [-1.0, 1.0], [0.0, 0.0], 0.001, obj, pads, pad_compliance=material
+        )
+        self.assertEqual(hits, [])
+        for invalid in ((-1.0, 0.0), (0.0, 0.0), (10.0, -1.0), (1.0, np.nan)):
+            with self.assertRaises(ValueError):
+                PadCompliance(*invalid)
+
     def test_feedback_uses_current_joint_state_and_validates_effort(self):
         obj = Body(0.1, [0.4, 0.0, 0.0], radius=0.02)
 

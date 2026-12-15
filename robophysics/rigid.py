@@ -120,6 +120,22 @@ class Body:
 
 
 @dataclass(frozen=True)
+class PadCompliance:
+    """Unilateral Kelvin-Voigt normal response per point in N/m and N s/m."""
+
+    stiffness: float
+    damping: float
+
+    def __post_init__(self):
+        if (
+            not np.isfinite([self.stiffness, self.damping]).all()
+            or self.stiffness <= 0
+            or self.damping < 0
+        ):
+            raise ValueError("Invalid contact stiffness or damping")
+
+
+@dataclass(frozen=True)
 class Impact:
     sphere: int | None  # Index of the robot pad, if involved
     point: np.ndarray
@@ -140,6 +156,7 @@ def _solve(
     target,
     mu,
     normal_k,
+    softness,
     tangent_k,
     joint_inv,
     lower,
@@ -161,7 +178,8 @@ def _solve(
             n, old = normals[i], impulses[i]
             relative = J[i] @ local
             pn = _dot(old, n)
-            next_pn = max(0.0, pn + (target[i] - _dot(relative, n)) / normal_k[i])
+            residual = target[i] - _dot(relative, n) - softness[i] * pn
+            next_pn = max(0.0, pn + residual / (normal_k[i] + softness[i]))
             if next_pn == 0.0 and pn == 0.0:
                 continue
             change = (next_pn - pn) * n
@@ -213,6 +231,7 @@ def step(
     iterations=32,
     force=(0, 0, 0),
     torque=(0, 0, 0),
+    pad_compliance=None,
     liquid=None,
     tank_origin=(0.0, 0.0, 0.0),
 ):
@@ -233,6 +252,7 @@ def step(
         iterations=iterations,
         forces=[force],
         torques=[torque],
+        pad_compliance=pad_compliance,
         liquid=liquid,
         tank_origin=tank_origin,
     )
@@ -255,6 +275,7 @@ def step_scene(
     iterations=32,
     forces=None,
     torques=None,
+    pad_compliance=None,
     liquid=None,
     tank_origin=(0.0, 0.0, 0.0),
 ):
@@ -279,6 +300,7 @@ def step_scene(
         torques,
         liquid,
         tank_origin,
+        pad_compliance,
     )
 
 
@@ -332,7 +354,10 @@ def _integrate(
     torques,
     liquid,
     tank_origin,
+    pad_compliance=None,
 ):
+    if pad_compliance is not None and not isinstance(pad_compliance, PadCompliance):
+        raise ValueError("Expected PadCompliance")
     bodies = tuple(bodies)
     count = len(bodies)
     if count == 0 or len({id(b) for b in bodies}) != count:
@@ -423,6 +448,15 @@ def _integrate(
             if gap + dt * speed > 0:
                 return
         target = (-gap if gap > 0 else 0.2 * max(0.0, -gap - 1e-7)) / dt
+        softness = 0.0
+        if index is not None and pad_compliance is not None:
+            # Backward Euler evaluates spring compression and damping at the
+            # solved velocity. Restrict damping to motion after gap closure.
+            stiffness = pad_compliance.stiffness
+            denom = dt * stiffness + pad_compliance.damping
+            softness = 1.0 / (dt * denom)
+            if gap <= 0.0:
+                target = -gap * stiffness / denom
         material = floor_friction if pad_table else bodies[receiver].friction
         rows.append(
             (
@@ -435,6 +469,7 @@ def _integrate(
                 pad_table,
                 receiver,
                 other,
+                softness,
             )
         )
 
@@ -548,6 +583,7 @@ def _integrate(
         targets,
         mu,
         kn,
+        np.array([row[9] for row in rows], dtype=float),
         kt,
         joint_inv,
         lower,

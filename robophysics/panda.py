@@ -49,7 +49,9 @@ def panda_xml(assets=None, *, visual=False):
 class Panda:
     """Nine actuated joints, a table and free bodies. All lengths in metres."""
 
-    def __init__(self, assets=None, *, dt=0.002, substeps=20, iterations=24, floor=0.36):
+    def __init__(
+        self, assets=None, *, dt=0.002, substeps=20, iterations=24, floor=0.36, pad_compliance=None
+    ):
         import mujoco as mj
 
         if not (np.isfinite(dt) and 0 < dt <= 0.002 and np.isfinite(floor)):
@@ -61,6 +63,7 @@ class Panda:
         self.arm = Arm.from_mujoco(self.model, ignore_frictionloss=True)
         self.dt, self.substeps, self.iterations = dt, substeps, iterations
         self.floor = floor
+        self.pad_compliance = pad_compliance
         self.fingers = tuple(self.model.body(name).id for name in ("leftfinger", "rightfinger"))
         self.wrist = self.model.body("right_hand").id
         # Multiple points per finger resist twisting caused by off-axis loads.
@@ -195,6 +198,7 @@ class Panda:
                 self.bodies,
                 self.pads,
                 floor=self.floor,
+                pad_compliance=self.pad_compliance,
                 limits=self.model.jnt_range,
                 frictionloss=self.model.dof_frictionloss,
                 iterations=self.iterations,
