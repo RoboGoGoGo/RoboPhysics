@@ -13,7 +13,7 @@ from ._math import _cross, _dot
 from ._rotation import midpoint
 from .arm import _array
 from .contact import _jacobian, _prepare_step
-from .fixture import Fixture
+from .fixture import Fixture, _transmissions
 from .liquid import _hulls, _Solids
 from .mesh import surface_contacts
 from .scene import StaticScene
@@ -370,6 +370,7 @@ def step(
     scene=None,
     link_pairs=None,
     fixtures=(),
+    gears=(),
 ):
     """Advance an arm and one dynamic body. Return new q, v and active impacts."""
     return step_scene(
@@ -394,6 +395,7 @@ def step(
         scene=scene,
         link_pairs=link_pairs,
         fixtures=fixtures,
+        gears=gears,
     )
 
 
@@ -420,6 +422,7 @@ def step_scene(
     scene=None,
     link_pairs=None,
     fixtures=(),
+    gears=(),
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -446,6 +449,7 @@ def step_scene(
         scene,
         link_pairs,
         fixtures,
+        gears,
     )
 
 
@@ -463,6 +467,7 @@ def step_bodies(
     tank_origin=(0.0, 0.0, 0.0),
     scene=None,
     fixtures=(),
+    gears=(),
 ):
     """Advance free bodies, optionally with liquid. Return the dry contact impulses."""
     if not np.isfinite(dt) or dt <= 0:
@@ -484,6 +489,7 @@ def step_bodies(
         tank_origin,
         scene=scene,
         fixtures=fixtures,
+        gears=gears,
     )
     return contacts
 
@@ -518,6 +524,7 @@ def _integrate(
     scene=None,
     link_pairs=None,
     fixtures=(),
+    gears=(),
 ):
     if scene is not None and not isinstance(scene, StaticScene):
         raise ValueError("Expected a StaticScene")
@@ -526,6 +533,9 @@ def _integrate(
     bodies = tuple(bodies)
     count = len(bodies)
     fixtures = tuple(fixtures)
+    gears = tuple(gears)
+    if gears and not fixtures:
+        raise ValueError("Gears require fixtures")
     if len(set(map(id, fixtures))) != len(fixtures) or not all(
         isinstance(f, Fixture) for f in fixtures
     ):
@@ -563,6 +573,18 @@ def _integrate(
         for i, f in enumerate(fixtures, robot_n):
             velocity[i] = f.free_velocity(gravity, dt)
             block[i, i] = 1 / (f.inertia + dt * f.damping)
+        bounds = np.stack([(f.limits - f.q) / dt for f in fixtures])
+        fixture_caps = np.array([f.frictionloss * dt for f in fixtures])
+        if gears:
+            _transmissions(
+                fixtures,
+                gears,
+                dt,
+                velocity[robot_n:n],
+                block[robot_n:, robot_n:],
+                bounds,
+                fixture_caps,
+            )
         joint_inv = block
         transition = np.pad(transition, (0, len(fixtures)))
     inertia = []
@@ -906,10 +928,9 @@ def _integrate(
         lower, upper = c.bounds.T / dt
     cap = c.cap / dt if c is not None else np.empty(0)
     if fixtures:
-        bounds = np.stack([(f.limits - f.q) / dt for f in fixtures])
         lower = np.concatenate((lower, bounds[:, 0]))
         upper = np.concatenate((upper, bounds[:, 1]))
-        cap = np.concatenate((cap, [f.frictionloss * dt for f in fixtures]))
+        cap = np.concatenate((cap, fixture_caps))
     # Uniform pressure on a disk has mean moment arm 2r/3. Scaling the
     # angular row by this lever makes its dual variable a linear impulse.
     lever = 0.0 if pad_compliance is None else 2 * pad_compliance.patch_radius / 3

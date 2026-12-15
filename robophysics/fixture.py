@@ -1,5 +1,7 @@
 """Fixed-axis slide and hinge constraints for rigid compound fixtures."""
 
+from dataclasses import dataclass
+
 import numpy as np
 
 from .arm import _array
@@ -106,3 +108,70 @@ class Fixture:
         p, R = self.transform()
         load = self.effort + self.mass * (self.jacobian(p + R @ self.com) @ gravity)
         return (self.inertia * self.v + dt * load) / (self.inertia + dt * self.damping)
+
+
+@dataclass(frozen=True)
+class Gear:
+    """Ideal transmission between fixture indices, q_driven = ratio*q_driver + offset."""
+
+    driver: int
+    driven: int
+    ratio: float
+    offset: float = 0.0
+
+    def __post_init__(self):
+        if (
+            any(type(i) is not int or i < 0 for i in (self.driver, self.driven))
+            or self.driver == self.driven
+            or not 0 < abs(self.ratio) < np.inf
+            or not np.isfinite(self.offset)
+        ):
+            raise ValueError("Invalid gear indices, ratio or offset")
+
+
+def _transmissions(fixtures, gears, dt, velocity, inverse, bounds, caps):
+    """Project each gear train onto a single speed before generating contacts."""
+    edges = [[] for _ in fixtures]
+    for gear in gears:
+        if not isinstance(gear, Gear) or max(gear.driver, gear.driven) >= len(fixtures):
+            raise ValueError("Expected gears referencing the supplied fixtures")
+        i, j, r = gear.driver, gear.driven, gear.ratio
+        if abs(fixtures[j].q - r * fixtures[i].q - gear.offset) > 1e-9:
+            raise ValueError("Initial positions violate gear phase")
+        edges[i].append((j, r))
+        edges[j].append((i, 1.0 / r))
+
+    scales = np.zeros(len(fixtures))
+    for root, links in enumerate(edges):
+        if not links or scales[root]:
+            continue
+        scales[root] = 1
+        ids = [root]
+        for i in ids:
+            for j, ratio in edges[i]:
+                scale = scales[i] * ratio
+                if not 0 < abs(scale) < np.inf:
+                    raise ValueError("Unrepresentable gear train ratio")
+                if scales[j]:
+                    if not np.isclose(scales[j], scale, rtol=1e-12, atol=0):
+                        raise ValueError("Inconsistent gear loop")
+                else:
+                    scales[j] = scale
+                    ids.append(j)
+        # With v = s*u, inertia is s.T M s. Every impulse (including
+        # contact and joint stops) acts through the same projected inverse.
+        s = scales[ids]
+        mass = np.array([fixtures[i].inertia + dt * fixtures[i].damping for i in ids])
+        effective = (mass * s) @ s
+        if not 0 < effective < np.inf:
+            raise ValueError("Invalid reflected inertia")
+        velocity[ids] = s * ((mass * s) @ velocity[ids] / effective)
+        inverse[np.ix_(ids, ids)] = np.outer(s, s) / effective
+        # Only one stop and friction row is needed per train. Intersect
+        # all travel limits in the root coordinate, reversing negative ratios.
+        ranges = np.sort(bounds[ids] / s[:, None], axis=1)
+        bounds[ids] = [-np.inf, np.inf]
+        bounds[root] = [ranges[:, 0].max(), ranges[:, 1].min()]
+        friction = abs(s) @ caps[ids]
+        caps[ids] = 0
+        caps[root] = friction

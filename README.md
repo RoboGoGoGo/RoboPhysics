@@ -466,6 +466,37 @@ on the primitives. Angles are in radians. This imports only the moving
 part. Surrounding cabinet walls and neighboring drawers are separate
 geometry. Use `sensor.configure(None)` for a scene without goal markers.
 
+### Gear trains, belts and racks
+
+Pass `gears` to `step_bodies`, `step_scene` or `step`. Each ideal gear
+couples two fixture indices by `q_driven = ratio * q_driver + offset`.
+Use a negative ratio for reversing gears and metres per radian for
+a rack. Start all joints in phase. Inconsistent speeds are projected
+inelastically onto the shared motion at engagement.
+
+```python
+from robophysics.fixture import Fixture, Gear
+from robophysics.rigid import step_bodies
+from robophysics.scene import Fixed
+
+def shaft(x):
+    return Fixture([Fixed([x, 0, 0], radius=0.04)], [0.3],
+                   [0, 0, 1], [-20, 20], pivot=[x, 0, 0])
+
+motor, pinion = shaft(0), shaft(0.1)
+rack = Fixture([Fixed([0, 0.08, 0], half_extents=[0.2, 0.01, 0.02])],
+               [0.6], [1, 0, 0], [0, 0.1], damping=4)
+motor.effort = 0.01
+train = [Gear(0, 1, -0.5), Gear(1, 2, -0.02)]
+for _ in range(100):
+    step_bodies([], 0.001, fixtures=[motor, pinion, rack], gears=train)
+```
+
+Applied efforts, damping, gravity, dry friction, travel stops and payload
+or arm contact act through the reflected inertia of the entire train.
+The axes are fixed in world space. Tooth contact, backlash, belt slip
+and transmission losses beyond joint friction and damping are omitted.
+
 ### Fixed geometry and range sensing
 
 Use `TriangleMesh(vertices, faces)` for indexed two-sided surfaces in
