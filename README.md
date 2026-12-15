@@ -161,10 +161,48 @@ thickness. Neither resolves a boundary layer or models absorption.
 Choose a low lattice speed (well below 0.1 cells per step) and check grid
 and timestep convergence. The relaxation time in steps is
 `0.5 + 3 * viscosity * dt / dx**2`. Values very near 0.5 can be unstable.
-The periodic solver models a filled domain. Free surfaces, air-liquid
-interfaces, splashing, compressible gas dynamics and turbulence closures
-are outside its scope.
+The periodic solver models a filled domain. Use the particle solver below
+for a moving free surface. The two solvers do not exchange air and water.
+Compressible gas dynamics and turbulence closures are outside their scope.
 
 The local checks include a finite-difference hinge gradient, plastic memory,
 neutral buoyancy, shear-wave decay, conservation of fluid mass, and drag
 momentum exchange between the sheet and grid.
+
+## Moving liquid surfaces
+
+`robophysics.liquid.Liquid` advances equal-mass material points on a dense
+Cartesian grid with quadratic affine particle-in-cell (APIC) transfers.
+The stress uses compression-only pressure, an artificial sound speed and
+Newtonian viscosity. Tank walls and moving spherical boundaries are free-slip.
+
+```python
+from robophysics.liquid import Boundary, Liquid
+
+water = Liquid(points, particle_volume, cells=(48, 32, 32), dx=0.005,
+               density=1000., sound_speed=10., viscosity=1e-6)
+tool = Boundary(center, radius=0.02, velocity=velocity)
+reaction_impulses = water.step(0.0001, boundaries=[tool])
+```
+
+The tank spans zero to `cells * dx` on each axis. Start with regularly spaced
+particles and set `particle_volume` to spacing cubed. Positions, velocities,
+affine velocity gradients and ratios of current to original particle volume
+are available as `x`, `v`, `gradient` and `ratio`. The grid is rebuilt each
+step. Update prescribed boundary poses each step. Reaction impulses are
+in N s. Use a boundary radius spanning several grid cells.
+
+Choose `dt` so that `(sound_speed + max_speed) * dt / dx` stays below 0.4
+and `viscosity * dt / dx**2` stays below 0.08. These are stability guards.
+The artificial sound speed controls compressibility and computational cost.
+Check changes in volume and trajectories under refinement. The solver
+omits surface tension, wetting, phase change and surrounding gas pressure.
+
+```sh
+python -m benchmarks.liquid --cells 4 6 8
+```
+
+This compares a collapsing 0.25 kg column over 120 ms at several grid
+resolutions. The front is the 99th percentile of horizontal particle
+positions. Volume drift is computed from the particle volume ratios.
+Conservation and resolution checks provide numerical evidence only.
