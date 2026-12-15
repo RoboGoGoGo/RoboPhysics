@@ -153,6 +153,7 @@ class PandaCamera:
 
     ID 1 is the table, 2 and 3 are targets, 10+i identifies payload i.
     Robot IDs equal 100 plus the link index. ID zero is background.
+    Fixed scene geometry uses 1000 plus its index.
     """
 
     def __init__(self, env, size=128, *, camera=None, samples=1):
@@ -166,7 +167,26 @@ class PandaCamera:
     def configure(self, targets):
         g = _Geometry()
         floor = self.env.floor
-        g.box(1, (0.35, 0, floor - 0.025), (0.25, 0.32, 0.025), _TABLE)
+        if self.env.ground_plane:
+            g.box(1, (0.35, 0, floor - 0.025), (0.25, 0.32, 0.025), _TABLE)
+        self.background = None
+        if self.env.scene is not None:
+            if len(self.env.scene.shapes) > 64536:
+                raise ValueError("Too many scene labels for uint16")
+            fixed = _Geometry()
+            for label, shape in enumerate(self.env.scene.shapes, 1000):
+                if shape.radius is None:
+                    fixed.box(label, (0.0, 0.0, 0.0), shape.half, _TABLE)
+                    fixed.vertices[-1] = fixed.vertices[-1] @ shape.rotation.T + shape.position
+                else:
+                    dz = np.array([0.0, 0.0, shape.radius])
+                    profile = [
+                        ((1 - np.cos(t)) / 2, shape.radius * np.sin(t))
+                        for t in np.linspace(0, np.pi, 16)
+                    ]
+                    fixed.spindle(label, shape.position - dz, shape.position + dz, profile, _STEEL)
+            fv, _, ff, fc, fl = fixed.pack()
+            self.background = self.camera.render(fv, ff, fc, fl, samples=self.samples)
         for idx, (key, color) in enumerate(
             (("blue", (19, 94, 243)), ("orange", (255, 116, 18))), 2
         ):
@@ -215,6 +235,11 @@ class PandaCamera:
         v, frames, faces, colors, labels = self.geometry
         world = np.einsum("nij,nj->ni", self.rotations[frames], v) + self.origins[frames]
         result = self.camera.render(world, faces, colors, labels, samples=self.samples)
+        if self.background is not None:
+            z = self.background.depth
+            front = (z > 0) & ((result.depth == 0) | (z < result.depth))
+            for field, background in zip(result, self.background, strict=True):
+                field[front] = background[front]
         # Project only the moving geometry onto the tabletop. The shadow
         # affects radiance alone, leaving depth and object identity intact.
         light = self.camera.basis.T @ self.camera.light

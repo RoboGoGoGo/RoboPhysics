@@ -218,6 +218,51 @@ with clipped faces and edge contacts. Contacts use the current geometry
 and predicted normal motion. Fast grazing impacts can still be missed.
 Check timestep and solver iteration convergence for the intended load.
 
+### Fixed geometry and range sensing
+
+Pass a `StaticScene` as `scene=` to `step`, `step_scene`, `step_bodies` or
+`Panda`. The engine builds a bounding volume hierarchy once. Collision
+queries use swept bounds, followed by sphere or oriented box contacts.
+Fixtures contribute constraints without adding degrees of freedom.
+`Impact.fixed` indexes the fixture. For a robot touching a fixture,
+`Impact.body` is `None`. Fixed and moving shapes share the same friction law.
+
+```python
+from robophysics.scene import Fixed, StaticScene
+from robophysics.panda import Panda
+
+room = StaticScene([
+    Fixed([0.35, 0, 0.34], half_extents=[0.25, 0.32, 0.02], name="bench"),
+    Fixed([0.58, 0, 0.48], half_extents=[0.01, 0.32, 0.12], name="backstop"),
+])
+env = Panda(scene=room, ground_plane=False)
+ranges, ids = room.raycast([0.3, 0, 0.8], [[0, 0, -1], [0, 0, 1]])
+```
+
+With `ground_plane=False`, `floor` sets the initial package support height.
+A body can fall past the edge. The camera caches fixed surfaces and assigns
+IDs from 1000 in fixture order. Rays query fixed geometry only. Misses return
+infinite range and index -1. Direction magnitude does not change the range.
+
+`robophysics.room.load_room(path, origin=..., yaw=...)` reads RoboScenario
+numeric room snapshots (`native.npz`) using NumPy. The origin and yaw
+(radians) locate the robot base in the room. Movable subtrees are excluded
+unless `freeze=True` holds them at their recorded poses. Use
+`approximate=True` to allow local bounding boxes for meshes, cylinders,
+capsules and ellipsoids. Inspect `geometry_ids`, `movable` and `approximated`
+for source indices. Approximations can close openings in concave geometry.
+Use `result.scene` for collision. No simulator is loaded.
+
+```sh
+python -m benchmarks.room path/to/room/native.npz
+python -m benchmarks.room --freeze path/to/room/native.npz
+```
+
+The benchmark compares ray distances to resting height and normal force
+on isolated horizontal surfaces. It reports each sampled face, the number
+of approximations and warmed ray throughput. Repeated snapshots can share
+surfaces. This checks consistency within the engine.
+
 For scenes without a robot, use `step_bodies(bodies, dt, gravity=(0,0,-9.81))`.
 It advances the free bodies in place and returns the list of contact impulses.
 The same floor, forces, torques, liquid and tank origin options apply.

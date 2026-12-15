@@ -46,7 +46,16 @@ class Panda:
     """Nine actuated joints, a table and free bodies. All lengths in metres."""
 
     def __init__(
-        self, assets=None, *, dt=0.002, substeps=20, iterations=24, floor=0.36, pad_compliance=None
+        self,
+        assets=None,
+        *,
+        dt=0.002,
+        substeps=20,
+        iterations=24,
+        floor=0.36,
+        pad_compliance=None,
+        scene=None,
+        ground_plane=True,
     ):
         if not (np.isfinite(dt) and 0 < dt <= 0.002 and np.isfinite(floor)):
             raise ValueError("Choose a positive timestep up to 2 ms and a finite table height")
@@ -66,6 +75,8 @@ class Panda:
         self.dt, self.substeps, self.iterations = dt, substeps, iterations
         self.floor = floor
         self.pad_compliance = pad_compliance
+        self.scene = scene
+        self.ground_plane = ground_plane
         names = self.articulation.body_names
         self.fingers = tuple(names.index(name) for name in ("leftfinger", "rightfinger"))
         self.wrist = names.index("right_hand")
@@ -200,15 +211,16 @@ class Panda:
                 self.dt,
                 self.bodies,
                 self.pads,
-                floor=self.floor,
+                floor=self.floor if self.ground_plane else -np.inf,
                 pad_compliance=self.pad_compliance,
+                scene=self.scene,
                 limits=self.articulation.limits,
                 frictionloss=self.articulation.frictionloss,
                 iterations=self.iterations,
             )
             for h in hits:
                 normal = h.impulse @ h.normal
-                if h.pad_table:
+                if h.body is None:
                     table += normal
                 elif h.other is not None:
                     impulses[h.body, 3] += normal

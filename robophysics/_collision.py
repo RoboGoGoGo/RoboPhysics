@@ -3,6 +3,24 @@
 import numpy as np
 
 
+def distance(body, center):
+    """Signed distance to this body and inward normal at a probe center."""
+    delta = body.position - center
+    if body.radius is not None:
+        d = np.linalg.norm(delta)
+        if d < 1e-14:
+            raise ValueError("Coincident sphere centers")
+        return d - body.radius, delta / d
+    local = body.rotation.T @ (-delta)
+    diff = np.clip(local, -body.half, body.half) - local
+    d = np.linalg.norm(diff)
+    if d > 1e-14:
+        return d, body.rotation @ (diff / d)
+    clearance = body.half - abs(local)
+    k = np.argmin(clearance)
+    return -clearance[k], body.rotation[:, k] * (-1 if local[k] >= 0 else 1)
+
+
 def overlapping_pairs(bodies, motion, padding):
     """Conservative swept AABBs, sorted along x. Include resting contacts."""
     ranges = []

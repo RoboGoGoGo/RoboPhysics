@@ -6,11 +6,13 @@ from itertools import product
 import numpy as np
 
 from ._backend import njit
+from ._collision import distance as shape_distance
 from ._collision import manifold, overlapping_pairs
 from ._math import _cross, _dot
 from .arm import _array
 from .contact import _jacobian, _prepare_step
 from .liquid import _Solids
+from .scene import StaticScene
 
 _CORNERS = np.array(list(product((-1.0, 1.0), repeat=3)))
 _IDENTITY = np.eye(3)
@@ -102,21 +104,7 @@ class Body:
             ) @ self.rotation
 
     def _distance(self, center):
-        """Signed distance to this body and inward normal at a probe center."""
-        delta = self.position - center
-        if self.radius is not None:
-            d = np.linalg.norm(delta)
-            if d < 1e-14:
-                raise ValueError("Coincident sphere centers")
-            return d - self.radius, delta / d
-        local = self.rotation.T @ (-delta)
-        diff = np.clip(local, -self.half, self.half) - local
-        d = np.linalg.norm(diff)
-        if d > 1e-14:
-            return d, self.rotation @ (diff / d)
-        clearance = self.half - abs(local)
-        k = np.argmin(clearance)
-        return -clearance[k], self.rotation[:, k] * (-1 if local[k] >= 0 else 1)
+        return shape_distance(self, center)
 
 
 @dataclass(frozen=True)
@@ -147,6 +135,7 @@ class Impact:
     body: int | None = 0  # Index receiving impulse, None for pad-table contact
     other: int | None = None  # Index receiving the opposite impulse for a body pair
     spin_impulse: float = 0.0  # N m s about the normal, on the same receiver as impulse
+    fixed: int | None = None  # Index in StaticScene.shapes for a world fixture
 
 
 def _twist_rows(rows, arm, c, inertia, sparse, width, lever):
@@ -295,6 +284,7 @@ def step(
     pad_compliance=None,
     liquid=None,
     tank_origin=(0.0, 0.0, 0.0),
+    scene=None,
 ):
     """Advance an arm and one dynamic body. Return new q, v and active impacts."""
     return step_scene(
@@ -316,6 +306,7 @@ def step(
         pad_compliance=pad_compliance,
         liquid=liquid,
         tank_origin=tank_origin,
+        scene=scene,
     )
 
 
@@ -339,6 +330,7 @@ def step_scene(
     pad_compliance=None,
     liquid=None,
     tank_origin=(0.0, 0.0, 0.0),
+    scene=None,
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -362,6 +354,7 @@ def step_scene(
         liquid,
         tank_origin,
         pad_compliance,
+        scene,
     )
 
 
@@ -377,6 +370,7 @@ def step_bodies(
     torques=None,
     liquid=None,
     tank_origin=(0.0, 0.0, 0.0),
+    scene=None,
 ):
     """Advance free bodies, optionally with liquid. Return the dry contact impulses."""
     if not np.isfinite(dt) or dt <= 0:
@@ -396,6 +390,7 @@ def step_bodies(
         torques,
         liquid,
         tank_origin,
+        scene=scene,
     )
     return contacts
 
@@ -416,7 +411,10 @@ def _integrate(
     liquid,
     tank_origin,
     pad_compliance=None,
+    scene=None,
 ):
+    if scene is not None and not isinstance(scene, StaticScene):
+        raise ValueError("Expected a StaticScene")
     if pad_compliance is not None and not isinstance(pad_compliance, PadCompliance):
         raise ValueError("Expected PadCompliance")
     bodies = tuple(bodies)
@@ -478,7 +476,7 @@ def _integrate(
     sparse = width > row_width
     rows = []
 
-    def add(index, point, normal, gap, friction, receiver, other=None):
+    def add(index, point, normal, gap, friction, receiver, other=None, fixed=None):
         J = np.zeros((3, row_width))
         pad_table = receiver is None
         if index is not None:
@@ -518,7 +516,10 @@ def _integrate(
             softness = 1.0 / (dt * denom)
             if gap <= 0.0:
                 target = -gap * stiffness / denom
-        material = floor_friction if pad_table else bodies[receiver].friction
+        if pad_table:
+            material = floor_friction if fixed is None else scene.shapes[fixed].friction
+        else:
+            material = bodies[receiver].friction
         rows.append(
             (
                 index,
@@ -531,6 +532,7 @@ def _integrate(
                 receiver,
                 other,
                 softness,
+                fixed,
             )
         )
 
@@ -581,7 +583,26 @@ def _integrate(
                 j,
             )
 
-    if count > 1:
+    if scene is not None:
+        for i, s in enumerate(spheres):
+            center = points[i]
+            delta = dt * (_jacobian(arm, c.origins, c.rotations, s.body, center) @ velocity[:n])
+            extent = s.radius + 1e-7
+            for k in scene._candidates(
+                center + np.minimum(delta, 0) - extent, center + np.maximum(delta, 0) + extent
+            ):
+                distance, inward = scene.shapes[k]._distance(center)
+                add(
+                    i,
+                    center + s.radius * inward,
+                    -inward,
+                    distance - s.radius,
+                    s.friction,
+                    None,
+                    fixed=k,
+                )
+
+    if count > 1 or scene is not None:
         delta = velocity[n:].reshape(count, 6) * dt
         motion = delta[:, :3]
         # An extreme corner travels at most radius times angle under free rotation.
@@ -589,6 +610,18 @@ def _integrate(
             0.0 if b.radius is not None else np.linalg.norm(b.half) * np.linalg.norm(d[3:])
             for b, d in zip(bodies, delta, strict=True)
         ]
+    if scene is not None:
+        for j, b in enumerate(bodies):
+            extent = (
+                b.radius if b.radius is not None else abs(b.rotation) @ b.half + padding[j]
+            ) + 1e-7
+            lo = b.position + np.minimum(motion[j], 0) - extent
+            hi = b.position + np.maximum(motion[j], 0) + extent
+            for k in scene._candidates(lo, hi):
+                shape = scene.shapes[k]
+                for point, normal, gap in manifold(shape, b, motion[j], padding[j]):
+                    add(None, point, normal, gap, shape.friction, j, fixed=k)
+    if count > 1:
         for i, j in overlapping_pairs(bodies, motion, padding):
             for point, normal, gap in manifold(
                 bodies[i], bodies[j], motion[j] - motion[i], padding[i] + padding[j]
@@ -670,7 +703,17 @@ def _integrate(
         start = n + 6 * i
         body._advance(velocity[start : start + 3], velocity[start + 3 : start + 6], dt)
     impacts = [
-        Impact(row[0], row[1], row[2], p, row[6], row[7], row[8], lever * moment)
+        Impact(
+            row[0],
+            row[1],
+            row[2],
+            p,
+            row[6] and row[10] is None,
+            row[7],
+            row[8],
+            lever * moment,
+            row[10],
+        )
         for row, p, moment in zip(rows, impulses, spin, strict=True)
         if row[2] @ p > 0
     ]
