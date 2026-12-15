@@ -1,0 +1,268 @@
+"""Native fixed-base URDF tree import and joint-effort integration."""
+
+from dataclasses import dataclass
+from xml.etree import ElementTree as ET
+
+import numpy as np
+
+from .arm import Arm, _array, _validate
+from .articulation import Articulation, _allow, _numbers
+from .contact import Sphere
+from .rigid import step_scene
+
+
+def _one(node, tag, *, optional=False):
+    items = node.findall(tag)
+    if not items and optional:
+        return None
+    if len(items) != 1:
+        raise ValueError(f"Expected one {tag} in {node.tag}")
+    return items[0]
+
+
+def _scalar(node, key, default=None):
+    return float(_numbers(node, key, 1, default)[0])
+
+
+def _origin(node):
+    frame = _one(node, "origin", optional=True)
+    if frame is None:
+        return np.zeros(3), np.eye(3)
+    _allow(frame, "xyz rpy")
+    rpy = _numbers(frame, "rpy", 3, "0 0 0")
+    cr, cp, cy = np.cos(rpy)
+    sr, sp, sy = np.sin(rpy)
+    rotation = np.array(
+        [
+            [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+            [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+            [-sp, cp * sr, cp * cr],
+        ]
+    )
+    return _numbers(frame, "xyz", 3, "0 0 0"), rotation
+
+
+def _inertial(link, moving):
+    item = _one(link, "inertial", optional=True)
+    if item is None:
+        if moving:
+            raise ValueError(f"Missing inertia for {link.get('name')}")
+        return 0.0, np.zeros(3), np.zeros((3, 3))
+    _allow(item, "", ("origin", "mass", "inertia"))
+    center, R = _origin(item)
+    mass = _scalar(_one(item, "mass"), "value")
+    tensor = _one(item, "inertia")
+    xx, yy, zz, xy, xz, yz = (
+        _scalar(tensor, k) for k in ("ixx", "iyy", "izz", "ixy", "ixz", "iyz")
+    )
+    raw = np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
+    principal = np.linalg.eigvalsh(raw)
+    if (
+        mass < 0
+        or principal[0] < -1e-14
+        or principal[2] > principal[:2].sum() + 1e-12
+        or (moving and (mass == 0 or principal[0] <= 0))
+    ):
+        raise ValueError(f"Invalid inertia for {link.get('name')}")
+    return mass, center, R @ raw @ R.T
+
+
+def _probes(link, body, geometry, approximate):
+    if geometry == "none":
+        return
+    for shape in link.findall(geometry):
+        offset, R = _origin(shape)
+        geom = _one(shape, "geometry")
+        if len(geom) != 1:
+            raise ValueError("Expected one geometry primitive")
+        part = geom[0]
+        if part.tag == "sphere":
+            yield Sphere(body, tuple(offset), _scalar(part, "radius"))
+            continue
+        if not approximate or part.tag not in ("box", "cylinder"):
+            raise ValueError(f"Unsupported exact {part.tag} collision on {link.get('name')}")
+        # Circumscribe axial slices. Long links use several smaller
+        # spheres, so their swept bounds stay close to the true profile.
+        if part.tag == "box":
+            half = _numbers(part, "size", 3) * 0.5
+            if min(half) <= 0:
+                raise ValueError("Invalid box dimensions")
+            axis = int(np.argmax(half))
+            length = 2 * half[axis]
+            radius = np.linalg.norm(np.delete(half, axis))
+        else:
+            length = _scalar(part, "length")
+            radius = _scalar(part, "radius")
+            axis = 2
+        if min(length, radius) <= 0:
+            raise ValueError("Invalid primitive dimensions")
+        n = int(np.ceil(np.clip(length / radius, 1, 64)))
+        for k in range(n):
+            point = offset + R[:, axis] * (length * ((k + 0.5) / n - 0.5))
+            yield Sphere(body, tuple(point), np.hypot(radius, 0.5 * length / n), compliant=False)
+
+
+@dataclass(frozen=True)
+class Robot(Articulation):
+    effort: np.ndarray
+    speed: np.ndarray
+    spheres: tuple[Sphere, ...]
+
+    def step(self, q, v, effort, dt, *, bodies=(), scene=None, **options):
+        """Step with effort checks and speed and position constraints in the solver."""
+        q = _array(q, (len(self.effort),))
+        effort = _array(effort, q.shape)
+        if not 0 < dt < np.inf or np.any(abs(effort) > self.effort):
+            raise ValueError("Invalid step or joint effort limit exceeded")
+        lower = np.maximum(self.limits[:, 0], q - dt * self.speed)
+        upper = np.minimum(self.limits[:, 1], q + dt * self.speed)
+        if np.any(lower > upper):
+            raise ValueError("State exceeds position and velocity bounds")
+        return step_scene(
+            self.arm,
+            q,
+            v,
+            effort,
+            dt,
+            bodies,
+            self.spheres,
+            scene=scene,
+            limits=np.column_stack((lower, upper)),
+            frictionloss=self.frictionloss,
+            **options,
+        )
+
+
+def load_urdf(source, *, gravity=(0.0, 0.0, -9.81), geometry="collision", approximate=False):
+    """Load a URDF path or XML element. The root link is fixed at the world origin.
+
+    Accepts fixed, revolute, continuous and prismatic joints. Bounded
+    joints and effort and velocity limits must be explicit. No CAD files
+    are resolved. Select geometry='none' for a dynamics-only model.
+    """
+    root = source if isinstance(source, ET.Element) else ET.parse(source).getroot()
+    if root.tag != "robot" or geometry not in ("collision", "visual", "none"):
+        raise ValueError("Expected URDF robot and a valid geometry selection")
+    _allow(root, "name version", ("link", "joint", "material"))
+    links = {}
+    for link in root.findall("link"):
+        name = link.get("name")
+        if not name or name in links:
+            raise ValueError("Expected distinct link names")
+        _allow(link, "name", ("inertial", "visual", "collision"))
+        links[name] = link
+    children = {key: [] for key in links}
+    incoming = {}
+    labels = set()
+    for joint in root.findall("joint"):
+        _allow(joint, "name type", ("origin", "parent", "child", "axis", "limit", "dynamics"))
+        label = joint.get("name")
+        parent = _one(joint, "parent").get("link")
+        child = _one(joint, "child").get("link")
+        if (
+            not label
+            or label in labels
+            or parent not in links
+            or child not in links
+            or child in incoming
+            or child == parent
+        ):
+            raise ValueError("Invalid joint name or tree edge")
+        labels.add(label)
+        incoming[child] = joint
+        children[parent].append(child)
+    roots = links.keys() - incoming.keys()
+    if len(roots) != 1:
+        raise ValueError("Expected one URDF root")
+    names = ["" if "world" in links else "world"]
+    parents, indices = [0], [-1]
+    offsets, rotations = [np.zeros(3)], [np.eye(3)]
+    masses, com, inertias = [0.0], [np.zeros(3)], [np.zeros((3, 3))]
+    axes, slides, damping, friction, limits, effort, speed, joints, probes = (
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+    )
+    pending = [(next(iter(roots)), 0)]
+    while pending:
+        name, parent = pending.pop()
+        index = len(names)
+        names.append(name)
+        parents.append(parent)
+        pending.extend((c, index) for c in reversed(children[name]))
+        joint = incoming.get(name)
+        kind = "fixed" if joint is None else joint.get("type")
+        if kind not in ("fixed", "continuous", "prismatic", "revolute"):
+            raise ValueError(f"Unsupported joint type {kind}")
+        p, R = _origin(joint) if joint is not None else (np.zeros(3), np.eye(3))
+        offsets.append(p)
+        rotations.append(R)
+        moving = kind != "fixed"
+        mass, center, tensor = _inertial(links[name], moving)
+        masses.append(mass)
+        com.append(center)
+        inertias.append(tensor)
+        probes.extend(_probes(links[name], index, geometry, approximate))
+        indices.append(len(joints) if moving else -1)
+        if not moving:
+            continue
+        joints.append(joint.get("name"))
+        node = _one(joint, "axis", optional=True)
+        axis = np.array([1.0, 0.0, 0.0]) if node is None else _numbers(node, "xyz", 3)
+        norm = np.linalg.norm(axis)
+        if not np.isfinite(norm) or norm < 1e-14:
+            raise ValueError("Invalid joint axis")
+        axes.append(axis / norm)
+        slides.append(kind == "prismatic")
+        limit = _one(joint, "limit")
+        bounds = (
+            (-np.inf, np.inf)
+            if kind == "continuous"
+            else (_scalar(limit, "lower"), _scalar(limit, "upper"))
+        )
+        limits.append(bounds)
+        effort.append(_scalar(limit, "effort"))
+        speed.append(_scalar(limit, "velocity"))
+        dyn = _one(joint, "dynamics", optional=True)
+        damping.append(0.0 if dyn is None else _scalar(dyn, "damping", "0"))
+        friction.append(0.0 if dyn is None else _scalar(dyn, "friction", "0"))
+        if (
+            bounds[0] >= bounds[1]
+            or effort[-1] < 0
+            or speed[-1] <= 0
+            or min(damping[-1], friction[-1]) < 0
+        ):
+            raise ValueError("Invalid joint limits or passive dynamics")
+    if not joints or len(names) != len(links) + 1:
+        raise ValueError("Expected a connected tree with moving joints")
+    arm = Arm(
+        np.array(parents, np.int32),
+        np.array(indices, np.int32),
+        np.array(offsets),
+        np.array(rotations),
+        np.array(axes),
+        np.array(com),
+        np.array(inertias),
+        np.array(masses),
+        np.zeros(len(axes)),
+        np.array(damping),
+        _array(gravity, (3,)),
+        np.array(slides),
+    )
+    _validate(arm)
+    return Robot(
+        arm,
+        tuple(names),
+        tuple(joints),
+        np.array(limits),
+        np.array(friction),
+        np.array(effort),
+        np.array(speed),
+        tuple(probes),
+    )

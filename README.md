@@ -144,6 +144,35 @@ from `robophysics.articulation`. Free-space rollout excludes dry friction
 and returns every post-step state. The Panda environment applies joint
 constraints and dry friction in its contact solver.
 
+### Import a robot from URDF
+
+```python
+import numpy as np
+from robophysics.urdf import load_urdf
+
+robot = load_urdf("robot.urdf", approximate=True)
+q = np.clip(np.zeros_like(robot.effort), *robot.limits.T)
+v = np.zeros_like(q)
+q, v, hits = robot.step(q, v, np.zeros_like(q), 0.001)
+```
+
+The reader fixes the root link at the origin and walks the tree in
+parent-first order. Use `joint_names` for input order and `body_names`
+for link indices. Fixed, revolute, continuous and prismatic joints are
+supported. Moving links require mass and inertia. The reader rotates
+the full inertia tensor into each link frame. The step checks commanded
+effort, applies damping and dry friction, and solves joint speed and
+position bounds alongside collisions. Supply `bodies=` and `scene=` to
+interact with dynamic payloads and fixed geometry.
+
+The default reads collision spheres. With `approximate=True`, boxes and
+cylinders use enclosing chains of spheres. These can trigger early
+contacts. If collision primitives are absent, the probe list is empty.
+Select `geometry="visual"` explicitly to derive proxies from visual
+primitives or `geometry="none"` to skip geometry. The reader rejects
+mesh collision geometry, mimic joints, floating bases and closed chains.
+Continuous joints wrap freely and require speed and effort limits.
+
 ### Accuracy and throughput
 
 Optional external comparisons have their own dependencies. To compare saved

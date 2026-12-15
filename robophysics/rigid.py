@@ -459,8 +459,8 @@ def _integrate(
         raise ValueError("Expected PadCompliance")
     bodies = tuple(bodies)
     count = len(bodies)
-    if count == 0 or len({id(b) for b in bodies}) != count:
-        raise ValueError("Expected distinct nonempty free bodies")
+    if (not count and c is None) or len({id(b) for b in bodies}) != count:
+        raise ValueError("Expected an arm or distinct free bodies")
     forces = np.zeros((count, 3)) if forces is None else _array(forces, (count, 3))
     torques = np.zeros((count, 3)) if torques is None else _array(torques, (count, 3))
     if (
@@ -500,12 +500,14 @@ def _integrate(
     if liquid is not None:
         origin = _array(tank_origin, (3,))
         solids = _Solids(
-            np.stack([b.position for b in bodies]) - origin,
-            np.stack([b.rotation for b in bodies]),
-            np.stack([b.half if b.radius is None else np.zeros(3) for b in bodies]),
+            np.array([b.position for b in bodies]).reshape(count, 3) - origin,
+            np.array([b.rotation for b in bodies]).reshape(count, 3, 3),
+            np.array([b.half if b.radius is None else np.zeros(3) for b in bodies]).reshape(
+                count, 3
+            ),
             np.array([0.0 if b.radius is None else b.radius for b in bodies], dtype=float),
             np.array([1.0 / b.mass for b in bodies]),
-            np.stack(inertia),
+            np.array(inertia).reshape(count, 3, 3),
             velocity[n:].reshape(count, 6),
             np.zeros((count, 6)),
         )
@@ -617,7 +619,7 @@ def _integrate(
             np.array([s.body for s in spheres], dtype=np.int64),
             np.array([s.center for s in spheres], dtype=float),
             radii,
-            np.array([b.position for b in bodies]),
+            np.array([b.position for b in bodies]).reshape(-1, 3),
             np.array(
                 [b.radius if b.radius is not None else np.linalg.norm(b.half) for b in bodies]
             ),

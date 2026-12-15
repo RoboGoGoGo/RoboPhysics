@@ -23,6 +23,35 @@ def advance(water, bodies, *, pads=(), origin=(0.0, 0.0, 0.0), dt=0.0002):
 
 
 class WetContact(unittest.TestCase):
+    def test_arm_without_payload_commits_water_only_after_contact_success(self):
+        from robophysics.scene import Fixed, StaticScene
+
+        water = block()
+        water.v[:, 0] = 0.1
+        before = [a.copy() for a in water._state()]
+        pad = Sphere(1, (0.063, 0.026, 0.045), 0.018)
+        scene = StaticScene([Fixed(pad.center, radius=0.01)])
+        with self.assertRaisesRegex(ValueError, "Coincident"):
+            step_scene(
+                jaws(),
+                np.zeros(2),
+                np.zeros(2),
+                np.zeros(2),
+                0.0002,
+                [],
+                [pad],
+                scene=scene,
+                liquid=water,
+            )
+        for state, expected in zip(water._state(), before, strict=True):
+            np.testing.assert_array_equal(state, expected)
+        _, v, _ = advance(water, [], pads=[pad])
+        self.assertGreater(v[0], 0.0)
+        self.assertAlmostEqual(
+            0.08 * v[0] + water.mass * water.v[:, 0].mean(), 0.1 * water.mass, places=13
+        )
+        self.assertEqual(water.body_impulses.shape, (0, 6))
+
     def test_no_robot_matches_decoupled_arm(self):
         a, b = block(), block()
         x, y = [Body(0.004, [0.02, 0.045, 0.045], radius=0.025) for _ in range(2)]

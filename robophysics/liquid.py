@@ -277,7 +277,7 @@ class Liquid:
             raise ValueError("Invalid timestep or gravity")
         data = np.empty((len(boundaries), 7))
         peak = np.linalg.norm(self.v, axis=1).max()
-        if solids is not None:
+        if solids is not None and len(solids.radii):
             reach = np.maximum(solids.radii, np.linalg.norm(solids.half, axis=1))
             speeds = np.linalg.norm(solids.velocity[:, :3], axis=1) + reach * np.linalg.norm(
                 solids.velocity[:, 3:], axis=1
