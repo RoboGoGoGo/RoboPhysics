@@ -736,6 +736,45 @@ The local checks include a finite-difference hinge gradient, plastic memory,
 neutral buoyancy, shear-wave decay, conservation of fluid mass, and drag
 momentum exchange between the sheet and grid.
 
+### Batched rigid contact on CUDA
+
+Install the CUDA extra for `robophysics.cuda_rigid.CudaBoxes`. Each world
+has one free oriented box, a horizontal plane and optional prescribed
+spherical probes. A Triton kernel solves frictional contact in the body
+frame. Rotation uses the midpoint method with a fixed iteration budget.
+
+```python
+from robophysics.cuda_rigid import CudaBoxes
+
+batch = CudaBoxes([0.12] * 8192, [0.016, 0.020, 0.025], radii=[0.004])
+batch.position[:, 2] = 0.025
+batch.probes[:, 0, 1] = -0.024
+batch.probes[:, 0, 2] = 0.025
+batch.probes[:, 0, 4] = 0.06
+batch.capture()
+for _ in range(100):
+    batch.step(check=False)
+    batch.probes[:, :, :3].add_(batch.probes[:, :, 3:], alpha=batch.dt)
+assert not batch.invalid.any()
+```
+
+Inputs are world-space SI values. Probe rows contain xyz position then
+linear velocity. Update existing tensors in place, including `force`
+and `torque`. CUDA graph capture retains buffer addresses and scalar
+settings. Impulses on the box use the eight corners first, then the probes.
+Worlds with nonfinite results, invalid frames or an angular step bound
+above 0.125 freeze. Check `invalid` before using results, restore that
+world's state, correct the inputs and clear its flag before resuming.
+
+`python -m benchmarks.cuda_boxes` drives boxes of 90–180 g along a
+plane with six prescribed probes and 24 iterations. An RTX A6000 ran
+32,768 worlds for 256 steps at 12.57 million world steps/s in float32.
+All worlds had floor and probe contact. Maximum vertical impulse balance
+error was 1.43e-6 relative to integrated weight. Timing includes probe
+motion and impulse accumulation after graph capture. The probes receive
+no dynamic feedback. This measures isolated payloads and excludes
+articulated dynamics, rendering and transfers to the host.
+
 ### CUDA periodic flow
 
 On Linux with a supported NVIDIA GPU, install the optional CUDA dependencies.
