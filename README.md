@@ -282,6 +282,36 @@ number of steps. Torques and damping still change every step. Check trajectory
 error on the intended workload before using this approximation. Agreement in
 free space does not establish contact accuracy or real-world performance.
 
+### Panda torque measurements
+
+Compare the static model with the [Neural Actuation Dataset](https://huggingface.co/datasets/frankzydou/NAD/blob/main/README.md)
+using the `fast` extra. The first command uses the Hugging Face CLI to fetch
+only the 35 Franka lift-and-hold recordings. The evaluator checks their hashes.
+
+```sh
+hf download frankzydou/NAD --repo-type dataset --revision 88838bce278e381a830a71af83e27dfbb1dac414 --include 'data/franka/lift_hold/*/*.csv' --local-dir build/nad
+python -m benchmarks.panda_telemetry build/nad/data/franka/lift_hold
+```
+
+Select nine-sample windows with joint 2 below −0.25 rad and every joint
+speed below 0.02 rad/s. At each center pose, predict gravity torque with
+symmetric fingers and a point payload at the tool center. Compare with
+measured link torques. The payload comes from the nominal weight label.
+Average absolute error equally across joints and recordings.
+
+| Recordings | Default (N·m) | Fitted masses (N·m) | Constant correction per joint (N·m) |
+| --- | ---: | ---: | ---: |
+| Five published tests | 1.204 | 0.394 | 0.139 |
+| All seven 600 g trials | 1.239 | 0.414 | 0.129 |
+
+Both fits used only the 24 training trials with 200–500 g payloads. The
+two evaluation rows share one recording. Two of four effective mass factors
+reached the 1.25 upper bound. A constant torque correction performed best
+over these similar holds. The data cannot distinguish a sensor bias from a
+model error across this limited pose range. Neither fit changes the engine
+defaults. This check covers static loading only. Motion, grasp forces and
+closed-loop policy transfer require separate measurements.
+
 ## Rigid manipulation
 
 `robophysics.rigid.step` advances the robot and one freely translating and
