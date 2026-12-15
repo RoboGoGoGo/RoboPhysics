@@ -8,6 +8,18 @@ from ._backend import njit, prange
 from ._math import _add, _cross, _dot, _mul, _mv, _scale, _transpose, _vec
 
 
+def _quat_matrix(quat):
+    """Rotation from a unit scalar-first quaternion."""
+    w, x, y, z = quat
+    return np.array(
+        [
+            [w * w + x * x - y * y - z * z, 2 * (x * y - w * z), 2 * (x * z + w * y)],
+            [2 * (x * y + w * z), w * w - x * x + y * y - z * z, 2 * (y * z - w * x)],
+            [2 * (x * z - w * y), 2 * (y * z + w * x), w * w - x * x - y * y + z * z],
+        ]
+    )
+
+
 class Arm(NamedTuple):
     parent: np.ndarray
     joint: np.ndarray  # -1 for a welded body
@@ -25,11 +37,10 @@ class Arm(NamedTuple):
     @classmethod
     def from_mujoco(cls, model, *, ignore_frictionloss=False):
         """Copy inertial parameters once. No MuJoCo calls during rollouts."""
-        import mujoco as mj
-
-        slide = model.jnt_type == mj.mjtJoint.mjJNT_SLIDE
+        # Read the numeric fields of an already compiled model. No simulator import.
+        slide = model.jnt_type == 2
         if (
-            np.any(~slide & (model.jnt_type != mj.mjtJoint.mjJNT_HINGE))
+            np.any(~slide & (model.jnt_type != 3))
             or np.any(model.body_jntnum > 1)
             or np.any(model.jnt_pos)
             or np.any(model.qpos0)
@@ -53,10 +64,7 @@ class Arm(NamedTuple):
             raise ValueError("Unsupported passive forces")
 
         def rotations(quats):
-            out = np.empty((len(quats), 3, 3))
-            for r, q in zip(out, quats, strict=True):
-                mj.mju_quat2Mat(r.ravel(), q)
-            return out
+            return np.stack([_quat_matrix(q) for q in quats])
 
         r = rotations(model.body_iquat)
         inertia = (r * model.body_inertia[:, None, :]) @ r.transpose(0, 2, 1)

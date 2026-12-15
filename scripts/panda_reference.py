@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import mujoco as mj
 import numpy as np
@@ -12,9 +13,11 @@ from robophysics.panda import Panda, panda_xml
 def simulate(env, actions):
     from benchmarks.panda import reference_model
 
+    xml = panda_xml(env.assets)
+    model = mj.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"))
     ref, data = reference_model(
-        panda_xml(),
-        env.model,
+        xml,
+        model,
         env.q,
         env.pads,
         env.payload,

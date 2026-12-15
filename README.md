@@ -261,8 +261,17 @@ for the pad geometry and probe count in use.
 
 ### Running the Panda
 
-Install with `python -m pip install -e '.[panda]'`. The simulator loads the
-robosuite Panda and gripper MJCF for inertial parameters and joint bounds.
+Install with `python -m pip install -e '.[panda]'` for compiled kernels.
+The default Panda uses a built-in articulated model. It needs only NumPy
+to initialize and simulate, with no asset directory or external simulator.
+The numeric parameters follow the robosuite 1.5.2 Panda and gripper
+descriptions for trajectory compatibility. See `LICENSE-robosuite.txt`.
+Use `env.articulation` for joint limits, friction, link and joint names.
+For existing assets, `Panda(assets=path)` can read the local arm and
+gripper XML directly. The `Articulation.from_mjcf` reader accepts explicit
+fixed-base trees with named, bounded hinges and slides, radian units,
+quaternion frames and diagonal inertias. It rejects unsupported dynamics
+such as tendons and joint springs. Geometry is independent of inertia.
 RoboPhysics advances the robot and payload. The controller takes a tool
 center target in world metres and a signed closing force per finger in N.
 

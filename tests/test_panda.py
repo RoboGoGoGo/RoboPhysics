@@ -7,8 +7,30 @@ from robophysics.panda import Panda
 from robophysics.rigid import Body
 
 
-@unittest.skipUnless(find_spec("robosuite") and find_spec("mujoco"), "requires panda extra")
 class PandaIntegration(unittest.TestCase):
+    @unittest.skipUnless(find_spec("robosuite") and find_spec("mujoco"), "optional reference data")
+    def test_native_parameters_against_compiled_reference(self):
+        from xml.etree import ElementTree as ET
+
+        import mujoco as mj
+
+        from robophysics.arm import Arm
+        from robophysics.articulation import Articulation
+        from robophysics.panda import panda_xml
+
+        xml = panda_xml()
+        ref = mj.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"))
+        native = Panda().articulation
+        for data in (native, Articulation.from_mjcf(xml)):
+            for name, got, expected in zip(
+                Arm._fields, data.arm, Arm.from_mujoco(ref, ignore_frictionloss=True), strict=True
+            ):
+                np.testing.assert_array_equal(got, expected, err_msg=name)
+            np.testing.assert_array_equal(data.limits, ref.jnt_range)
+            np.testing.assert_array_equal(data.frictionloss, ref.dof_frictionloss)
+            self.assertEqual(data.body_names, tuple(ref.body(i).name for i in range(ref.nbody)))
+            self.assertEqual(data.joint_names, tuple(ref.joint(i).name for i in range(ref.njnt)))
+
     def test_open_gripper_transfer_and_slip_from_same_state(self):
         env = Panda()
         initial = env.reset(xy=(0.32, -0.015))
@@ -90,6 +112,9 @@ class PandaIntegration(unittest.TestCase):
             np.testing.assert_array_equal(obs[name], replay[name])
         np.testing.assert_array_equal(trace, repeat)
 
+    @unittest.skipUnless(
+        find_spec("robosuite") and find_spec("mujoco"), "requires optional comparison"
+    )
     def test_independent_solver_supports_two_body_stack(self):
         from scripts.panda_reference import simulate
 

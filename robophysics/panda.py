@@ -7,7 +7,9 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-from .arm import Arm, dynamics
+from ._panda_model import panda_model
+from .arm import dynamics
+from .articulation import Articulation
 from .contact import Sphere, _jacobian
 from .rigid import Body, step_scene
 
@@ -52,20 +54,27 @@ class Panda:
     def __init__(
         self, assets=None, *, dt=0.002, substeps=20, iterations=24, floor=0.36, pad_compliance=None
     ):
-        import mujoco as mj
-
         if not (np.isfinite(dt) and 0 < dt <= 0.002 and np.isfinite(floor)):
             raise ValueError("Choose a positive timestep up to 2 ms and a finite table height")
         if not all(isinstance(n, int) and n > 0 for n in (substeps, iterations)):
             raise ValueError("Invalid integration counts")
         self.assets = assets
-        self.model = mj.MjModel.from_xml_string(ET.tostring(panda_xml(assets), encoding="unicode"))
-        self.arm = Arm.from_mujoco(self.model, ignore_frictionloss=True)
+        self.articulation = (
+            panda_model() if assets is None else Articulation.from_mjcf(panda_xml(assets))
+        )
+        self.arm = self.articulation.arm
+        expected = tuple(f"joint{i}" for i in range(1, 8)) + ("finger_joint1", "finger_joint2")
+        if (
+            self.articulation.joint_names != expected
+            or self.arm.slide.tolist() != [False] * 7 + [True] * 2
+        ):
+            raise ValueError("Expected the Panda joint and finger order")
         self.dt, self.substeps, self.iterations = dt, substeps, iterations
         self.floor = floor
         self.pad_compliance = pad_compliance
-        self.fingers = tuple(self.model.body(name).id for name in ("leftfinger", "rightfinger"))
-        self.wrist = self.model.body("right_hand").id
+        names = self.articulation.body_names
+        self.fingers = tuple(names.index(name) for name in ("leftfinger", "rightfinger"))
+        self.wrist = names.index("right_hand")
         # Multiple points per finger resist twisting caused by off-axis loads.
         self.pads = tuple(
             Sphere(link, (x, sign * 0.004, 0.041 + z), 0.004, 0.8)
@@ -92,7 +101,7 @@ class Panda:
         if not all(isinstance(b, Body) for b in extras) or len(set(map(id, extras))) != len(extras):
             raise ValueError("Expected distinct Body instances")
         q = np.array(q, dtype=float)
-        bounds = self.model.jnt_range
+        bounds = self.articulation.limits
         if (
             q.shape != (9,)
             or not np.isfinite(q).all()
@@ -199,8 +208,8 @@ class Panda:
                 self.pads,
                 floor=self.floor,
                 pad_compliance=self.pad_compliance,
-                limits=self.model.jnt_range,
-                frictionloss=self.model.dof_frictionloss,
+                limits=self.articulation.limits,
+                frictionloss=self.articulation.frictionloss,
                 iterations=self.iterations,
             )
             for h in hits:
