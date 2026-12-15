@@ -6,6 +6,7 @@ from robophysics.camera import Pinhole
 from robophysics.panda import Panda
 from robophysics.panda_camera import PandaCamera
 from robophysics.rigid import Body
+from robophysics.scene import Fixed, StaticScene
 
 
 class CameraTests(unittest.TestCase):
@@ -58,6 +59,37 @@ class CameraTests(unittest.TestCase):
             self.render(vertices, [[1, 2, 3]], [2], samples=3.0)
         with self.assertRaises(ValueError):
             self.cam.project([[1]])
+
+    def test_virtual_goal_cannot_hide_a_missing_surface(self):
+        scene = StaticScene(
+            [
+                Fixed((0.32, 0.1, 0.34), half_extents=(0.2, 0.15, 0.02)),
+                Fixed((0.32, 0, -0.02), half_extents=(1, 1, 0.02)),
+            ]
+        )
+        env = Panda(ground_plane=False, scene=scene)
+        obs = env.reset(xy=(0.31, 0.0))
+        sensor = PandaCamera(env, 128)
+        cam = sensor.camera
+        sensor.configure({"blue": [0.3, 0.1], "orange": [0.31, -0.1]})
+        rgb, depth, labels = sensor.capture(obs)
+        for y, label, channel in [(0.1, 1000, 2), (-0.1, 1001, 0)]:
+            u, v = np.rint(cam.project([0.31, y, 0.36])[:2]).astype(int)
+            self.assertEqual(labels[v, u], label)
+            self.assertGreater(rgb[v, u, channel], 150)
+
+        def check(y):
+            return cam.check_support(depth, [0.31, y, 0.36], [0.016, 0.022], yaw=0.3)
+
+        self.assertEqual(check(0.1), "clear")
+        self.assertEqual(check(0), "obstructed")
+        self.assertEqual(check(-0.1), "lower")
+        self.assertEqual(check(-0.04), "lower")
+        self.assertEqual(check(2), "unknown")
+        depth.fill(0)
+        self.assertEqual(check(0.1), "unknown")
+        depth.fill(np.nan)
+        self.assertEqual(check(0.1), "unknown")
 
     def test_sensor_labels_follow_joint_and_payload_motion(self):
         env = Panda()

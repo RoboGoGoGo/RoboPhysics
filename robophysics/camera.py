@@ -155,6 +155,54 @@ class Pinhole:
         rays = (p[..., :2] - self.center) / self.focal
         return np.concatenate((rays * p[..., 2:], p[..., 2:]), axis=-1) @ self.basis + self.eye
 
+    def check_support(self, depth, center, half_extents, *, yaw=0.0, tolerance=0.003):
+        """Test a horizontal rectangle against one axial depth frame.
+
+        Center is the proposed bottom face in world metres. Check pixels
+        inside its projection plus the closest pixels to all four corners.
+        Return 'clear', 'lower', 'obstructed' or 'unknown'. A clear result
+        describes visible geometry only. It cannot establish load capacity.
+        """
+        z = np.asarray(depth, dtype=float)
+        center = _array(center, (3,))
+        half = _array(half_extents, (2,))
+        if (
+            z.shape != (self.height, self.width)
+            or not np.isfinite(yaw)
+            or not 0 <= tolerance < np.inf
+            or np.min(half) <= 0
+        ):
+            raise ValueError("Invalid footprint or depth input")
+        c, s = np.cos(yaw), np.sin(yaw)
+        axes = np.array([[c, s, 0.0], [-s, c, 0.0]]) * half[:, None]
+        corners = center + np.array([[-1, -1], [-1, 1], [1, 1], [1, -1]]) @ axes
+        if ((corners - self.eye) @ self.basis[2] < self.near).any():
+            return "unknown"
+        uv = self.project(corners)[:, :2]
+        if (uv < 0).any() or (uv > [self.width - 1, self.height - 1]).any():
+            return "unknown"
+        edges = uv - np.roll(uv, -1, axis=0)
+        lengths = np.linalg.norm(edges, axis=1)
+        if min(lengths) < 2:
+            return "unknown"
+        normals = edges[:, ::-1] * [1, -1] / lengths[:, None]
+        if np.ptp(uv @ normals.T, axis=0).min() < 2:
+            return "unknown"
+        mask = self._coverage(corners, np.array([[0, 1, 2], [0, 2, 3]], np.int32))
+        x, y = np.rint(uv).astype(int).T
+        mask[y, x] = 1
+        y, x = np.nonzero(mask)
+        values = z[y, x]
+        if not np.isfinite(values).all() or (values < self.near).any():
+            return "unknown"
+        observed = self.unproject(np.column_stack((x, y, values)))
+        diff = observed[:, 2] - center[2]
+        if (diff < -tolerance).any():
+            return "lower"
+        if (diff > tolerance).any():
+            return "obstructed"
+        return "clear"
+
     def _coverage(self, vertices, faces):
         """Silhouette of prevalidated geometry. Planar shadows need no color or depth."""
         mask = np.zeros((self.height, self.width), np.uint8)

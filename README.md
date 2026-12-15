@@ -112,6 +112,15 @@ and IDs. Use `sensor.camera.unproject` on (x, y, depth) triples to recover
 world coordinates. With `samples=3` RGB averages nine rays, while depth and
 labels retain the center ray.
 
+With `ground_plane=False`, goal squares are RGB overlays. Depth and
+instance IDs still describe the surfaces behind them. To check a proposed
+placement, pass axial depth, bottom-face center and horizontal half extents
+to `sensor.camera.check_support(depth, (0.31, 0.1, 0.36), (0.016, 0.022))`.
+The camera projects the footprint and checks the observed heights against
+a 3 mm tolerance. A lower surface, occlusion or missing depth can rule out
+a proposal. A clear result cannot detect subpixel gaps, establish material
+strength or guarantee stability after release.
+
 ## Install and check
 
 ```sh

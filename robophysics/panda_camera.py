@@ -159,7 +159,8 @@ class PandaCamera:
 
     ID 1 is the table, 2 and 3 are targets, 10+i identifies payload i.
     Robot IDs equal 100 plus the link index. ID zero is background.
-    Fixed scene geometry uses 1000 plus its index.
+    Fixed scene geometry uses 1000 plus its index. With the ground
+    disabled, goals are RGB annotations without any depth or ID.
     """
 
     def __init__(self, env, size=128, *, camera=None, samples=1):
@@ -193,10 +194,15 @@ class PandaCamera:
                     fixed.spindle(label, shape.position - dz, shape.position + dz, profile, _STEEL)
             fv, _, ff, fc, fl = fixed.pack()
             self.background = self.camera.render(fv, ff, fc, fl, samples=self.samples)
+        markers = g if self.env.ground_plane else _Geometry()
         for idx, (key, color) in enumerate(
             (("blue", (19, 94, 243)), ("orange", (255, 116, 18))), 2
         ):
-            g.box(idx, (*targets[key], floor + 0.0001), (0.035, 0.035, 0.0001), color)
+            markers.box(idx, (*targets[key], floor + 0.0001), (0.035, 0.035, 0.0001), color)
+        self.overlay = None
+        if markers is not g:
+            mv, _, mf, mc, ml = markers.pack()
+            self.overlay = self.camera.render(mv, mf, mc, ml, samples=self.samples)
         if len(self.env.bodies) > 90:
             raise ValueError("Panda camera supports at most 90 payloads")
         for i, b in enumerate(self.env.bodies):
@@ -246,6 +252,11 @@ class PandaCamera:
             front = (z > 0) & ((result.depth == 0) | (z < result.depth))
             for field, background in zip(result, self.background, strict=True):
                 field[front] = background[front]
+        marked = (result.instance >= 1) & (result.instance <= 3)
+        if self.overlay is not None:
+            z = self.overlay.depth
+            marked = (z > 0) & ((result.depth == 0) | (z < result.depth))
+            result.rgb[marked] = self.overlay.rgb[marked]
         # Project only the moving geometry onto the tabletop. The shadow
         # affects radiance alone, leaving depth and object identity intact.
         light = self.camera.basis.T @ self.camera.light
@@ -259,6 +270,6 @@ class PandaCamera:
                 for i in range(3)
                 for j in range(3)
             )
-            weight = np.where((result.instance >= 1) & (result.instance <= 3), overlap, 0)
+            weight = np.where(marked, overlap, 0)
             result.rgb[:] = result.rgb * (1.0 - 0.025 * weight[..., None])
         return result
