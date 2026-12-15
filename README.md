@@ -708,6 +708,58 @@ hold. Removing dry joint friction in both solvers gave nine agreements at
 1 ms. Joint friction and contact compliance affect the result near the
 threshold. Neither simulator establishes the physical outcome.
 
+## Volumetric elastic solids
+
+`robophysics.elastic.SoftBody` integrates linear tetrahedral elements with
+finite-strain stress, lumped mass and symplectic Euler. Supply a rest mesh
+as `SoftBody(vertices, tetrahedra, material)` or generate a rectangular block.
+`Elastic(density, shear, bulk)` uses a compressible neo-Hookean law. Set a
+finite `limit` for Gent stiffening. `Elastic.blatz_ko(density, shear)` uses
+the [Blatz–Ko foam law](https://www.sandia.gov/files/sierra/SM_LAME_5_30/main/models/hyperfoam.html)
+with small-strain Poisson ratio 0.25. Use kg/m³ and Pa.
+
+```python
+from robophysics.elastic import Elastic, SoftBody
+
+pad = SoftBody.block([0.08, 0.04, 0.02], [8, 4, 2], Elastic.blatz_ko(120, 30000))
+pad.pinned[:] = pad.rest[:, 2] == 0
+dt = 0.5 * pad.max_dt
+for _ in range(100):
+    reaction = pad.step(dt)
+print(pad.energy(), reaction[pad.pinned].sum(axis=0) / dt)
+```
+
+Set `targets` for prescribed pin motion. Optional `forces` in newtons act
+per vertex. A horizontal `floor` supports unilateral contact with Coulomb
+friction. Pins override floor response. The returned impulses are in N s.
+`max_dt` estimates a step from rest altitudes and wave speed. Refine it
+under strong compression or stiffening. Inverted elements or a violated
+Gent limit reject the step. Very high bulk moduli can cause locking.
+The solver omits plastic crushing, fracture, self-contact and general
+two-way rigid contact.
+
+### Measured rubber stress
+
+The optional benchmark reads the pinned [Anssari-Benam and Bucchi PDF,
+Table A.1](https://pure.port.ac.uk/ws/portalfiles/portal/23273256/Anssari_Benam_Bucchi_2020_AAM.pdf#page=33)
+using PyMuPDF. It fits 25 uniaxial measurements from Treloar's rubber
+tests and reserves both other deformation modes. The calculation uses
+incompressible stretches and eliminates the pressure via the traction-free
+direction. It measures the material law only. Density, bulk modulus,
+dynamic response and foam behavior are outside this comparison.
+
+```sh
+python -m pip install pymupdf
+mkdir -p build
+curl -LfS https://pure.port.ac.uk/ws/portalfiles/portal/23273256/Anssari_Benam_Bucchi_2020_AAM.pdf -o build/treloar-source.pdf
+python -m benchmarks.rubber build/treloar-source.pdf
+```
+
+| Cauchy stress RMSE in MPa | Uniaxial fit | Biaxial (17) | Planar (14) |
+| --- | ---: | ---: | ---: |
+| Neo-Hookean, shear 615,479 Pa | 4.659 | 1.261 | 3.203 |
+| Gent, shear 242,856 Pa, limit 78.516 | 0.424 | 0.890 | 0.367 |
+
 ## Cloth and paper
 
 `Sheet(vertices, faces, material)` in `robophysics.sheet` takes an oriented
