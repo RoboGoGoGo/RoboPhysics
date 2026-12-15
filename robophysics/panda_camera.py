@@ -212,7 +212,9 @@ class PandaCamera:
             raise ValueError("Panda camera supports at most 90 payloads")
         for i, b in enumerate(self.env.bodies):
             color = (_RED, _GREEN)[i % 2]
-            if b.radius is None:
+            if b.solid is not None:
+                g.add(10 + i, b.solid.vertices, b.solid.faces, color)
+            elif b.radius is None:
                 g.box(10 + i, (0, 0, 0), b.half, color)
             else:
                 r = b.radius

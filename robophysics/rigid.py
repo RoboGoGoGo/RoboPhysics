@@ -17,6 +17,7 @@ from .fixture import Fixture
 from .liquid import _Solids
 from .mesh import surface_contacts
 from .scene import StaticScene
+from .solid import Solid, sphere_contacts
 
 _CORNERS = np.array(list(product((-1.0, 1.0), repeat=3)))
 _IDENTITY = np.eye(3)
@@ -110,22 +111,31 @@ class Body:
         *,
         half_extents=None,
         radius=None,
+        solid=None,
         friction=0.5,
         rotation_method="midpoint",
     ):
         if rotation_method not in ("midpoint", "frozen"):
             raise ValueError("Unknown rotation method")
         self.rotation_method = rotation_method
-        if (radius is None) == (half_extents is None):
-            raise ValueError("Specify either radius or box half extents")
+        if sum(x is not None for x in (radius, half_extents, solid)) != 1:
+            raise ValueError("Specify radius, box half extents or a solid")
         if not np.isfinite([friction, mass]).all() or friction < 0 or mass <= 0:
             raise ValueError("Invalid mass or friction")
         self.mass, self.friction = mass, friction
         self.radius = radius
+        self.solid = solid
+        self.rotation = np.eye(3)
         if radius is not None:
             if not np.isfinite(radius) or radius <= 0:
                 raise ValueError("Invalid radius")
             self.inertia = np.full(3, 0.4 * mass * radius**2)
+        elif solid is not None:
+            if not isinstance(solid, Solid):
+                raise ValueError("Expected a Solid")
+            self.half = np.max(abs(solid.vertices), axis=0)
+            self.inertia = mass * solid.inertia
+            self.rotation = solid.axes.copy()
         else:
             self.half = _array(half_extents, (3,)).copy()
             if np.any(self.half <= 0):
@@ -133,7 +143,6 @@ class Body:
             x, y, z = self.half**2
             self.inertia = mass / 3 * np.array([y + z, x + z, x + y])
         self.position = _array(position, (3,)).copy()
-        self.rotation = np.eye(3)
         self.velocity = np.zeros(3)
         self.angular_momentum = np.zeros(3)
 
@@ -161,6 +170,9 @@ class Body:
         return momentum, rotation
 
     def _distance(self, center):
+        if self.solid is not None:
+            d, n = self.solid.distance(self.rotation.T @ (center - self.position))
+            return d, self.rotation @ n
         return shape_distance(self, center)
 
 
@@ -570,6 +582,8 @@ def _integrate(
         velocity[start + 3 : start + 6] = initial_spin[-1]
         inertia.append(inv_I)
     if liquid is not None:
+        if any(b.solid is not None for b in bodies):
+            raise ValueError("Liquid coupling requires spheres or boxes")
         origin = _array(tank_origin, (3,))
         solids = _Solids(
             np.array([b.position for b in bodies]).reshape(count, 3) - origin,
@@ -686,7 +700,9 @@ def _integrate(
     if np.isfinite(floor):
         up = np.array([0.0, 0.0, 1.0])
         for j, body in enumerate(bodies):
-            if body.radius is None:
+            if body.solid is not None:
+                points = body.position + body.solid.vertices @ body.rotation.T
+            elif body.radius is None:
                 points = body.position + (_CORNERS * body.half) @ body.rotation.T
             else:
                 points = [body.position - up * body.radius]
@@ -720,6 +736,15 @@ def _integrate(
             add(i, center - up * s.radius, up, center[2] - s.radius - floor, s.friction, None)
         for j, body in enumerate(bodies):
             if not active[i, j]:
+                continue
+            if body.solid is not None:
+                start = n + 6 * j
+                motion = dt * (speeds[i] - velocity[start : start + 3])
+                pad = (
+                    dt * np.linalg.norm(body.half) * np.linalg.norm(velocity[start + 3 : start + 6])
+                )
+                for point, outward, gap in sphere_contacts(body, center, s.radius, motion, pad):
+                    add(i, point, -outward, gap, s.friction, j)
                 continue
             distance, normal = body._distance(center)
             add(

@@ -183,7 +183,11 @@ def _separating_axes(a, b, relative_motion, padding):
 
 def manifold(a, b, relative_motion, padding):
     """Return world point, normal from a toward b, and signed separation."""
-    if a.radius is None and b.radius is None:
+    if getattr(a, "solid", None) is not None or getattr(b, "solid", None) is not None:
+        from .solid import solid_contacts
+
+        yield from solid_contacts(a, b, relative_motion, padding)
+    elif a.radius is None and b.radius is None:
         yield from _boxes(a, b, relative_motion, padding)
     else:
         sphere, other, sign = (a, b, 1.0) if a.radius is not None else (b, a, -1.0)

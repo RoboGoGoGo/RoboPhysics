@@ -193,7 +193,11 @@ def surface_contacts(triangles, indices, position, radius, motion, *, box=None, 
     earliest = np.inf
     for idx in indices:
         tri = triangles[idx]
-        if box is not None:
+        if box is not None and box.solid is not None:
+            from .solid import solid_contacts
+
+            hits = solid_contacts(tri, box, motion, padding)
+        elif box is not None:
             hits = _box_hits(tri, box, motion, padding)
         else:
             t, n, gap = _sweep(tri, position, motion, radius)

@@ -136,18 +136,26 @@ class Panda:
         self,
         *,
         xy=(0.31, 0.0),
-        half_extents=(0.016, 0.02, 0.025),
+        half_extents=None,
+        solid=None,
         mass=0.12,
         friction=0.65,
         q=HOME,
         extra_bodies=(),
     ):
+        """Place the primary payload with its center of mass over xy."""
+        if solid is None and half_extents is None:
+            half_extents = (0.016, 0.02, 0.025)
         primary = Body(
             mass,
-            [*xy, self.floor + half_extents[2]],
+            [*xy, self.floor],
             half_extents=half_extents,
+            solid=solid,
             friction=friction,
             rotation_method=self.rotation_method,
+        )
+        primary.position[2] += (
+            primary.half[2] if solid is None else -np.min(solid.vertices @ primary.rotation[2])
         )
         extras = tuple(extra_bodies)
         if not all(isinstance(b, Body) for b in extras) or len(set(map(id, extras))) != len(extras):

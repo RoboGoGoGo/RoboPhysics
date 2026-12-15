@@ -315,7 +315,7 @@ closed-loop policy transfer require separate measurements.
 ## Rigid manipulation
 
 `robophysics.rigid.step` advances the robot and one freely translating and
-rotating uniform box or sphere. Robot contact geometry consists of spheres
+rotating box, sphere or compound solid. Robot contact geometry consists of spheres
 attached to links. The payload can also contact a horizontal table. A
 projected Gauss-Seidel solve handles inelastic impact, Coulomb friction,
 joint stops and dry joint friction. There is no attachment constraint.
@@ -394,6 +394,39 @@ of five 1,840-step runs increased from 961 steps/s at revision
 validation and angular contact calculations. At 500 Hz this is 2.72
 simulated seconds per second for this trajectory.
 
+### Moving convex and compound solids
+
+Use a collision OBJ with one closed convex shell per piece. Give each
+piece its own vertex indices. Several pieces can form a concave object
+with an open interior or handle. The loader checks the edge connectivity
+and convexity of each component and integrates uniform density over
+tetrahedra to compute the center of mass and principal moments.
+
+```python
+from robophysics.mesh import TriangleMesh
+from robophysics.panda import Panda
+from robophysics.rigid import Body
+from robophysics.solid import Solid
+
+cup = Solid(TriangleMesh.from_obj("porcelain_mug_col.obj"))
+free = Body(0.24, cup.center, solid=cup)  # original OBJ coordinates
+env = Panda()
+obs = env.reset(solid=cup, xy=(0.32, 0.0), mass=0.24)
+```
+
+`Body.position` is the center of mass. The initial rotation maps principal
+axes to the OBJ frame. Use `body.rotation @ cup.axes.T` for the rotation
+relative to the asset. Reset places the lowest vertex on the table.
+The camera renders the collision triangles. Free bodies, fixed surfaces,
+joint fixtures and robot probes can contact the pieces independently.
+Translational sweeps use face and edge separating axes for polyhedra
+and sphere sweeps against component triangles for probes.
+
+Overlapping pieces contribute additively to mass moments. Rapid rotation
+uses angular padding with predictive contacts and can miss a collision.
+Refine the timestep for thin features. The CPU dry rigid solver supports
+these solids. The liquid and CUDA rigid solvers still require primitives.
+
 ### Passive drawers and doors
 
 `robophysics.fixture.Fixture` binds a group of boxes and spheres to a
@@ -453,7 +486,7 @@ shape index and surface normal, or `None` for a miss. It tests mesh
 faces, edges and vertices. The rigid solver uses these sweeps for robot
 probes and free spheres, and swept separating axes for translating boxes.
 Rays, contact and Panda camera triangles use the same world coordinates.
-Meshes are fixed surfaces. The solver uses predictive impulses at the
+`StaticScene` meshes stay fixed. The solver uses predictive impulses at the
 current pose. Rotating boxes use angular padding and still require small
 timesteps. Avoid initializing objects inside closed surfaces.
 
