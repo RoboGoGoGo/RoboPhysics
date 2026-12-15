@@ -240,6 +240,33 @@ def _array(x, shape):
     return x
 
 
+@njit(cache=True)
+def _finite(values):
+    for x in values.flat:
+        if not np.isfinite(x):
+            return False
+    return True
+
+
+@njit(cache=True)
+def _valid_tree(model):
+    n = len(model.armature)
+    if not n or not len(model.parent) or model.joint[0] != -1 or model.parent[0] != 0:
+        return False
+    seen = np.zeros(n, dtype=np.bool_)
+    count = 0
+    for i in range(1, len(model.parent)):
+        j = model.joint[i]
+        if model.parent[i] < 0 or model.parent[i] >= i or j < -1 or j >= n:
+            return False
+        if j >= 0:
+            if seen[j] or abs(np.sqrt(_dot(model.axis[j], model.axis[j])) - 1.0) > 1.001e-5:
+                return False
+            seen[j] = True
+            count += 1
+    return count == n
+
+
 def _validate(model):
     # Check indices before handing the tree to bounds-check-free compiled loops.
     n, b = len(model.armature), len(model.mass)
@@ -247,22 +274,13 @@ def _validate(model):
     for i, (a, shape) in enumerate(zip(model[:-1], shapes, strict=True)):
         if (
             a.shape != shape
-            or not np.all(np.isfinite(a))
             or (a.dtype.kind != "i" if i < 2 else a.dtype != np.float64)
+            or (i >= 2 and not _finite(a))
         ):
             raise ValueError(f"Invalid arm field {Arm._fields[i]}")
     if model.slide.shape != (n,) or model.slide.dtype != bool:
         raise ValueError("Expected boolean slide mask for all joints")
-    if (
-        not n
-        or not b
-        or model.joint[0] != -1
-        or np.any(model.parent < 0)
-        or np.any(model.parent[1:] >= np.arange(1, b))
-        or np.any(model.joint < -1)
-        or not np.array_equal(np.sort(model.joint[model.joint >= 0]), np.arange(n))
-        or not np.allclose(np.linalg.norm(model.axis, axis=1), 1)
-    ):
+    if not _valid_tree(model):
         raise ValueError("Expected a parent-first tree and one unit axis per hinge")
 
 

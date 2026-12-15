@@ -341,9 +341,28 @@ and friction can dissipate energy.
 
 Sweep and prune bounds candidate pairs using translation and rotation.
 The narrow phase uses sphere distances or oriented box separating axes
-with clipped faces and edge contacts. Contacts use the current geometry
+with clipped faces and edge contacts. When the entire incident box
+projects inside a supporting face with sufficient margin for the
+penetration and motion, a direct face test skips the other axes and
+polygon clipping. Overhangs use the general solver. Contacts use the current geometry
 and predicted normal motion. Fast grazing impacts can still be missed.
 Check timestep and solver iteration convergence for the intended load.
+
+To measure full-arm throughput with the recorded trajectory from the
+room setup above, run this command from the source checkout.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panda_contact runs/links/episodes/layout-9900-red-blue.npz
+```
+
+The warmup checks the recorded states, contact loads and efforts for
+exact agreement. Timing includes feedback control, link collisions,
+two moving packages and 24 solver iterations. It excludes rendering,
+loading, reset and compilation. On an i9-12900K with Numba, the median
+of five 1,840-step runs increased from 961 steps/s at revision
+`547c372` to 1,360 steps/s with the direct face test and compiled
+validation and angular contact calculations. At 500 Hz this is 2.72
+simulated seconds per second for this trajectory.
 
 ### Fixed geometry and range sensing
 

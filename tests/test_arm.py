@@ -23,6 +23,21 @@ class ArmTests(unittest.TestCase):
             np.array([False]),
         )
 
+    def test_invalid_tree_is_rejected_before_compiled_dynamics(self):
+        for field, values in [
+            ("joint", [-1, 2]),
+            ("joint", [-1, -1]),
+            ("parent", [1, 0]),
+            ("parent", [0, 1]),
+            ("axis", [[0.0, 0.0, 0.0]]),
+            ("axis", [[np.nan, 1.0, 0.0]]),
+            ("offset", [[0.0, 0.0, 0.0], [np.inf, 0.0, 0.0]]),
+        ]:
+            with self.subTest(field=field, values=values):
+                m = self.arm._replace(**{field: np.array(values)})
+                with self.assertRaises(ValueError):
+                    dynamics(m, [0.0], [0.0])
+
     def test_pendulum(self):
         for angle in (0, 0.3, np.pi / 2, np.pi):
             mass, bias, _, _ = dynamics(self.arm, [angle], [2])

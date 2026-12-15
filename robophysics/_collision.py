@@ -2,6 +2,9 @@
 
 import numpy as np
 
+from ._backend import njit
+from ._math import _dot, _transpose
+
 
 def distance(body, center):
     """Signed distance to this body and inward normal at a probe center."""
@@ -55,7 +58,7 @@ def _clip(vertices, axis, limit):
     return result
 
 
-def _face_contacts(ref, other, index, n):
+def _face_contacts(ref, other, index, n, *, interior=False):
     # Clip the opposing face by the four lateral planes of the reference face.
     center = ref.position + n * ref.half[index]
     projections = other.rotation.T @ n
@@ -65,6 +68,11 @@ def _face_contacts(ref, other, index, n):
     )
     u, v = [other.rotation[:, k] * other.half[k] for k in range(3) if k != j]
     polygon = [origin - u - v, origin + u - v, origin + u + v, origin - u + v]
+    if interior:
+        for p in polygon:
+            gap = p @ n
+            yield center + p - 0.5 * gap * n, gap
+        return
     for k in range(3):
         if k != index:
             for sign in (-1, 1):
@@ -84,7 +92,62 @@ def _edge_center(body, axis, n):
     return body.position + body.rotation @ (signs * body.half)
 
 
+@njit(cache=True)
+def _interior_face(pa, ra, ha, pb, rb, hb, motion):
+    """Return signed one-based index of a fully supporting face, else zero.
+
+    At penetration p the deepest vertex stays inside A for every translation
+    shorter than p if its lateral margins exceed p and A is at least 2p
+    thick. Sliding B by p along the normal then attains the minimum.
+    For separation, require the same vertex to enter A by the end of the
+    translation so no other swept separating axis could reject this pair.
+    """
+    if min(hb[0], hb[1], hb[2]) <= 1e-9:
+        return 0
+    a = _transpose(ra)
+    b = _transpose(rb)
+    delta = (pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2])
+    facing = 0
+    edge_margin = np.inf
+    depth = 0.0
+    for k in range(3):
+        offset = _dot(a[k], delta)
+        extent = 0.0
+        for j in range(3):
+            extent += abs(_dot(a[k], b[j])) * hb[j]
+        margin = ha[k] - abs(offset) - extent
+        shift = _dot(a[k], motion)
+        if margin > 1e-7:
+            edge_margin = min(edge_margin, margin - abs(shift))
+            continue
+        if facing:
+            return 0
+        sign = 1 if offset > 0 else -1
+        facing = sign * (k + 1)
+        depth = ha[k] - abs(offset) + extent
+        if depth < 0 and depth - sign * shift < 1e-9:
+            return 0
+        if max(depth, 0.0) + abs(shift) >= ha[k] - 1e-7:
+            return 0
+    if edge_margin <= max(0.0, depth) + 1e-7:
+        return 0
+    return facing
+
+
 def _boxes(a, b, relative_motion, padding):
+    face = _interior_face(
+        a.position, a.rotation, a.half, b.position, b.rotation, b.half, relative_motion
+    )
+    if face:
+        index = abs(face) - 1
+        normal = a.rotation[:, index] * (1.0 if face > 0 else -1.0)
+        for point, gap in _face_contacts(a, b, index, normal, interior=True):
+            yield point, normal, gap
+        return
+    yield from _separating_axes(a, b, relative_motion, padding)
+
+
+def _separating_axes(a, b, relative_motion, padding):
     # The separating axes are the six face normals and nine edge cross-products.
     delta = b.position - a.position
     axes = [*a.rotation.T, *b.rotation.T]

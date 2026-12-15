@@ -194,6 +194,15 @@ class Impact:
     other_sphere: int | None = None  # Opposite robot probe for a self contact
 
 
+@njit(cache=True)
+def _angular_row(arm, rotations, link, direction, row):
+    while link:
+        joint = arm.joint[link]
+        if joint >= 0 and not arm.slide[joint]:
+            row[joint] = direction @ (rotations[link] @ arm.axis[joint])
+        link = arm.parent[link]
+
+
 def _twist_rows(rows, arm, c, inertia, sparse, width, lever):
     """Project relative angular velocity onto the contact normal in m/s."""
     n = len(arm.axis)
@@ -205,11 +214,7 @@ def _twist_rows(rows, arm, c, inertia, sparse, width, lever):
             continue
         link = c.spheres[index].body
         direction = (lever if fixed else -lever) * normal
-        while link:
-            joint = arm.joint[link]
-            if joint >= 0 and not arm.slide[joint]:
-                jac[i, joint] = direction @ (c.rotations[link] @ arm.axis[joint])
-            link = arm.parent[link]
+        _angular_row(arm, c.rotations, link, direction, jac[i])
         response[i, :n] = c.inv @ jac[i, :n]
         if not fixed:
             start = n + 6 * (0 if sparse else body) + 3
@@ -457,6 +462,17 @@ def step_bodies(
     return contacts
 
 
+@njit(cache=True)
+def _valid_frame(rotation):
+    for i in range(3):
+        if abs(_dot(rotation[i], rotation[i]) - 1.0) > 1e-8:
+            return False
+        for j in range(i):
+            if abs(_dot(rotation[i], rotation[j])) > 1e-8:
+                return False
+    return _dot(rotation[0], _cross(rotation[1], rotation[2])) > 0
+
+
 def _integrate(
     arm,
     q,
@@ -515,7 +531,7 @@ def _integrate(
         for value in (body.position, body.velocity, body.angular_momentum):
             _array(value, (3,))
         R = _array(body.rotation, (3, 3))
-        if not np.allclose(R.T @ R, np.eye(3), atol=1e-8) or np.linalg.det(R) < 0:
+        if not _valid_frame(R):
             raise ValueError("Invalid body orientation")
         inv_I = body._inverse_inertia()
         start = n + 6 * i
