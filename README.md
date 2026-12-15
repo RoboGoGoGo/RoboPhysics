@@ -995,6 +995,15 @@ resolutions. The front is the 99th percentile of horizontal particle
 positions. Volume drift is computed from the particle volume ratios.
 Conservation and resolution checks provide numerical evidence only.
 
+With Numba on an i9-12900K, the 8,192-particle column took 1.43 s
+for 120 ms of simulated time (5.02 million particle steps/s), down
+from 2.54 s at revision `819facc`. The 1,024-particle case took
+0.098 s. Timing excludes compilation. The kernels reuse parts of the
+affine momentum transfer across grid nodes and accumulate the velocity
+gradient locally. A separate 250-step comparison at 130 µs with 8,192
+particles reproduced all four particle state arrays exactly. Timings
+exclude rigid contacts, flexible surfaces and rendering.
+
 ### Comparison with measured liquid fronts
 
 The column benchmark uses the two aspect-ratio-two experiments from Figure 3

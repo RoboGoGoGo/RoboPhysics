@@ -6,7 +6,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ._backend import njit
-from ._math import _cross, _dot, _mv
+from ._math import _add, _cross, _dot, _mv, _scale
 
 
 @dataclass(frozen=True)
@@ -18,28 +18,25 @@ class Boundary:
     velocity: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
-@njit(cache=True)
-def _stencil(p, dx, weights, offset):
-    base = np.empty(3, dtype=np.int64)
-    for a in range(3):
-        base[a] = int(np.floor(p[a] / dx - 0.5))
-        t = p[a] / dx - base[a]
-        weights[0, a] = 0.5 * (1.5 - t) ** 2
-        weights[1, a] = 0.75 - (t - 1.0) ** 2
-        weights[2, a] = 0.5 * (t - 0.5) ** 2
-        for i in range(3):
-            offset[i, a] = (i - t) * dx
-    return base
+@njit(cache=True, inline="always")
+def _stencil(position, dx):
+    """First grid index (including the halo), weights and offsets on one axis."""
+    x = position / dx
+    base = int(np.floor(x - 0.5))
+    t = x - base
+    weights = 0.5 * (1.5 - t) ** 2, 0.75 - (t - 1.0) ** 2, 0.5 * (t - 0.5) ** 2
+    offsets = (0 - t) * dx, (1 - t) * dx, (2 - t) * dx
+    return base + 1, weights, offsets
 
 
 @njit(cache=True)
 def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity):
-    weights = np.empty((3, 3))
-    offset = np.empty((3, 3))
     affine = np.empty((3, 3))
     mass = rho * volume
     for p in range(len(x)):
-        base = _stencil(x[p], dx, weights, offset)
+        ix, wx, rx = _stencil(x[p, 0], dx)
+        iy, wy, ry = _stencil(x[p, 1], dx)
+        iz, wz, rz = _stencil(x[p, 2], dx)
         # No tensile pressure at the free surface. Dynamic viscosity uses
         # the symmetric part of the velocity gradient.
         pressure = bulk * max(1 / J[p] - 1, 0.0)
@@ -50,15 +47,17 @@ def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity):
                 if a == b:
                     stress -= pressure
                 affine[a, b] = mass * C[p, a, b] - scale * stress
+        momentum = _scale(v[p], mass)
         for i in range(3):
             for j in range(3):
+                xy = _add(_scale(affine[:, 0], rx[i]), _scale(affine[:, 1], ry[j]))
                 for k in range(3):
-                    w = weights[i, 0] * weights[j, 1] * weights[k, 2]
-                    r = offset[i, 0], offset[j, 1], offset[k, 2]
-                    node = grid[base[0] + i + 1, base[1] + j + 1, base[2] + k + 1]
+                    w = wx[i] * wy[j] * wz[k]
+                    correction = _add(xy, _scale(affine[:, 2], rz[k]))
+                    node = grid[ix + i, iy + j, iz + k]
                     node[3] += w * mass
                     for a in range(3):
-                        node[a] += w * (mass * v[p, a] + _dot(affine[a], r))
+                        node[a] += w * (momentum[a] + correction[a])
 
 
 class _Hulls(NamedTuple):
@@ -180,9 +179,9 @@ def _project(grid, dx, dt, gravity, boundaries, mobility, bed_drag, solids):
     for i in range(grid.shape[0]):
         for j in range(grid.shape[1]):
             for k in range(grid.shape[2]):
-                node = grid[i, j, k]
-                if node[3] <= 0.0:
+                if grid[i, j, k, 3] <= 0.0:
                     continue
+                node = grid[i, j, k]
                 for a in range(3):
                     node[a] = node[a] / node[3] + gravity[a] * dt
                 for b in range(len(boundaries)):
@@ -230,25 +229,29 @@ def _project(grid, dx, dt, gravity, boundaries, mobility, bed_drag, solids):
 
 @njit(cache=True)
 def _gather(grid, x, J, dx, dt, out_x, out_v, out_C, out_J):
-    weights = np.empty((3, 3))
-    offset = np.empty((3, 3))
     peak = 0.0
     for p in range(len(x)):
-        base = _stencil(x[p], dx, weights, offset)
-        vel, grad = out_v[p], out_C[p]
-        vel.fill(0.0)
-        grad.fill(0.0)
+        ix, wx, rx = _stencil(x[p, 0], dx)
+        iy, wy, ry = _stencil(x[p, 1], dx)
+        iz, wz, rz = _stencil(x[p, 2], dx)
+        # Keep the velocity and three gradient rows local across the 27
+        # nodes. Publish them once so the compiler can use registers.
+        velocity = gx = gy = gz = (0.0, 0.0, 0.0)
+        scale = 4 / dx**2
         for i in range(3):
             for j in range(3):
                 for k in range(3):
-                    w = weights[i, 0] * weights[j, 1] * weights[k, 2]
-                    r = offset[i, 0], offset[j, 1], offset[k, 2]
-                    node = grid[base[0] + i + 1, base[1] + j + 1, base[2] + k + 1]
-                    for a in range(3):
-                        contribution = w * node[a]
-                        vel[a] += contribution
-                        for b in range(3):
-                            grad[a, b] += contribution * r[b] * (4 / dx**2)
+                    w = wx[i] * wy[j] * wz[k]
+                    r = rx[i], ry[j], rz[k]
+                    node = grid[ix + i, iy + j, iz + k]
+                    contribution = _scale(node, w)
+                    velocity = _add(velocity, contribution)
+                    gx = _add(gx, _scale(_scale(r, contribution[0]), scale))
+                    gy = _add(gy, _scale(_scale(r, contribution[1]), scale))
+                    gz = _add(gz, _scale(_scale(r, contribution[2]), scale))
+        vel, grad = out_v[p], out_C[p]
+        vel[:] = velocity
+        grad[0], grad[1], grad[2] = gx, gy, gz
         for a in range(3):
             # Quadratic interpolation samples interior nodes even exactly on
             # the wall. Enforce the unilateral condition on material points too.

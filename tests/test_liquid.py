@@ -23,6 +23,25 @@ class LiquidTests(unittest.TestCase):
         np.testing.assert_allclose(water.x[:, 0], initial[:, 0] + 0.2 * dt * 8)
         np.testing.assert_allclose(water.ratio, 1.0, atol=1e-12)
 
+    def test_affine_flow_survives_grid_roundtrip(self):
+        # A full velocity gradient catches transposed rows and interchanged
+        # grid offsets even when total momentum is unchanged.
+        rng = np.random.default_rng(180)
+        points = rng.uniform(0.03, 0.07, (32, 3))
+        liquid = Liquid(points, 0.005**3, (10, 11, 12), 0.01, viscosity=0)
+        gradient = np.array([[2, -4, 0.3], [0.5, -3, 0.7], [-0.9, 2.1, 1.2]])
+        initial = points @ gradient.T + [0.03, 0.08, -0.1]
+        liquid.gradient[:] = gradient
+        liquid.v[:] = initial
+        dt = 0.0002
+        liquid.step(dt, gravity=(0, 0, 0))
+        np.testing.assert_allclose(liquid.v, initial, atol=1e-14, rtol=0)
+        np.testing.assert_allclose(liquid.x, points + dt * initial, atol=1e-14, rtol=0)
+        np.testing.assert_allclose(
+            liquid.gradient, np.broadcast_to(gradient, liquid.gradient.shape), atol=1e-12, rtol=0
+        )
+        np.testing.assert_allclose(liquid.ratio, 1 + dt * np.trace(gradient), atol=1e-14, rtol=0)
+
     def test_pressure_is_internal(self):
         water = block()
         water.ratio.fill(0.98)
