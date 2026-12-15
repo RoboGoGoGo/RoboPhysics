@@ -13,13 +13,22 @@ def simulate(env, actions):
     from benchmarks.panda import reference_model
 
     ref, data = reference_model(
-        panda_xml(), env.model, env.q, env.pads, env.payload, env.floor, env.dt, match_friction=True
+        panda_xml(),
+        env.model,
+        env.q,
+        env.pads,
+        env.payload,
+        env.floor,
+        env.dt,
+        match_friction=True,
+        extra_bodies=env.bodies[1:],
     )
-    payload = ref.body("payload").id
+    ids = {ref.body(f"payload_{i}" if i else "payload").id: i for i in range(len(env.bodies))}
     probe = np.empty(6)
     states = [env.observe()]
     for a in actions:
-        normal = np.zeros(4)
+        normal = np.zeros((len(ids), 4))
+        pad_table = 0.0
         for _ in range(env.substeps):
             # The same controller observes MuJoCo joints on every internal step.
             env.q[:] = data.qpos[:9]
@@ -29,29 +38,33 @@ def simulate(env, actions):
             for i in range(data.ncon):
                 bodies = ref.geom_bodyid[data.contact[i].geom]
                 mj.mj_contactForce(ref, data, i, probe)
-                if payload in bodies:
+                objects = [ids[b] for b in bodies if b in ids]
+                if len(objects) == 2:
+                    normal[objects, 3] += probe[0]
+                elif objects:
                     channel = 2 if 0 in bodies else 0 if env.fingers[0] in bodies else 1
-                    normal[channel] += probe[0]
+                    normal[objects[0], channel] += probe[0]
                 elif 0 in bodies:
-                    normal[3] += probe[0]
+                    pad_table += probe[0]
         env.q[:] = data.qpos[:9]
         env.v[:] = data.qvel[:9]
-        obs = env.observe()
-        obs.update(
-            object=data.qpos[9:12].copy(),
-            velocity=data.qvel[9:12].copy(),
-            forces=normal / env.substeps,
-            time=data.time,
-        )
-        states.append(obs)
+        for j, body in enumerate(env.bodies):
+            pose = data.qpos[9 + 7 * j : 16 + 7 * j]
+            speed = data.qvel[9 + 6 * j : 15 + 6 * j]
+            body.position[:] = pose[:3]
+            mj.mju_quat2Mat(body.rotation.ravel(), pose[3:])
+            body.velocity[:] = speed[:3]
+            body.angular_momentum[:] = body.rotation @ (body.inertia * speed[3:])
+        env.body_forces[:] = normal / env.substeps
+        env.last_forces[:3] = env.body_forces[0, :3]
+        env.last_forces[3] = pad_table / env.substeps
+        env.ticks += env.substeps
+        states.append(env.observe())
     if not np.isclose(data.time, len(actions) * env.dt * env.substeps) or np.any(
         data.warning.number
     ):
         raise RuntimeError("MuJoCo did not complete a clean rollout")
-    return {
-        k: np.stack([s[k] for s in states])
-        for k in ("q", "object", "velocity", "forces", "tcp", "time")
-    }
+    return {k: np.stack([s[k] for s in states]) for k in states[0]}
 
 
 def compare(path):
@@ -92,12 +105,13 @@ def compare(path):
             raise ValueError("Trial contents changed")
         initial = reset(env, scenes[name])
         with np.load(file, allow_pickle=False) as f:
-            for key in ("q", "v", "object", "rotation"):
+            for key in initial:
                 np.testing.assert_allclose(initial[key], f[key][0], atol=1e-10)
             if measure(f, scenes[name], goal, env.floor) != row["metrics"]:
                 raise ValueError("Saved outcome does not match state trace")
             trace = simulate(env, f["action"])
-            error = np.linalg.norm(trace["object"] - f["object"], axis=1)
+            field = "body_position" if "body_position" in trace else "object"
+            error = np.linalg.norm(trace[field] - f[field], axis=-1)
         metrics = measure(trace, scenes[name], goal, env.floor)
         comparisons.append(
             {
@@ -110,7 +124,7 @@ def compare(path):
             }
         )
         print(name, goal, policy, metrics["success"], flush=True)
-    if len(comparisons) != 6 * len(scenes) or not comparisons:
+    if len(comparisons) != len(expected) or not comparisons:
         raise ValueError("Incomplete evaluation")
     result = {
         "mujoco_version": mj.__version__,

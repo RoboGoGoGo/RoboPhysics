@@ -32,7 +32,9 @@ def load_model(robot_xml, hand_xml):
     return model, root
 
 
-def reference_model(root, model, q, pads, block, floor, dt, *, match_friction=False):
+def reference_model(
+    root, model, q, pads, block, floor, dt, *, match_friction=False, extra_bodies=()
+):
     """Construct an independently solved soft-contact scene with matched geometry."""
 
     def vector(x):
@@ -41,23 +43,26 @@ def reference_model(root, model, q, pads, block, floor, dt, *, match_friction=Fa
     scene = copy.deepcopy(root)
     world = scene.find("worldbody")
     ET.SubElement(scene, "option", timestep=str(dt), cone="elliptic", integrator="Euler")
-    quat = np.empty(4)
-    mj.mju_mat2Quat(quat, block.rotation.ravel())
-    obj = ET.SubElement(
-        world, "body", name="payload", pos=vector(block.position), quat=vector(quat)
-    )
-    ET.SubElement(obj, "freejoint")
     config = {"solref": ".004 1", "solimp": ".95 .99 .001", "condim": "3"}
-    ET.SubElement(
-        obj,
-        "geom",
-        name="payload_surface",
-        type="box",
-        size=vector(block.half),
-        mass=str(block.mass),
-        friction=str(block.friction),
-        **config,
-    )
+    surfaces = {}
+    for i, body in enumerate((block, *extra_bodies)):
+        name = f"payload_{i}" if i else "payload"
+        quat = np.empty(4)
+        mj.mju_mat2Quat(quat, body.rotation.ravel())
+        obj = ET.SubElement(world, "body", name=name, pos=vector(body.position), quat=vector(quat))
+        ET.SubElement(obj, "freejoint")
+        surface = name + "_surface"
+        surfaces[surface] = body.friction
+        ET.SubElement(
+            obj,
+            "geom",
+            name=surface,
+            type="box",
+            size=vector(body.half),
+            mass=str(body.mass),
+            friction=str(body.friction),
+            **config,
+        )
     ET.SubElement(
         world,
         "geom",
@@ -81,7 +86,11 @@ def reference_model(root, model, q, pads, block, floor, dt, *, match_friction=Fa
         )
 
     if match_friction:
-        pair("payload_surface", "table_surface", np.sqrt(0.5 * block.friction))
+        for first, mu in surfaces.items():
+            pair(first, "table_surface", np.sqrt(0.5 * mu))
+            for second, other in surfaces.items():
+                if first < second:
+                    pair(first, second, np.sqrt(mu * other))
     for index, pad in enumerate(pads):
         name = model.body(pad.body).name
         link = world.find(f'.//body[@name="{name}"]')
@@ -96,7 +105,8 @@ def reference_model(root, model, q, pads, block, floor, dt, *, match_friction=Fa
             **config,
         )
         if match_friction:
-            pair(f"pad_{index}", "payload_surface", np.sqrt(block.friction * pad.friction))
+            for surface, mu in surfaces.items():
+                pair(f"pad_{index}", surface, np.sqrt(mu * pad.friction))
             pair(f"pad_{index}", "table_surface", np.sqrt(0.5 * pad.friction))
     ref = mj.MjModel.from_xml_string(ET.tostring(scene, encoding="unicode"))
     data = mj.MjData(ref)

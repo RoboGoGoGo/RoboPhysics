@@ -90,6 +90,19 @@ class PandaIntegration(unittest.TestCase):
             np.testing.assert_array_equal(obs[name], replay[name])
         np.testing.assert_array_equal(trace, repeat)
 
+    def test_independent_solver_supports_two_body_stack(self):
+        from scripts.panda_reference import simulate
+
+        env = Panda()
+        b = Body(0.08, [0.31, 0.0, 0.435], half_extents=(0.016, 0.02, 0.025))
+        env.reset(extra_bodies=[b])
+        trace = simulate(env, np.tile([0.31, 0.0, 0.5, 0.0], (5, 1)))
+        np.testing.assert_allclose(trace["body_forces"][-1, :, 3], 0.08 * 9.81, rtol=0.01)
+        np.testing.assert_allclose(trace["body_forces"][-1, :, 2], [0.2 * 9.81, 0.0], rtol=0.01)
+        np.testing.assert_allclose(
+            trace["body_position"][-1], trace["body_position"][0], atol=0.001
+        )
+
     def test_invalid_effort_does_not_advance(self):
         env = Panda()
         with self.assertRaises(ValueError):

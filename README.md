@@ -51,6 +51,31 @@ Inspect `evaluation/reference.json` for differences in payload motion
 and success. This compares two solvers under the same simplified geometry.
 Neither establishes performance on physical hardware.
 
+### Select an object and destination
+
+```sh
+uv run --script scripts/panda_pipeline.py run runs/choice --two-packages --train-layouts 8 --test-layouts 4 --seed 501 --replay-workers 4
+uv run --script scripts/panda_pipeline.py compare runs/choice
+```
+
+This run counterbalances red and green package positions independently
+of blue and orange target positions. Each start has four transfers,
+keep-still and a weak-grip control. Moving the unrequested package by
+1 mm, rotating it by 2 degrees or making contact with it at 0.05 N or
+more fails the transfer. The independent comparison places both free
+packages in MuJoCo, matches pairwise friction and reports the maximum
+position difference across both trajectories. The camera and five
+instruction strings are fixed. Replay workers check full episodes on
+separate CPU processes.
+
+With seed 501, RoboScenario `46351b2`, RoboPolicy `bc0c79d` and MuJoCo
+3.3.7, all 72 recordings replayed, including 12 failed weak grips.
+The model trained on 40 successful episodes. On four other layouts the RGB
+policy completed 16/16 transfers and 4/4 keep-still trials. The instruction
+mean completed 0/16 and 4/4 respectively. MuJoCo agreed on all 40 verdicts.
+The largest difference in package position across the RGB trials was
+4.05 mm. These are results for this split and contact geometry.
+
 ### Reproduction record
 
 The seed 500 run above used RoboScenario `84f8626`, RoboPolicy `0afa273`
