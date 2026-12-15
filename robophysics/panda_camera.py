@@ -4,6 +4,7 @@ import numpy as np
 
 from .arm import dynamics
 from .camera import Pinhole
+from .mesh import TriangleMesh
 
 _WHITE = (227, 232, 234)
 _RUBBER = (33, 38, 45)
@@ -182,7 +183,9 @@ class PandaCamera:
                 raise ValueError("Too many scene labels for uint16")
             fixed = _Geometry()
             for label, shape in enumerate(self.env.scene.shapes, 1000):
-                if shape.radius is None:
+                if isinstance(shape, TriangleMesh):
+                    fixed.add(label, shape.vertices, shape.faces, _TABLE)
+                elif shape.radius is None:
                     fixed.box(label, (0.0, 0.0, 0.0), shape.half, _TABLE)
                     fixed.vertices[-1] = fixed.vertices[-1] @ shape.rotation.T + shape.position
                 else:

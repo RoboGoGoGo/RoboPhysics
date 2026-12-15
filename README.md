@@ -366,6 +366,28 @@ simulated seconds per second for this trajectory.
 
 ### Fixed geometry and range sensing
 
+Use `TriangleMesh(vertices, faces)` for indexed two-sided surfaces in
+world metres, including concave interiors and open shells. The OBJ reader
+accepts triangles and convex polygons and ignores visual materials.
+
+```python
+from robophysics.mesh import TriangleMesh
+from robophysics.scene import StaticScene
+
+cup = TriangleMesh.from_obj("cup.obj", scale=1.0)
+scene = StaticScene([cup])
+hit = scene.sweep_sphere([0, 0, 0.2], 0.008, [0, 0, -0.25])
+```
+
+The sphere sweep returns the first fraction along the displacement,
+shape index and surface normal, or `None` for a miss. It tests mesh
+faces, edges and vertices. The rigid solver uses these sweeps for robot
+probes and free spheres, and swept separating axes for translating boxes.
+Rays, contact and Panda camera triangles use the same world coordinates.
+Meshes are fixed surfaces. The solver uses predictive impulses at the
+current pose. Rotating boxes use angular padding and still require small
+timesteps. Avoid initializing objects inside closed surfaces.
+
 Pass a `StaticScene` as `scene=` to `step`, `step_scene`, `step_bodies` or
 `Panda`. The engine builds a bounding volume hierarchy once. Collision
 queries use swept bounds, followed by sphere or oriented box contacts.

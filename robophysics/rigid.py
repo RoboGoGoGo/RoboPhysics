@@ -14,6 +14,7 @@ from ._rotation import midpoint
 from .arm import _array
 from .contact import _jacobian, _prepare_step
 from .liquid import _Solids
+from .mesh import surface_contacts
 from .scene import StaticScene
 
 _CORNERS = np.array(list(product((-1.0, 1.0), repeat=3)))
@@ -706,9 +707,15 @@ def _integrate(
                 other_sphere=j,
             )
     if scene is not None and spheres:
-        for i, k in scene._probe_candidates(points, speeds, radii, dt):
+        for i, k, facets in scene._probe_groups(points, speeds, radii, dt):
             s = spheres[i]
             center = points[i]
+            if facets is not None:
+                for point, normal, gap in surface_contacts(
+                    scene._triangles, facets, center, s.radius, dt * speeds[i]
+                ):
+                    add(i, point, normal, gap, s.friction, None, fixed=k)
+                continue
             distance, inward = scene.shapes[k]._distance(center)
             add(
                 i,
@@ -735,9 +742,21 @@ def _integrate(
             ) + 1e-7
             lo = b.position + np.minimum(motion[j], 0) - extent
             hi = b.position + np.maximum(motion[j], 0) + extent
-            for k in scene._candidates(lo, hi):
+            for k, facets in scene._groups(lo, hi):
                 shape = scene.shapes[k]
-                for point, normal, gap in manifold(shape, b, motion[j], padding[j]):
+                if facets is not None:
+                    contacts = surface_contacts(
+                        scene._triangles,
+                        facets,
+                        b.position,
+                        b.radius,
+                        motion[j],
+                        box=b if b.radius is None else None,
+                        padding=padding[j],
+                    )
+                else:
+                    contacts = manifold(shape, b, motion[j], padding[j])
+                for point, normal, gap in contacts:
                     add(None, point, normal, gap, shape.friction, j, fixed=k)
     if count > 1:
         for i, j in overlapping_pairs(bodies, motion, padding):
