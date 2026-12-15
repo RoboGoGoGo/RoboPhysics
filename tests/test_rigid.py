@@ -25,6 +25,66 @@ def jaws():
 
 
 class RigidTests(unittest.TestCase):
+    def test_spin_shares_slide_limit_and_conserves_angular_momentum(self):
+        # A rotating disk on a coaxial shaft touches a free sphere. The
+        # normal load has no moment about the shaft axis.
+        arm = jaws()._replace(
+            gravity=np.zeros(3), slide=np.array([False, True]), armature=np.array([0.002, 0.0])
+        )
+        pad = Sphere(1, (-0.0249, 0.0, 0.0), 0.005, 0.5)
+        for speed in (0.0, 0.1):
+            obj = Body(0.2, [0.0, 0.0, 0.0], radius=0.02)
+            obj.velocity[1] = speed
+            _, v, hits = step(
+                arm,
+                [0.0, 0.0],
+                [10.0, 0.0],
+                [0.0, 0.0],
+                0.001,
+                obj,
+                [pad],
+                pad_compliance=PadCompliance(40000.0, 20.0, 0.003),
+            )
+            self.assertEqual(len(hits), 1)
+            hit = hits[0]
+            normal = hit.normal @ hit.impulse
+            shear = hit.impulse - normal * hit.normal
+            self.assertGreater(hit.spin_impulse, 0)
+            self.assertAlmostEqual(
+                np.hypot(np.linalg.norm(shear), hit.spin_impulse / 0.002), 0.5 * normal, places=10
+            )
+            self.assertAlmostEqual(obj.angular_momentum[0], hit.spin_impulse, places=12)
+            self.assertAlmostEqual(0.002 * v[0] + obj.angular_momentum[0], 0.02, places=12)
+            self.assertLess(v[0], 10.0)
+            if speed:
+                self.assertLess(obj.velocity[1], speed)
+                self.assertLess(hit.spin_impulse, 0.002 * 0.5 * normal)
+            else:
+                self.assertAlmostEqual(hit.spin_impulse, 0.002 * 0.5 * normal, places=12)
+
+    def test_finite_patch_is_dissipative_in_sparse_scene(self):
+        from robophysics.rigid import step_scene
+
+        arm = jaws()._replace(gravity=np.zeros(3))
+        for extra in (0, 1, 4):
+            bodies = [Body(0.1, [1.0 + i, 0.0, 0.0], radius=0.02) for i in range(extra)]
+            obj = Body(0.2, [0.0, 0.0, 0.0], radius=0.02)
+            bodies.append(obj)
+            obj.angular_momentum[0] = 0.001
+            q, v = [-0.025, 0.025], [0.0, 0.0]
+            pads = [Sphere(i, (0.0, 0.0, 0.0), 0.005) for i in (1, 2)]
+            options = {"pad_compliance": PadCompliance(40000.0, 20.0, 0.003)}
+            for _ in range(100):
+                initial = obj.angular_momentum[0]
+                q, v, hits = step_scene(arm, q, v, [10.0, -10.0], 0.001, bodies, pads, **options)
+                self.assertTrue(all(h.body == extra for h in hits))
+                self.assertLessEqual(abs(obj.angular_momentum[0]), abs(initial) + 1e-14)
+            self.assertAlmostEqual(obj.angular_momentum[0], 0.0, places=12)
+            self.assertAlmostEqual(obj.position[0], 0.0, places=10)
+        for radius in (-0.001, np.nan, np.inf):
+            with self.assertRaises(ValueError):
+                PadCompliance(40000.0, 20.0, radius)
+
     def test_pad_spring_load_and_release(self):
         obj = Body(0.2, [0.0, 0.0, 0.0], half_extents=[0.02] * 3)
         arm = jaws()._replace(gravity=np.zeros(3))

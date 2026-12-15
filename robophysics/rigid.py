@@ -121,16 +121,18 @@ class Body:
 
 @dataclass(frozen=True)
 class PadCompliance:
-    """Unilateral Kelvin-Voigt normal response per point in N/m and N s/m."""
+    """Normal stiffness (N/m), damping (N s/m) and disk radius (m) per probe."""
 
     stiffness: float
     damping: float
+    patch_radius: float = 0.0
 
     def __post_init__(self):
         if (
-            not np.isfinite([self.stiffness, self.damping]).all()
+            not np.isfinite([self.stiffness, self.damping, self.patch_radius]).all()
             or self.stiffness <= 0
             or self.damping < 0
+            or self.patch_radius < 0
         ):
             raise ValueError("Invalid contact stiffness or damping")
 
@@ -144,6 +146,53 @@ class Impact:
     pad_table: bool = False
     body: int | None = 0  # Index receiving impulse, None for pad-table contact
     other: int | None = None  # Index receiving the opposite impulse for a body pair
+    spin_impulse: float = 0.0  # N m s about the normal, on the same receiver as impulse
+
+
+def _twist_rows(rows, arm, c, inertia, sparse, width, lever):
+    """Project relative angular velocity onto the contact normal in m/s."""
+    n = len(arm.axis)
+    jac = np.zeros((len(rows), width))
+    response = np.zeros_like(jac)
+    for i, row in enumerate(rows):
+        index, _, normal, _, _, _, fixed, body = row[:8]
+        if index is None:
+            continue
+        link = c.spheres[index].body
+        direction = (lever if fixed else -lever) * normal
+        while link:
+            joint = arm.joint[link]
+            if joint >= 0 and not arm.slide[joint]:
+                jac[i, joint] = direction @ (c.rotations[link] @ arm.axis[joint])
+            link = arm.parent[link]
+        response[i, :n] = c.inv @ jac[i, :n]
+        if not fixed:
+            start = n + 6 * (0 if sparse else body) + 3
+            jac[i, start : start + 3] = -direction
+            response[i, start : start + 3] = inertia[body] @ (-direction)
+    return jac, response
+
+
+@njit(cache=True)
+def _project_patch(slide, spin, kt, ks, limit):
+    """Metric projection onto the shared sliding and spinning friction ball."""
+    if limit <= 0:
+        return 0.0, 0.0
+    if slide * slide + spin * spin <= limit * limit:
+        return 1.0, spin
+    # Solve the scalar Lagrange multiplier equation. The larger of the
+    # single-axis roots is a lower bound. Newton approaches from below.
+    lam = max(kt * (slide / limit - 1), ks * (abs(spin) / limit - 1), 0.0)
+    for _ in range(12):
+        scale = kt / (kt + lam)
+        turn = spin * ks / (ks + lam)
+        a, b = (scale * slide) ** 2, turn * turn
+        extra = a + b - limit * limit
+        if extra <= 1e-12 * limit * limit:
+            break
+        lam += 0.5 * extra / (a / (kt + lam) + b / (ks + lam))
+    correction = min(1.0, limit / np.sqrt(a + b))
+    return scale * correction, turn * correction
 
 
 @njit(cache=True)
@@ -164,9 +213,13 @@ def _solve(
     dry_cap,
     slip_speed,
     iterations,
+    twist,
+    twist_response,
+    twist_k,
 ):
     """Projected Gauss-Seidel with a circular Coulomb bound per contact."""
     impulses = np.zeros((len(J), 3))
+    spin = np.zeros(len(J))
     dry = np.zeros(len(dry_cap))
     stops = np.zeros(len(dry_cap))
     local = np.empty(J.shape[2]) if len(columns) else v
@@ -189,9 +242,17 @@ def _solve(
             trial = tangent - (slip - _dot(slip, n) * n) / tangent_k[i]
             limit = mu[i] * next_pn
             length = np.sqrt(_dot(trial, trial))
-            if length > limit:
+            moment = 0.0
+            if len(twist) and twist_k[i] > 0:
+                moment = spin[i] - (twist[i] @ local) / twist_k[i]
+                scale, moment = _project_patch(length, moment, tangent_k[i], twist_k[i], limit)
+                trial *= scale
+            elif length > limit:
                 trial *= limit / length
             local += response[i] @ (trial - tangent)
+            if len(twist) and twist_k[i] > 0:
+                local += twist_response[i] * (moment - spin[i])
+                spin[i] = moment
             if len(columns):
                 for k in range(len(local)):
                     v[columns[i, k]] = local[k]
@@ -211,7 +272,7 @@ def _solve(
             for k in range(len(dry)):
                 v[k] += joint_inv[k, j] * (new - stops[j])
             stops[j] = new
-    return impulses
+    return impulses, spin
 
 
 def step(
@@ -574,7 +635,13 @@ def _integrate(
         lower, upper = np.full(n, -np.inf), np.full(n, np.inf)
     else:
         lower, upper = c.bounds.T / dt
-    impulses = _solve(
+    # Uniform pressure on a disk has mean moment arm 2r/3. Scaling the
+    # angular row by this lever makes its dual variable a linear impulse.
+    lever = 0.0 if pad_compliance is None else 2 * pad_compliance.patch_radius / 3
+    twist = twist_response = np.empty((0, row_width))
+    if lever and any(r[0] is not None for r in rows):
+        twist, twist_response = _twist_rows(rows, arm, c, inertia, sparse, row_width, lever)
+    impulses, spin = _solve(
         velocity,
         columns,
         jac,
@@ -591,6 +658,9 @@ def _integrate(
         c.cap / dt if c is not None else np.empty(0),
         transition,
         iterations,
+        twist,
+        twist_response,
+        np.einsum("ij,ij->i", twist, twist_response),
     )
     if not np.isfinite(velocity).all():
         raise FloatingPointError("Invalid contact response")
@@ -600,8 +670,8 @@ def _integrate(
         start = n + 6 * i
         body._advance(velocity[start : start + 3], velocity[start + 3 : start + 6], dt)
     impacts = [
-        Impact(row[0], row[1], row[2], p, row[6], row[7], row[8])
-        for row, p in zip(rows, impulses, strict=True)
+        Impact(row[0], row[1], row[2], p, row[6], row[7], row[8], lever * moment)
+        for row, p, moment in zip(rows, impulses, spin, strict=True)
         if row[2] @ p > 0
     ]
     return q + dt * velocity[:n], velocity[:n], impacts

@@ -251,6 +251,17 @@ example stiffness a single contact supports 10 N at 0.25 mm compression.
 Calibrate these parameters against a measured force-displacement curve
 for the pad geometry and probe count in use.
 
+To model a finite contact area, pass a per-probe disk radius in metres,
+for example `PadCompliance(40000, 20, patch_radius=0.002)`. The default
+radius is zero, preserving point contacts. For uniform pressure the
+mean moment arm is two thirds of the disk radius. The solver projects
+sliding impulse and spin impulse divided by that moment arm onto one
+Coulomb ball. The robot and payload receive opposite moments.
+`Impact.spin_impulse` is the signed angular impulse about the contact
+normal in N m s. This assumes a fixed circular patch and an ellipsoidal
+friction limit. Radius and compliance need independent measurements.
+Larger radii can overestimate the resistance of a lightly loaded pad.
+
 ### Running the Panda
 
 Install with `python -m pip install -e '.[panda]'` for compiled kernels.
