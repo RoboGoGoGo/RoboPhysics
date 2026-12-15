@@ -41,6 +41,7 @@ def _start(snapshot, setup, checkpoint, cfg, output, save):
         scene=room.scene,
         ground_plane=False,
         link_collisions=True,
+        rotation_method=cfg.get("rotation_method", "frozen"),
         dt=cfg["dt"],
         substeps=cfg["substeps"],
         iterations=cfg["iterations"],

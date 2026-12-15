@@ -323,6 +323,22 @@ to the table. When `hit.body` is present, its impulse acts on
 `bodies[hit.body]`. For a pair, `bodies[hit.other]` receives the opposite
 impulse at the same point. Both indices can be zero, so check against `None`.
 
+After applied torques and contact impulses, free boxes use an implicit
+midpoint rotation in body coordinates. The corresponding Cayley rotation
+keeps the world angular momentum fixed during this part of the step.
+Large rotations are subdivided internally. Contacts are still evaluated
+once per physics step. Spheres use constant angular velocity during free
+rotation. Use `rotation_method="frozen"` on `Body` or the primary payload
+of `Panda` to reproduce the older constant-angular-velocity box update.
+
+`python -m benchmarks.rotation` measures four seconds of torque-free
+tumbling. A 250 g box with half extents (10, 30, 40) mm and initial angular
+velocity (6, 13, −10) rad/s gained 25.8% rotational energy at 500 Hz with
+the older method. Midpoint peak relative energy error was 2.0e-15 at
+500 Hz. The symmetric-top regression checks second-order convergence
+against analytical precession. These tests isolate free motion. Impacts
+and friction can dissipate energy.
+
 Sweep and prune bounds candidate pairs using translation and rotation.
 The narrow phase uses sphere distances or oriented box separating axes
 with clipped faces and edge contacts. Contacts use the current geometry

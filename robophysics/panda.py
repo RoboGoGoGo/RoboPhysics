@@ -93,6 +93,7 @@ class Panda:
         scene=None,
         ground_plane=True,
         link_collisions=False,
+        rotation_method="midpoint",
     ):
         if not (np.isfinite(dt) and 0 < dt <= 0.002 and np.isfinite(floor)):
             raise ValueError("Choose a positive timestep up to 2 ms and a finite table height")
@@ -114,6 +115,7 @@ class Panda:
         self.pad_compliance = pad_compliance
         self.scene = scene
         self.ground_plane = ground_plane
+        self.rotation_method = rotation_method
         names = self.articulation.body_names
         self.fingers = tuple(names.index(name) for name in ("leftfinger", "rightfinger"))
         self.wrist = names.index("right_hand")
@@ -139,7 +141,11 @@ class Panda:
         extra_bodies=(),
     ):
         primary = Body(
-            mass, [*xy, self.floor + half_extents[2]], half_extents=half_extents, friction=friction
+            mass,
+            [*xy, self.floor + half_extents[2]],
+            half_extents=half_extents,
+            friction=friction,
+            rotation_method=self.rotation_method,
         )
         extras = tuple(extra_bodies)
         if not all(isinstance(b, Body) for b in extras) or len(set(map(id, extras))) != len(extras):

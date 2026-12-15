@@ -10,6 +10,7 @@ from ._bounds import _resolve, _unresolved
 from ._collision import distance as shape_distance
 from ._collision import manifold, overlapping_pairs
 from ._math import _cross, _dot
+from ._rotation import midpoint
 from .arm import _array
 from .contact import _jacobian, _prepare_step
 from .liquid import _Solids
@@ -100,7 +101,19 @@ def _skew(r):
 class Body:
     """Uniform solid, with world-space linear velocity and angular momentum."""
 
-    def __init__(self, mass, position, *, half_extents=None, radius=None, friction=0.5):
+    def __init__(
+        self,
+        mass,
+        position,
+        *,
+        half_extents=None,
+        radius=None,
+        friction=0.5,
+        rotation_method="midpoint",
+    ):
+        if rotation_method not in ("midpoint", "frozen"):
+            raise ValueError("Unknown rotation method")
+        self.rotation_method = rotation_method
         if (radius is None) == (half_extents is None):
             raise ValueError("Specify either radius or box half extents")
         if not np.isfinite([friction, mass]).all() or friction < 0 or mass <= 0:
@@ -125,18 +138,25 @@ class Body:
     def _inverse_inertia(self):
         return (self.rotation / self.inertia) @ self.rotation.T
 
-    def _advance(self, velocity, omega, dt):
-        # Convert the solved angular velocity back to world angular momentum
-        # using the old pose. Free rotation conserves that vector.
-        self.angular_momentum[:] = self.rotation @ (self.inertia * (self.rotation.T @ omega))
-        self.velocity[:] = velocity
-        self.position += dt * velocity
+    def _attitude(self, omega, dt, momentum, initial_omega):
+        if self.rotation_method == "midpoint":
+            # Recover only the angular impulse. Reconstructing the entire
+            # momentum each step amplifies frame roundoff over long flights.
+            momentum = momentum + self.rotation @ (
+                self.inertia * (self.rotation.T @ (omega - initial_omega))
+            )
+            if self.radius is None:
+                return momentum, midpoint(self.rotation, self.inertia, momentum, dt)
+        else:
+            momentum = self.rotation @ (self.inertia * (self.rotation.T @ omega))
         angle = np.linalg.norm(omega) * dt
+        rotation = self.rotation
         if angle > 1e-14:
             A = _skew(omega * (dt / angle))
-            self.rotation[:] = (
+            rotation = (
                 np.eye(3) + np.sin(angle) * A + (1 - np.cos(angle)) * (A @ A)
             ) @ self.rotation
+        return momentum, rotation
 
     def _distance(self, center):
         return shape_distance(self, center)
@@ -489,6 +509,8 @@ def _integrate(
     if c is not None:
         velocity[:n] = c.dq / dt
     inertia = []
+    momenta = []
+    initial_spin = []
     for i, body in enumerate(bodies):
         for value in (body.position, body.velocity, body.angular_momentum):
             _array(value, (3,))
@@ -498,7 +520,9 @@ def _integrate(
         inv_I = body._inverse_inertia()
         start = n + 6 * i
         velocity[start : start + 3] = body.velocity + dt * (gravity + forces[i] / body.mass)
-        velocity[start + 3 : start + 6] = inv_I @ (body.angular_momentum + dt * torques[i])
+        momenta.append(body.angular_momentum + dt * torques[i])
+        initial_spin.append(inv_I @ momenta[-1])
+        velocity[start + 3 : start + 6] = initial_spin[-1]
         inertia.append(inv_I)
     if liquid is not None:
         origin = _array(tank_origin, (3,))
@@ -775,11 +799,18 @@ def _integrate(
     )
     if not np.isfinite(velocity).all():
         raise FloatingPointError("Invalid contact response")
+    # Stage every orientation before committing the fluid or any body.
+    attitudes = [
+        body._attitude(velocity[n + 6 * i + 3 : n + 6 * i + 6], dt, momenta[i], initial_spin[i])
+        for i, body in enumerate(bodies)
+    ]
     if liquid is not None:
         liquid._commit(reaction, solids.impulses)
     for i, body in enumerate(bodies):
         start = n + 6 * i
-        body._advance(velocity[start : start + 3], velocity[start + 3 : start + 6], dt)
+        body.angular_momentum[:], body.rotation[:] = attitudes[i]
+        body.velocity[:] = velocity[start : start + 3]
+        body.position += dt * body.velocity
     impacts = [
         Impact(
             row[0],
