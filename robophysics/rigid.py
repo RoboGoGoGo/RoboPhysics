@@ -82,7 +82,8 @@ class Impact:
     sphere: int | None  # None denotes the table
     point: np.ndarray
     normal: np.ndarray
-    impulse: np.ndarray  # impulse on the free body
+    impulse: np.ndarray  # impulse on the payload, or the pad for pad-table contacts
+    pad_table: bool = False
 
 
 @njit(cache=True)
@@ -194,18 +195,24 @@ def step(
     inverse[-3:, -3:] = inv_I
     rows = []
 
-    def add(index, point, normal, gap, friction):
+    def add(index, point, normal, gap, friction, pad_table=False):
         J = np.zeros((3, n + 6))
         if index is not None:
             link = int(c.spheres[index].body)
             J[:, :n] = -_jacobian(arm, c.origins, c.rotations, link, point)
-        J[:, n : n + 3] = np.eye(3)
-        J[:, n + 3 :] = -_skew(point - body.position)
+        if pad_table:
+            J *= -1.0
+            if normal @ J @ inverse @ J.T @ normal < 1e-14:
+                return
+        else:
+            J[:, n : n + 3] = np.eye(3)
+            J[:, n + 3 :] = -_skew(point - body.position)
         # Speculate only where the unconstrained motion could close the gap.
         if gap > 1e-7 and gap + dt * (normal @ J @ velocity) > 0:
             return
         target = (-gap if gap > 0 else 0.2 * max(0.0, -gap - 1e-7)) / dt
-        rows.append((index, point, normal, target, np.sqrt(friction * body.friction), J))
+        other = floor_friction if pad_table else body.friction
+        rows.append((index, point, normal, target, np.sqrt(friction * other), J, pad_table))
 
     if np.isfinite(floor):
         up = np.array([0.0, 0.0, 1.0])
@@ -217,6 +224,8 @@ def step(
             add(None, point, up, point[2] - floor, floor_friction)
     for i, s in enumerate(c.spheres):
         center = c.origins[s.body] + c.rotations[s.body] @ s.center
+        if np.isfinite(floor):
+            add(i, center - up * s.radius, up, center[2] - s.radius - floor, s.friction, True)
         distance, normal = body._distance(center)
         add(
             i,
@@ -232,6 +241,7 @@ def step(
     normals = np.array([row[2] for row in rows], dtype=float).reshape(-1, 3)
     kn = np.einsum("bi,bij,bj->b", normals, K, normals)
     kt = np.trace(K, axis1=1, axis2=2) - kn
+    kt[kt < 1e-14] = np.inf
     targets = np.array([row[3] for row in rows])
     mu = np.array([row[4] for row in rows])
     if c.bounds is None:
@@ -258,7 +268,7 @@ def step(
         raise FloatingPointError("Invalid contact response")
     body._advance(velocity[n : n + 3], velocity[-3:], dt)
     impacts = [
-        Impact(row[0], row[1], row[2], p)
+        Impact(row[0], row[1], row[2], p, row[6])
         for row, p in zip(rows, impulses, strict=True)
         if row[2] @ p > 0
     ]

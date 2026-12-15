@@ -87,7 +87,34 @@ mean of the two coefficients. The optional `slip_speed` gives dry joint
 friction a linear transition near zero velocity in rad/s or m/s. Its default
 of zero allows static friction. Use timesteps small relative to the time
 to cross a contact feature. Interactions between robot links, between
-multiple payloads and between the pads and the table are excluded.
+multiple payloads are excluded. Pad contact with the table reports
+`Impact.pad_table=True` separately from contacts with the payload.
+
+### Running the Panda
+
+Install with `python -m pip install -e '.[panda]'`. The simulator loads the
+robosuite Panda and gripper MJCF for inertial parameters and joint bounds.
+RoboPhysics advances the robot and payload. The controller takes a tool
+center target in world metres and a signed closing force per finger in N.
+
+```python
+from robophysics.panda import Panda
+
+env = Panda()
+obs = env.reset(xy=(0.32, -0.015), mass=0.12)
+initial = env.snapshot()
+obs, applied = env.advance([0.32, -0.015, 0.385, -6.0])
+env.restore(initial)
+obs, applied = env.advance(applied[0], mode="effort")
+```
+
+One call advances 20 steps of 2 ms by default. `applied` contains each
+actual nine-joint effort. Effort mode holds one vector over the interval.
+`obs["forces"]` gives average normal forces for the left and right pads
+on the payload, the table on the payload and the table on the pads.
+Object pose and velocity are privileged simulator state. Snapshot and
+restore branch the full mutable state within the same model and settings.
+Contact proxies cover the finger pads. Other link geometry is visual only.
 
 ### Panda contact comparison
 
