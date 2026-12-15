@@ -49,6 +49,31 @@ def _wrap(angle):
 
 
 @njit(cache=True)
+def _predict_forces(x, w, edges, hinges, le, lh):
+    # XPBD multipliers represent force * dt^2. Apply the corresponding
+    # displacement as well as seeding the multipliers, using frozen gradients.
+    dx = np.zeros_like(x)
+    grad = np.empty((4, 3))
+    for t in range(len(edges)):
+        i, j = edges[t]
+        d = _add(x[i], _scale(x[j], -1.))
+        length = np.sqrt(_dot(d, d))
+        if length < 1e-13:
+            raise ValueError("Collapsed edge")
+        for a in range(3):
+            correction = d[a] * le[t] / length
+            dx[i, a] += w[i] * correction
+            dx[j, a] -= w[j] * correction
+    for t in range(len(hinges)):
+        h = hinges[t]
+        _angle(x, h, grad)
+        for k in range(4):
+            for a in range(3):
+                dx[h[k], a] += w[h[k]] * lh[t] * grad[k, a]
+    x += dx
+
+
+@njit(cache=True)
 def _project(x, w, edges, lengths, hinges, rest, stretch, bend, iterations, floor, le, lh):
     grad = np.empty((4, 3))
     for _ in range(iterations):
@@ -116,7 +141,7 @@ def _geometry(x, faces):
 class Sheet:
     """A freely moving sheet. Set pinned[i] and targets[i] for driven vertices."""
 
-    def __init__(self, vertices, faces, material):
+    def __init__(self, vertices, faces, material, *, warm_start=0.):
         self.x = np.array(vertices, dtype=float, order="C", copy=True)
         self.faces = np.array(faces, copy=True)
         f = self.faces
@@ -138,6 +163,23 @@ class Sheet:
         self.v = np.zeros_like(self.x)
         self.pinned = np.zeros(len(self.x), dtype=bool)
         self.targets = self.x.copy()
+        self.warm_start = warm_start
+        self.clear_forces()
+
+    @property
+    def warm_start(self):
+        return self._warm_start
+
+    @warm_start.setter
+    def warm_start(self, fraction):
+        if not 0 <= fraction <= 1:
+            raise ValueError("Expected a warm start fraction between 0 and 1")
+        self._warm_start = fraction
+
+    def clear_forces(self):
+        """Discard the previous solution after a reset or discontinuous edit."""
+        self._edge_force = np.zeros(len(self.edges))
+        self._hinge_force = np.zeros(len(self.hinges))
 
     def angles(self):
         return _angles(self.x, self.hinges)
@@ -172,7 +214,10 @@ class Sheet:
 
         x = self.x + dt * v
         x[self.pinned] = self.targets[self.pinned]
-        le, lh = np.zeros(len(self.edges)), np.zeros(len(self.hinges))
+        le = self._edge_force * (self.warm_start * dt**2)
+        lh = self._hinge_force * (self.warm_start * dt**2)
+        if self.warm_start:
+            _predict_forces(x, w, self.edges, self.hinges, le, lh)
         if _constraints is not None:
             _constraints.prepare(self, x, w)
         passes = iterations if _constraints is None else 1
@@ -187,5 +232,8 @@ class Sheet:
             # Perfect plasticity. Return the elastic part to the yield interval.
             delta = _wrap(_angles(x, self.hinges) - self.rest_angles)
             self.rest_angles += delta - np.clip(delta, -m.yield_angle, m.yield_angle)
+            lh[np.abs(delta) > m.yield_angle] = 0.
+        self._edge_force[:] = le / dt**2
+        self._hinge_force[:] = lh / dt**2
         self.v[:] = (x - self.x) / dt
         self.x[:] = x

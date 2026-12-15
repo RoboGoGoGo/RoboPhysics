@@ -12,7 +12,7 @@ from robophysics.contact import Sphere, _closest, point_jacobian, step
 from robophysics.sheet import Material, Sheet
 
 
-def panel(n, center):
+def panel(n, center, warm_start=0.):
     axis = np.linspace(-.1, .1, n)
     x, y = np.meshgrid(axis, axis)
     points = np.column_stack((x.ravel(), y.ravel(), np.zeros(x.size))) + center
@@ -21,19 +21,19 @@ def panel(n, center):
         for j in range(n - 1):
             a = n * i + j
             faces.extend([(a, a+1, a+n), (a+1, a+n+1, a+n)])
-    sheet = Sheet(points, faces, Material(.25, .001, 1500., .001))
+    sheet = Sheet(points, faces, Material(.25, .001, 1500., .001), warm_start=warm_start)
     sheet.pinned[:] = (np.maximum(abs(x), abs(y)) == .1).ravel()
     return sheet
 
 
-def trial(arm, initial, body, n, duration, dt, iterations):
+def trial(arm, initial, body, n, duration, dt, iterations, warm_start=0.):
     q = initial.copy()
     v = np.zeros_like(q)
     _, bias, origins, rotations = dynamics(arm, q, v)
     sphere = Sphere(body, (0., 0., 0.), .015)
     start = origins[body].copy()
     J = point_jacobian(arm, origins, rotations, body, start)
-    sheet = panel(n, start - [0., 0., sphere.radius + .0005])
+    sheet = panel(n, start - [0., 0., sphere.radius + .0005], warm_start)
     level = sheet.x[0, 2]
     steps = round(duration / dt)
     if not steps or np.linalg.norm(J[2]) < 1e-6:
@@ -59,7 +59,7 @@ def trial(arm, initial, body, n, duration, dt, iterations):
     elapsed = perf_counter() - begin
     if not errors or not np.isfinite(sheet.x).all():
         raise RuntimeError("No contact or invalid state")
-    return dict(vertices=n*n, triangles=len(sheet.faces), iterations=iterations,
+    return dict(vertices=n*n, triangles=len(sheet.faces), iterations=iterations, warm_start=warm_start,
                 dt=dt, steps=steps, steps_s=round(steps / elapsed, 1),
                 impulse_Ns=impulse, max_deflection_m=max_deflection,
                 active_face_penetration_m=max(errors), final_joint_displacement=np.linalg.norm(q-initial))
@@ -73,6 +73,7 @@ def main():
     p.add_argument("--duration", type=float, default=.1)
     p.add_argument("--iterations", type=int, nargs="+", default=[4, 12])
     p.add_argument("--dt", type=float, nargs="+", default=[.001, .0005])
+    p.add_argument("--warm-start", type=float, default=0.)
     args = p.parse_args()
     model = mj.MjModel.from_xml_path(args.xml)
     # Isolate indentation from initial sag and avoid a preload transient.
@@ -80,10 +81,10 @@ def main():
     arm = Arm.from_mujoco(model)
     q = np.where(model.jnt_limited, model.jnt_range.mean(axis=1), 0.)
     body = model.body(args.body).id
-    trial(arm, q, body, args.n, .003, .001, 4)
+    trial(arm, q, body, args.n, .003, .001, 4, args.warm_start)
     for dt in args.dt:
         for iterations in args.iterations:
-            print(json.dumps(trial(arm, q, body, args.n, args.duration, dt, iterations)),
+            print(json.dumps(trial(arm, q, body, args.n, args.duration, dt, iterations, args.warm_start)),
                   flush=True)
 
 

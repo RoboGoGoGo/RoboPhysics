@@ -49,3 +49,17 @@ class SheetTests(unittest.TestCase):
     def test_invalid_mesh(self):
         with self.assertRaises(ValueError):
             Sheet(sample().x, [[0, 1, 2], [0, 1, 3]], sample().material)
+
+    def test_force_prediction(self):
+        s = sample()
+        with self.assertRaises(ValueError):
+            s.warm_start = 1.1
+        s.warm_start = 1.
+        s.v[0] = [.01, -.01, .1]
+        initial = s.mass @ s.v
+        for dt in [.001, .0005, .001] * 4:
+            s.step(dt, gravity=(0, 0, 0), iterations=4)
+            np.testing.assert_allclose(s.mass @ s.v, initial, atol=1e-12)
+        s.clear_forces()
+        np.testing.assert_array_equal(s._hinge_force, 0)
+        np.testing.assert_array_equal(s._edge_force, 0)

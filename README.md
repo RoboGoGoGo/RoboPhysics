@@ -125,12 +125,21 @@ on active contact faces. Timing includes post-step measurements.
 
 ```sh
 python -m benchmarks.contact path/to/robot.xml --body right_hand --n 24 --duration .2 --iterations 12 48 96
+python -m benchmarks.contact path/to/robot.xml --body right_hand --n 24 --duration .2 --iterations 12 48 --warm-start 1
 ```
 
 Compare forces across step sizes, iteration counts and mesh densities.
 Similar deflection alone can hide large differences in impulse. This is
 a numerical convergence check. Physical material calibration and comparison
 with measured forces remain open.
+
+Set `Sheet(..., warm_start=1.)` to seed the stretch and bending solve with
+the previous step's constraint forces. The displacement prediction scales
+with the square of the current timestep. Fractions between 0 and 1 damp
+the prediction. The default is 0. Compare against a refined solve for
+rapidly changing loads. Call `sheet.clear_forces()` after discontinuous
+state edits. A warm-started simulation has history beyond positions and
+velocities.
 
 ## Air and liquid
 
