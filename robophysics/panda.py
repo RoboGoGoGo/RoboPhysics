@@ -1,7 +1,6 @@
 """Torque-controlled Panda manipulation with explicit, restorable state."""
 
 import copy
-from importlib.util import find_spec
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -17,13 +16,8 @@ HOME = (0.0, -np.pi / 4, 0.0, -3 * np.pi / 4, 0.0, np.pi / 2, np.pi / 4, 0.038, 
 EFFORT = np.array([80.0] * 4 + [12.0] * 3 + [20.0] * 2)
 
 
-def panda_xml(assets=None, *, visual=False):
-    """Assemble the two local robosuite MJCF trees. No model downloads."""
-    if assets is None:
-        spec = find_spec("robosuite")
-        if spec is None:
-            raise ImportError("Install robosuite or pass the path to models/assets")
-        assets = Path(spec.origin).parent / "models/assets"
+def panda_xml(assets, *, visual=False):
+    """Assemble arm and gripper trees from an explicit local asset directory."""
     root = ET.Element("mujoco", model="Panda")
     ET.SubElement(root, "compiler", angle="radian")
     library = ET.SubElement(root, "asset")

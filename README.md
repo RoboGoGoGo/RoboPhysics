@@ -50,10 +50,44 @@ offline review.
 
 ```sh
 uv run --script scripts/panda_pipeline.py audit runs/choice/episodes --replay
+uv run --script scripts/panda_pipeline.py verify runs/choice --factor 2 --workers 4
 uv run --script scripts/panda_pipeline.py train runs/choice/episodes runs/second.json
 uv run --script scripts/panda_pipeline.py evaluate runs/choice/episodes runs/second.json runs/second-eval
 uv run --script scripts/panda_pipeline.py review runs/choice/episodes runs/second-eval runs/second.html
 ```
+
+### Timestep sensitivity
+
+On `run` or `collect`, choose `--physics-hz 500` (default), `1000` or
+`2000`. The camera and Cartesian setpoints stay at 25 Hz. Joint feedback
+and contact impulses update on every physics step. Changing frequency
+requires a new collection directory.
+
+`verify` reproduces held-out actions from the checkpoint and a fresh camera
+frame, checks all state and sensor channels, then runs the same commands
+with two or four times as many physics steps. It writes
+`evaluation/refinement-2x.json` or `evaluation/refinement-4x.json`. Check
+position, rotation and pad load differences even when task results agree.
+For the two-package run above all 80 verdicts agreed at 500 and 1000 Hz,
+with a maximum position difference of 0.38 mm. A separate single-package
+run (seed 9600, rigid pads, eight training and four test layouts, 128 px)
+had a 40.1 mm difference in a failed baseline placement at 500 versus
+2000 Hz. Running the same seed with compliant pads reduced this difference
+to 3.9 mm. All 24 action sequences and first images matched across the
+following runs. Each cell shows the largest package position difference
+over time and across 12 trials per controller.
+
+| Contact model | Physics rates (Hz) | Image-blind mean | RGB policy |
+| --- | ---: | ---: | ---: |
+| Rigid | 500 and 2000 | 40.09 mm | 0.61 mm |
+| Rigid | 1000 and 2000 | 33.84 mm | 0.26 mm |
+| Compliant | 500 and 2000 | 3.88 mm | 0.52 mm |
+
+All verdicts matched within each row. Peak changes in the RGB policy's
+40 ms mean finger loads increased from 0.62 N to 1.93 N with compliance
+at 500 versus 2000 Hz. These checks quantify numerical sensitivity within
+RoboPhysics. A smaller position difference does not establish physical
+accuracy or justify using the predicted forces as hardware labels.
 
 ### Native camera
 

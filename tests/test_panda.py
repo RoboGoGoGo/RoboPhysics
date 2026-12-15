@@ -16,9 +16,9 @@ class PandaIntegration(unittest.TestCase):
 
         from robophysics.arm import Arm
         from robophysics.articulation import Articulation
-        from robophysics.panda import panda_xml
+        from scripts.panda_reference import reference_xml
 
-        xml = panda_xml()
+        xml = reference_xml()
         ref = mj.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"))
         native = Panda().articulation
         for data in (native, Articulation.from_mjcf(xml)):

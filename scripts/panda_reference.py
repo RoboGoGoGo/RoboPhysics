@@ -13,6 +13,7 @@
 import json
 import os
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -27,10 +28,16 @@ import numpy as np
 from robophysics.panda import Panda, panda_xml
 
 
+def reference_xml(assets=None):
+    if assets is None:
+        assets = Path(find_spec("robosuite").origin).parent / "models/assets"
+    return panda_xml(assets)
+
+
 def simulate(env, actions):
     from benchmarks.panda import reference_model
 
-    xml = panda_xml(env.assets)
+    xml = reference_xml(env.assets)
     model = mj.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"))
     ref, data = reference_model(
         xml,
@@ -114,7 +121,7 @@ def compare(path):
     actual = {(r["case"], r["goal"], r["policy"]) for r in report["trials"]}
     if actual != expected or len(actual) != len(report["trials"]):
         raise ValueError("Missing, duplicated or unexpected comparison trial")
-    env = Panda()
+    env = Panda(dt=config["dt"], substeps=config["substeps"])
     comparisons = []
     for row in report["trials"]:
         name, goal, policy = row["case"], row["goal"], row["policy"]
