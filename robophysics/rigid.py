@@ -10,6 +10,7 @@ from ._collision import manifold, overlapping_pairs
 from ._math import _cross, _dot
 from .arm import _array
 from .contact import _jacobian, _prepare_step
+from .liquid import _Solids
 
 _CORNERS = np.array(list(product((-1.0, 1.0), repeat=3)))
 _IDENTITY = np.eye(3)
@@ -204,6 +205,8 @@ def step(
     iterations=32,
     force=(0, 0, 0),
     torque=(0, 0, 0),
+    liquid=None,
+    tank_origin=(0.0, 0.0, 0.0),
 ):
     """Advance an arm and one dynamic body. Return new q, v and active impacts."""
     return step_scene(
@@ -222,6 +225,8 @@ def step(
         iterations=iterations,
         forces=[force],
         torques=[torque],
+        liquid=liquid,
+        tank_origin=tank_origin,
     )
 
 
@@ -242,6 +247,8 @@ def step_scene(
     iterations=32,
     forces=None,
     torques=None,
+    liquid=None,
+    tank_origin=(0.0, 0.0, 0.0),
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -282,6 +289,20 @@ def step_scene(
         velocity[start : start + 3] = body.velocity + dt * (arm.gravity + forces[i] / body.mass)
         velocity[start + 3 : start + 6] = inv_I @ (body.angular_momentum + dt * torques[i])
         inertia.append(inv_I)
+    if liquid is not None:
+        origin = _array(tank_origin, (3,))
+        solids = _Solids(
+            np.stack([b.position for b in bodies]) - origin,
+            np.stack([b.rotation for b in bodies]),
+            np.stack([b.half if b.radius is None else np.zeros(3) for b in bodies]),
+            np.array([0.0 if b.radius is None else b.radius for b in bodies], dtype=float),
+            np.array([1.0 / b.mass for b in bodies]),
+            np.stack(inertia),
+            velocity[n:].reshape(count, 6),
+            np.zeros((count, 6)),
+        )
+        reaction = c.liquid_impulses(liquid, dt, origin, solids)
+        velocity[:n] = c.dq / dt
     rows = []
 
     def add(index, point, normal, gap, friction, receiver, other=None):
@@ -420,6 +441,8 @@ def step_scene(
     )
     if not np.isfinite(velocity).all():
         raise FloatingPointError("Invalid contact response")
+    if liquid is not None:
+        liquid._commit(reaction, solids.impulses)
     for i, body in enumerate(bodies):
         start = n + 6 * i
         body._advance(velocity[start : start + 3], velocity[start + 3 : start + 6], dt)

@@ -1,11 +1,12 @@
 """Free-surface weakly compressible liquid with quadratic APIC grid transfers."""
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 
 from ._backend import njit
-from ._math import _dot
+from ._math import _cross, _dot, _mv
 
 
 @dataclass(frozen=True)
@@ -60,8 +61,63 @@ def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity):
                         node[a] += w * (mass * v[p, a] + _dot(affine[a], r))
 
 
+class _Solids(NamedTuple):
+    centers: np.ndarray
+    rotations: np.ndarray
+    half: np.ndarray
+    radii: np.ndarray
+    inv_mass: np.ndarray
+    inv_inertia: np.ndarray
+    velocity: np.ndarray
+    impulses: np.ndarray
+
+
 @njit(cache=True)
-def _project(grid, dx, dt, gravity, boundaries, mobility, bed_drag):
+def _solid_contact(node, point, solids):
+    for b in range(len(solids.centers)):
+        center = solids.centers[b]
+        r = (point[0] - center[0], point[1] - center[1], point[2] - center[2])
+        if solids.radii[b] > 0.0:
+            dist2 = _dot(r, r)
+            if dist2 >= solids.radii[b] ** 2 or dist2 < 1e-24:
+                continue
+            d = np.sqrt(dist2)
+            normal = (r[0] / d, r[1] / d, r[2] / d)
+        else:
+            R = solids.rotations[b]
+            local = _mv(R.T, r)
+            gap = np.inf
+            face = 0
+            for k in range(3):
+                clearance = solids.half[b, k] - abs(local[k])
+                if clearance < gap:
+                    gap = clearance
+                    face = k
+            if gap <= 0.0:
+                continue
+            sign = 1.0 if local[face] >= 0 else -1.0
+            normal = (sign * R[0, face], sign * R[1, face], sign * R[2, face])
+        # Project the relative normal velocity including the lever arm
+        # of this grid node. Update the body before the next node sees it.
+        v = solids.velocity[b]
+        moment = _cross(r, normal)
+        speed = _dot(node, normal) - _dot(v, normal) - _dot(v[3:], moment)
+        if speed >= 0.0:
+            continue
+        spin = _mv(solids.inv_inertia[b], moment)
+        inverse = 1.0 / node[3] + solids.inv_mass[b] + _dot(moment, spin)
+        impulse = speed / inverse
+        for k in range(3):
+            linear = impulse * normal[k]
+            node[k] -= linear / node[3]
+            v[k] += linear * solids.inv_mass[b]
+            v[k + 3] += impulse * spin[k]
+            solids.impulses[b, k] += linear
+            solids.impulses[b, k + 3] += impulse * moment[k]
+
+
+@njit(cache=True)
+def _project(grid, dx, dt, gravity, boundaries, mobility, bed_drag, solids):
     # A one-node halo keeps the quadratic basis complete at the tank walls.
     reaction = np.zeros((len(boundaries), 3))
     for i in range(grid.shape[0]):
@@ -98,6 +154,8 @@ def _project(grid, dx, dt, gravity, boundaries, mobility, bed_drag):
                         reaction[b, a] += impulse
                         for d in range(len(mobility)):
                             boundaries[d // 3, 4 + d % 3] += mobility[d, 3 * b + a] * impulse
+                if solids is not None:
+                    _solid_contact(node, ((i - 1) * dx, (j - 1) * dx, (k - 1) * dx), solids)
                 if k <= 1 and bed_drag:
                     # Integrate du/dt = -C |u| u / dx at bed nodes.
                     speed = np.sqrt(node[0] ** 2 + node[1] ** 2)
@@ -190,6 +248,8 @@ class Liquid:
         self.gradient = np.zeros((len(self.x), 3, 3))
         self.ratio = np.ones(len(self.x))
         self._buffers = tuple(np.empty_like(a) for a in self._state())
+        self.body_impulses = np.zeros((0, 6))
+        self.boundary_impulses = np.zeros((0, 3))
         self._validate()
 
     def _state(self):
@@ -210,13 +270,21 @@ class Liquid:
         """Advance one step and return the reaction impulse on each boundary."""
         return self._advance(dt, gravity, boundaries, np.empty((0, 0)))
 
-    def _advance(self, dt, gravity, boundaries, mobility):
+    def _advance(self, dt, gravity, boundaries, mobility, solids=None):
         self._validate()
         g = np.asarray(gravity, dtype=float)
         if not np.isfinite(dt) or dt <= 0 or g.shape != (3,) or not np.isfinite(g).all():
             raise ValueError("Invalid timestep or gravity")
         data = np.empty((len(boundaries), 7))
         peak = np.linalg.norm(self.v, axis=1).max()
+        if solids is not None:
+            reach = np.maximum(solids.radii, np.linalg.norm(solids.half, axis=1))
+            speeds = np.linalg.norm(solids.velocity[:, :3], axis=1) + reach * np.linalg.norm(
+                solids.velocity[:, 3:], axis=1
+            )
+            if not np.isfinite(speeds).all():
+                raise ValueError("Invalid rigid motion")
+            peak = max(peak, speeds.max())
         for i, b in enumerate(boundaries):
             if len(b.center) != 3 or len(b.velocity) != 3:
                 raise ValueError("Expected three-component center and velocity")
@@ -240,10 +308,17 @@ class Liquid:
             self.density * self.sound_speed**2,
             self.density * self.viscosity,
         )
-        reaction = _project(self._grid, self.dx, dt, g, data, mobility, self.bed_drag)
+        reaction = _project(self._grid, self.dx, dt, g, data, mobility, self.bed_drag, solids)
         peak = _gather(self._grid, self.x, self.ratio, self.dx, dt, *self._buffers)
         if dt * (self.sound_speed + peak) > 0.4 * self.dx:
             raise FloatingPointError("Flow accelerated beyond stability limit. Reduce dt")
+        if solids is None:
+            self._commit(reaction, np.empty((0, 6)))
+        return reaction
+
+    def _commit(self, reaction, impulses):
+        # The rigid solver defers publication until its contact solve succeeds.
         for dest, src in zip(self._state(), self._buffers, strict=True):
             dest[:] = src
-        return reaction
+        self.boundary_impulses = reaction.copy()
+        self.body_impulses = impulses

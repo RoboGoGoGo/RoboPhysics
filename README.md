@@ -453,6 +453,23 @@ This coupling uses frictionless normal response and one grid pass. Optional
 joint stops and dry friction are applied afterward. The sheet and particle
 liquid currently advance in separate solves.
 
+Pass `liquid=water, tank_origin=origin` to `rigid.step` or
+`rigid.step_scene` to include free spheres and oriented boxes alongside
+the robot. A single call advances all three systems. The origin locates
+the tank's lower corner in world coordinates. Use the liquid timestep
+limit, including the rim speed of rotating boxes. Grid nodes inside each
+solid exchange normal impulses using its mass, lever arm and world inertia.
+The dry contacts and joint constraints act on the resulting velocities.
+Liquid tank walls only confine material points. Supply `floor` separately
+for rigid support and keep solids clear of the lateral tank bounds.
+
+After a successful step, `water.body_impulses` has one row per free body,
+with linear impulse in N s and angular impulse about its center in N m s.
+`water.boundary_impulses` gives the linear impulse on each robot sphere.
+These measurements exclude dry contacts. Use geometry several cells thick
+and start outside the water. This split update can miss thin surfaces or
+leave residual penetration. Verify load and liquid volume under refinement.
+
 Choose `dt` so that `(sound_speed + max_speed) * dt / dx` stays below 0.4
 and `viscosity * dt / dx**2` stays below 0.08. These are stability guards.
 The artificial sound speed controls compressibility and computational cost.

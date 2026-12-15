@@ -222,7 +222,7 @@ class _Constraints:
         self.cap = frictionloss * dt**2
         self.rows = []
 
-    def liquid_impulses(self, liquid, dt, tank_origin):
+    def liquid_impulses(self, liquid, dt, tank_origin, solids=None):
         # A grid impulse on any probe changes the velocity of every other
         # probe on the same kinematic tree through J M^-1 J^T.
         J = np.empty((3 * len(self.spheres), len(self.dq)))
@@ -236,7 +236,7 @@ class _Constraints:
                 Boundary(tuple(center - tank_origin), sphere.radius, tuple(jac @ self.dq / dt))
             )
         response = self.inv @ J.T
-        impulses = liquid._advance(dt, self.arm.gravity, boundaries, J @ response)
+        impulses = liquid._advance(dt, self.arm.gravity, boundaries, J @ response, solids)
         self.dq += dt * (response @ impulses.ravel())
         return impulses
 
