@@ -255,6 +255,76 @@ def step_scene(
     Body order determines impact indices. Forces and torques are world-space [bodies,3].
     An effort callback receives the current mass, bias, origins and rotations.
     """
+    q, c = _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss)
+    return _integrate(
+        arm,
+        q,
+        c,
+        arm.gravity,
+        dt,
+        bodies,
+        floor,
+        floor_friction,
+        slip_speed,
+        iterations,
+        forces,
+        torques,
+        liquid,
+        tank_origin,
+    )
+
+
+def step_bodies(
+    bodies,
+    dt,
+    *,
+    gravity=(0.0, 0.0, -9.81),
+    floor=-np.inf,
+    floor_friction=0.5,
+    iterations=64,
+    forces=None,
+    torques=None,
+    liquid=None,
+    tank_origin=(0.0, 0.0, 0.0),
+):
+    """Advance free bodies, optionally with liquid. Return the dry contact impulses."""
+    if not np.isfinite(dt) or dt <= 0:
+        raise ValueError("Expected a positive finite timestep")
+    _, _, contacts = _integrate(
+        None,
+        np.empty(0),
+        None,
+        _array(gravity, (3,)),
+        dt,
+        bodies,
+        floor,
+        floor_friction,
+        0.0,
+        iterations,
+        forces,
+        torques,
+        liquid,
+        tank_origin,
+    )
+    return contacts
+
+
+def _integrate(
+    arm,
+    q,
+    c,
+    gravity,
+    dt,
+    bodies,
+    floor,
+    floor_friction,
+    slip_speed,
+    iterations,
+    forces,
+    torques,
+    liquid,
+    tank_origin,
+):
     bodies = tuple(bodies)
     count = len(bodies)
     if count == 0 or len({id(b) for b in bodies}) != count:
@@ -269,14 +339,16 @@ def step_scene(
         or floor_friction < 0
     ):
         raise ValueError("Invalid rigid contact settings")
-    q, c = _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss)
+    spheres = c.spheres if c is not None else ()
+    joint_inv = c.inv if c is not None else np.empty((0, 0))
     transition = np.broadcast_to(np.asarray(slip_speed, dtype=float), q.shape).copy()
     if not np.isfinite(transition).all() or np.any(transition < 0):
         raise ValueError("Expected nonnegative friction transition speeds")
     n = len(q)
     width = n + 6 * count
     velocity = np.empty(width)
-    velocity[:n] = c.dq / dt
+    if c is not None:
+        velocity[:n] = c.dq / dt
     inertia = []
     for i, body in enumerate(bodies):
         for value in (body.position, body.velocity, body.angular_momentum):
@@ -286,7 +358,7 @@ def step_scene(
             raise ValueError("Invalid body orientation")
         inv_I = body._inverse_inertia()
         start = n + 6 * i
-        velocity[start : start + 3] = body.velocity + dt * (arm.gravity + forces[i] / body.mass)
+        velocity[start : start + 3] = body.velocity + dt * (gravity + forces[i] / body.mass)
         velocity[start + 3 : start + 6] = inv_I @ (body.angular_momentum + dt * torques[i])
         inertia.append(inv_I)
     if liquid is not None:
@@ -301,20 +373,23 @@ def step_scene(
             velocity[n:].reshape(count, 6),
             np.zeros((count, 6)),
         )
-        reaction = c.liquid_impulses(liquid, dt, origin, solids)
-        velocity[:n] = c.dq / dt
+        if c is None:
+            reaction = liquid._advance(dt, gravity, (), joint_inv, solids)
+        else:
+            reaction = c.liquid_impulses(liquid, dt, origin, solids)
+            velocity[:n] = c.dq / dt
     rows = []
 
     def add(index, point, normal, gap, friction, receiver, other=None):
         J = np.zeros((3, width))
         pad_table = receiver is None
         if index is not None:
-            link = int(c.spheres[index].body)
+            link = int(spheres[index].body)
             J[:, :n] = -_jacobian(arm, c.origins, c.rotations, link, point)
         if pad_table:
             J *= -1.0
             projected = normal @ J[:, :n]
-            if projected @ c.inv @ projected < 1e-14:
+            if projected @ joint_inv @ projected < 1e-14:
                 return
         else:
             for idx, sign in ((receiver, 1.0), (other, -1.0)):
@@ -355,14 +430,14 @@ def step_scene(
                 ]
             for point in points:
                 add(None, point, up, point[2] - floor, floor_friction, j)
-    if c.spheres:
+    if spheres:
         points, active = _possible_contacts(
             arm,
             c.origins,
             c.rotations,
-            np.array([s.body for s in c.spheres], dtype=np.int64),
-            np.array([s.center for s in c.spheres], dtype=float),
-            np.array([s.radius for s in c.spheres], dtype=float),
+            np.array([s.body for s in spheres], dtype=np.int64),
+            np.array([s.center for s in spheres], dtype=float),
+            np.array([s.radius for s in spheres], dtype=float),
             np.array([b.position for b in bodies]),
             np.array(
                 [b.radius if b.radius is not None else np.linalg.norm(b.half) for b in bodies]
@@ -371,7 +446,7 @@ def step_scene(
             dt,
             floor,
         )
-    for i, s in enumerate(c.spheres):
+    for i, s in enumerate(spheres):
         center = points[i]
         if active[i, -1]:
             add(i, center - up * s.radius, up, center[2] - s.radius - floor, s.friction, None)
@@ -405,7 +480,7 @@ def step_scene(
     jac = np.array([row[5] for row in rows], dtype=float).reshape(-1, 3, width)
     response = np.empty((len(rows), width, 3))
     jt = jac.transpose(0, 2, 1)
-    response[:, :n] = c.inv @ jt[:, :n]
+    response[:, :n] = joint_inv @ jt[:, :n]
     for i, body in enumerate(bodies):
         start = n + 6 * i
         response[:, start : start + 3] = jt[:, start : start + 3] / body.mass
@@ -419,7 +494,7 @@ def step_scene(
     kt[kt < 1e-14] = np.inf
     targets = np.array([row[3] for row in rows])
     mu = np.array([row[4] for row in rows])
-    if c.bounds is None:
+    if c is None or c.bounds is None:
         lower, upper = np.full(n, -np.inf), np.full(n, np.inf)
     else:
         lower, upper = c.bounds.T / dt
@@ -432,10 +507,10 @@ def step_scene(
         mu,
         kn,
         kt,
-        c.inv,
+        joint_inv,
         lower,
         upper,
-        c.cap / dt,
+        c.cap / dt if c is not None else np.empty(0),
         transition,
         iterations,
     )

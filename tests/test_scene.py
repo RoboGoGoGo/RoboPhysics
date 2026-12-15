@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 from test_rigid import jaws
 
-from robophysics.rigid import Body, step_scene
+from robophysics.rigid import Body, step_bodies, step_scene
 
 
 def advance(objects, dt=0.001, floor=-np.inf, **options):
@@ -17,6 +17,22 @@ def cube(center, mass=0.2):
 
 
 class SceneTests(unittest.TestCase):
+    def test_unactuated_stack_and_external_load(self):
+        boxes = [cube([0.0, 0.0, 0.02]), cube([0.0, 0.0, 0.06])]
+        for _ in range(40):
+            hits = step_bodies(
+                boxes,
+                0.001,
+                gravity=(0.0, 0.0, -10.0),
+                floor=0.0,
+                forces=[[0.0, 0.0, 0.0], [0.0, 0.0, -2.0]],
+            )
+        loads = [sum(h.impulse[2] for h in hits if h.body == i) / 0.001 for i in range(2)]
+        np.testing.assert_allclose(loads, [6.0, 4.0], rtol=0.001)
+        for dt in (-1.0, np.inf, 0.0):
+            with self.assertRaises(ValueError):
+                step_bodies(boxes, dt)
+
     def test_inelastic_impacts_in_both_orders(self):
         for shape_a, shape_b in (("sphere", "sphere"), ("box", "sphere"), ("box", "box")):
             for reverse in (False, True):

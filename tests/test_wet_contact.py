@@ -5,7 +5,7 @@ from test_liquid import block
 from test_rigid import jaws
 
 from robophysics.contact import Sphere
-from robophysics.rigid import Body, step_scene
+from robophysics.rigid import Body, step_bodies, step_scene
 
 
 def advance(water, bodies, *, pads=(), origin=(0.0, 0.0, 0.0), dt=0.0002):
@@ -23,6 +23,17 @@ def advance(water, bodies, *, pads=(), origin=(0.0, 0.0, 0.0), dt=0.0002):
 
 
 class WetContact(unittest.TestCase):
+    def test_no_robot_matches_decoupled_arm(self):
+        a, b = block(), block()
+        x, y = [Body(0.004, [0.02, 0.045, 0.045], radius=0.025) for _ in range(2)]
+        x.velocity[0] = y.velocity[0] = 0.2
+        for _ in range(10):
+            advance(a, [x])
+            step_bodies([y], 0.0002, gravity=(0.0, 0.0, 0.0), liquid=b)
+        np.testing.assert_array_equal(x.position, y.position)
+        np.testing.assert_array_equal(a.x, b.x)
+        np.testing.assert_array_equal(a.body_impulses, b.body_impulses)
+
     def test_sphere_displaces_liquid_without_spin(self):
         water = block()
         b = Body(0.004, [0.02, 0.045, 0.045], radius=0.025)

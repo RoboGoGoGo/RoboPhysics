@@ -194,6 +194,12 @@ with clipped faces and edge contacts. Contacts use the current geometry
 and predicted normal motion. Fast grazing impacts can still be missed.
 Check timestep and solver iteration convergence for the intended load.
 
+For scenes without a robot, use `step_bodies(bodies, dt, gravity=(0,0,-9.81))`.
+It advances the free bodies in place and returns the list of contact impulses.
+The same floor, forces, torques, liquid and tank origin options apply.
+The free-body call defaults to 64 iterations for stacked loads. The
+articulated solver defaults to 32, and the Panda environment uses 24.
+
 For feedback control, pass a callable as `effort`. It receives the current
 mass matrix, bias vector, link origins and rotation matrices in that order.
 Treat these arrays as read-only and return a finite vector of joint efforts.
@@ -469,6 +475,15 @@ with linear impulse in N s and angular impulse about its center in N m s.
 These measurements exclude dry contacts. Use geometry several cells thick
 and start outside the water. This split update can miss thin surfaces or
 leave residual penetration. Verify load and liquid volume under refinement.
+
+`python -m benchmarks.impact` measures the entry of a 64 g box into a
+64 g water column over 30 ms in zero gravity, starting 10 mm apart at
+1 m/s relative speed. At eight cells per width the peak volume drift fell
+from 7.24% at 125 µs to 2.20% at 31.25 µs. The final box velocity changed
+from 0.705 to 0.693 m/s. Across all nine grid and timestep combinations,
+peak linear momentum error stayed below 1e-14 N s. The velocity and volume
+errors remain sensitive to resolution. This is a numerical refinement
+check without measured impact loads.
 
 Choose `dt` so that `(sound_speed + max_speed) * dt / dx` stays below 0.4
 and `viscosity * dt / dx**2` stays below 0.08. These are stability guards.
