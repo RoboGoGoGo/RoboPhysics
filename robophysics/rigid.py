@@ -133,6 +133,7 @@ class Impact:
 @njit(cache=True)
 def _solve(
     v,
+    columns,
     J,
     response,
     normals,
@@ -151,24 +152,31 @@ def _solve(
     impulses = np.zeros((len(J), 3))
     dry = np.zeros(len(dry_cap))
     stops = np.zeros(len(dry_cap))
+    local = np.empty(J.shape[2]) if len(columns) else v
     for _ in range(iterations):
         for i in range(len(J)):
+            if len(columns):
+                for k in range(len(local)):
+                    local[k] = v[columns[i, k]]
             n, old = normals[i], impulses[i]
-            relative = J[i] @ v
+            relative = J[i] @ local
             pn = _dot(old, n)
             next_pn = max(0.0, pn + (target[i] - _dot(relative, n)) / normal_k[i])
             if next_pn == 0.0 and pn == 0.0:
                 continue
             change = (next_pn - pn) * n
-            v += response[i] @ change
-            slip = J[i] @ v
+            local += response[i] @ change
+            slip = J[i] @ local
             tangent = old - pn * n
             trial = tangent - (slip - _dot(slip, n) * n) / tangent_k[i]
             limit = mu[i] * next_pn
             length = np.sqrt(_dot(trial, trial))
             if length > limit:
                 trial *= limit / length
-            v += response[i] @ (trial - tangent)
+            local += response[i] @ (trial - tangent)
+            if len(columns):
+                for k in range(len(local)):
+                    v[columns[i, k]] = local[k]
             impulses[i] = next_pn * n + trial
         for j in range(len(dry)):
             if dry_cap[j] > 0:
@@ -378,10 +386,14 @@ def _integrate(
         else:
             reaction = c.liquid_impulses(liquid, dt, origin, solids)
             velocity[:n] = c.dq / dt
+    # Each row couples the articulated tree to at most two free bodies.
+    # Keep direct velocity access for small scenes where the widths coincide.
+    row_width = n + 6 * min(2, count)
+    sparse = width > row_width
     rows = []
 
     def add(index, point, normal, gap, friction, receiver, other=None):
-        J = np.zeros((3, width))
+        J = np.zeros((3, row_width))
         pad_table = receiver is None
         if index is not None:
             link = int(spheres[index].body)
@@ -392,14 +404,24 @@ def _integrate(
             if projected @ joint_inv @ projected < 1e-14:
                 return
         else:
-            for idx, sign in ((receiver, 1.0), (other, -1.0)):
+            for slot, (idx, sign) in enumerate(((receiver, 1.0), (other, -1.0))):
                 if idx is None:
                     continue
-                start = n + 6 * idx
+                start = n + 6 * (slot if sparse else idx)
                 J[:, start : start + 3] = _IDENTITY * sign
                 J[:, start + 3 : start + 6] = -sign * _skew(point - bodies[idx].position)
-        if gap > 1e-7 and gap + dt * (normal @ J @ velocity) > 0:
-            return
+        if gap > 1e-7:
+            if sparse:
+                projected = normal @ J
+                speed = projected[:n] @ velocity[:n]
+                for slot, idx in enumerate((receiver, other)):
+                    if idx is not None:
+                        a, b = n + 6 * slot, n + 6 * idx
+                        speed += projected[a : a + 6] @ velocity[b : b + 6]
+            else:
+                speed = normal @ J @ velocity
+            if gap + dt * speed > 0:
+                return
         target = (-gap if gap > 0 else 0.2 * max(0.0, -gap - 1e-7)) / dt
         material = floor_friction if pad_table else bodies[receiver].friction
         rows.append(
@@ -477,14 +499,33 @@ def _integrate(
             ):
                 add(None, point, normal, gap, bodies[i].friction, j, i)
 
-    jac = np.array([row[5] for row in rows], dtype=float).reshape(-1, 3, width)
-    response = np.empty((len(rows), width, 3))
+    jac = np.array([row[5] for row in rows], dtype=float).reshape(-1, 3, row_width)
+    response = np.empty((len(rows), row_width, 3))
     jt = jac.transpose(0, 2, 1)
     response[:, :n] = joint_inv @ jt[:, :n]
-    for i, body in enumerate(bodies):
+    if sparse:
+        # Unused slots have zero Jacobians. Assign distinct valid indices so
+        # scattering a zero update never overwrites an active body's velocity.
+        first = np.array([r[7] if r[7] is not None else 0 for r in rows], dtype=np.int64)
+        second = np.array([r[8] if r[8] is not None else -1 for r in rows], dtype=np.int64)
+        second = np.where(second < 0, (first + 1) % count, second)
+        columns = np.empty((len(rows), row_width), dtype=np.int64)
+        columns[:, :n] = np.arange(n)
+        masses = np.array([b.mass for b in bodies])
+        inertia = np.stack(inertia)
+        slots = (first, second)
+    else:
+        columns = np.empty((0, 0), dtype=np.int64)
+        slots = range(count)
+    for i, ids in enumerate(slots):
         start = n + 6 * i
-        response[:, start : start + 3] = jt[:, start : start + 3] / body.mass
-        response[:, start + 3 : start + 6] = inertia[i] @ jt[:, start + 3 : start + 6]
+        if sparse:
+            columns[:, start : start + 6] = n + 6 * ids[:, None] + np.arange(6)
+            mass = masses[ids, None, None]
+        else:
+            mass = bodies[i].mass
+        response[:, start : start + 3] = jt[:, start : start + 3] / mass
+        response[:, start + 3 : start + 6] = inertia[ids] @ jt[:, start + 3 : start + 6]
 
     # The inverse mass is block diagonal. Only the per-body response is stored.
     K = jac @ response
@@ -500,6 +541,7 @@ def _integrate(
         lower, upper = c.bounds.T / dt
     impulses = _solve(
         velocity,
+        columns,
         jac,
         response,
         normals,

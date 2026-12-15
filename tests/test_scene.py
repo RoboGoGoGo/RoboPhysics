@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 from test_rigid import jaws
 
+from robophysics.contact import Sphere
 from robophysics.rigid import Body, step_bodies, step_scene
 
 
@@ -17,6 +18,38 @@ def cube(center, mass=0.2):
 
 
 class SceneTests(unittest.TestCase):
+    def test_sparse_pad_contact_uses_correct_body_in_large_scene(self):
+        def pinch(size, index):
+            bodies = [cube([i + 1.0, 0.0, 0.0]) for i in range(size)]
+            b = cube([0.0, 0.0, 0.0])
+            bodies[index] = b
+            pads = [Sphere(i, (0.0, 0.0, 0.0), 0.005) for i in (1, 2)]
+            q, v = [-0.025, 0.025], [0.0, 0.0]
+            for _ in range(10):
+                q, v, hits = step_scene(jaws(), q, v, [3.0, -3.0], 0.001, bodies, pads)
+            self.assertEqual([h.body for h in hits], [index, index])
+            for other in bodies:
+                if other is not b:
+                    np.testing.assert_allclose(other.velocity, [0.0, 0.0, -0.0981], atol=1e-14)
+            return np.r_[q, v, b.position, b.velocity, b.angular_momentum]
+
+        np.testing.assert_allclose(pinch(17, 16), pinch(1, 0), atol=1e-12)
+
+    def test_sparse_off_center_pair_and_free_flight(self):
+        def run(extra):
+            a = cube([0.0, 0.0, 0.0], 0.13)
+            b = Body(0.27, [0.041, 0.01, 0.0], radius=0.02)
+            b.velocity[0] = -2.0
+            bodies = [a] + extra + [b]
+            hits = advance(bodies)
+            self.assertEqual(len(hits), 1)
+            self.assertEqual((hits[0].body, hits[0].other), (len(bodies) - 1, 0))
+            return np.r_[a.velocity, b.velocity, a.angular_momentum, b.angular_momentum]
+
+        isolated = [cube([i + 1.0, 0.0, 0.0]) for i in range(12)]
+        np.testing.assert_allclose(run(isolated), run([]), atol=1e-12)
+        self.assertEqual(advance(isolated), [])
+
     def test_unactuated_stack_and_external_load(self):
         boxes = [cube([0.0, 0.0, 0.02]), cube([0.0, 0.0, 0.06])]
         for _ in range(40):

@@ -200,6 +200,11 @@ The same floor, forces, torques, liquid and tank origin options apply.
 The free-body call defaults to 64 iterations for stacked loads. The
 articulated solver defaults to 32, and the Panda environment uses 24.
 
+For more than two free bodies, each contact stores columns for the robot
+and at most two interacting solids. With a fixed robot, row storage grows
+linearly with active contacts. Dense clusters can still produce many
+candidate pairs. Broad phase and manifold generation run on CPU.
+
 For feedback control, pass a callable as `effort`. It receives the current
 mass matrix, bias vector, link origins and rotation matrices in that order.
 Treat these arrays as read-only and return a finite vector of joint efforts.
