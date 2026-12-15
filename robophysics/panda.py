@@ -9,7 +9,7 @@ import numpy as np
 
 from .arm import Arm, dynamics
 from .contact import Sphere, point_jacobian
-from .rigid import Body, step
+from .rigid import Body, step_scene
 
 HOME = (0.0, -np.pi / 4, 0.0, -3 * np.pi / 4, 0.0, np.pi / 2, np.pi / 4, 0.038, -0.038)
 EFFORT = np.array([80.0] * 4 + [12.0] * 3 + [20.0] * 2)
@@ -47,7 +47,7 @@ def panda_xml(assets=None, *, visual=False):
 
 
 class Panda:
-    """Nine actuated joints, a table and a free payload. All lengths in metres."""
+    """Nine actuated joints, a table and free bodies. All lengths in metres."""
 
     def __init__(self, assets=None, *, dt=0.002, substeps=20, iterations=24, floor=0.36):
         import mujoco as mj
@@ -73,31 +73,51 @@ class Panda:
         self.reset()
 
     def reset(
-        self, *, xy=(0.31, 0.0), half_extents=(0.016, 0.02, 0.025), mass=0.12, friction=0.65, q=HOME
+        self,
+        *,
+        xy=(0.31, 0.0),
+        half_extents=(0.016, 0.02, 0.025),
+        mass=0.12,
+        friction=0.65,
+        q=HOME,
+        extra_bodies=(),
     ):
-        self.payload = Body(
+        primary = Body(
             mass, [*xy, self.floor + half_extents[2]], half_extents=half_extents, friction=friction
         )
-        self.q = np.array(q, dtype=float)
-        self.v = np.zeros(9)
+        extras = tuple(extra_bodies)
+        if not all(isinstance(b, Body) for b in extras) or len(set(map(id, extras))) != len(extras):
+            raise ValueError("Expected distinct Body instances")
+        q = np.array(q, dtype=float)
         bounds = self.model.jnt_range
         if (
-            self.q.shape != (9,)
-            or not np.isfinite(self.q).all()
-            or np.any(self.q < bounds[:, 0])
-            or np.any(self.q > bounds[:, 1])
+            q.shape != (9,)
+            or not np.isfinite(q).all()
+            or np.any(q < bounds[:, 0])
+            or np.any(q > bounds[:, 1])
         ):
             raise ValueError("Initial joints outside limits")
+        self.bodies = (primary, *copy.deepcopy(extras))
+        self.q, self.v = q, np.zeros(9)
         self.ticks = 0
         self.last_forces = np.zeros(4)
+        self.body_forces = np.zeros((len(self.bodies), 4))
         return self.observe()
+
+    @property
+    def payload(self):
+        return self.bodies[0]
 
     def snapshot(self):
         """All mutable physical state for branching rollouts on this model."""
-        return copy.deepcopy((self.q, self.v, self.payload, self.ticks, self.last_forces))
+        return copy.deepcopy(
+            (self.q, self.v, self.bodies, self.ticks, self.last_forces, self.body_forces)
+        )
 
     def restore(self, state):
-        self.q, self.v, self.payload, self.ticks, self.last_forces = copy.deepcopy(state)
+        self.q, self.v, self.bodies, self.ticks, self.last_forces, self.body_forces = copy.deepcopy(
+            state
+        )
         return self.observe()
 
     def _center(self, pos, rot):
@@ -105,7 +125,7 @@ class Panda:
 
     def observe(self):
         _, _, pos, rot = dynamics(self.arm, self.q, self.v)
-        return {
+        obs = {
             "time": self.ticks * self.dt,
             "q": self.q.copy(),
             "v": self.v.copy(),
@@ -116,6 +136,11 @@ class Panda:
             "velocity": self.payload.velocity.copy(),
             "angular_momentum": self.payload.angular_momentum.copy(),
         }
+        if len(self.bodies) > 1:
+            for name in ("position", "rotation", "velocity", "angular_momentum"):
+                obs["body_" + name] = np.stack([getattr(b, name) for b in self.bodies])
+            obs["body_forces"] = self.body_forces.copy()
+        return obs
 
     def control(self, xyz, grip):
         """Cartesian setpoint plus signed closing force per finger. No payload access."""
@@ -148,17 +173,18 @@ class Panda:
             raise ValueError("Non-finite action")
         if mode == "cartesian" and abs(a[3]) > 20 or mode == "effort" and np.any(abs(a) > EFFORT):
             raise ValueError("Actuator limit exceeded")
-        impulses = np.zeros(4)
+        impulses = np.zeros_like(self.body_forces)
+        table = 0.0
         trace = np.empty((self.substeps, 9))
         for k in range(self.substeps):
             trace[k] = self.control(a[:3], a[3]) if mode == "cartesian" else a
-            self.q, self.v, hits = step(
+            self.q, self.v, hits = step_scene(
                 self.arm,
                 self.q,
                 self.v,
                 trace[k],
                 self.dt,
-                self.payload,
+                self.bodies,
                 self.pads,
                 floor=self.floor,
                 limits=self.model.jnt_range,
@@ -166,8 +192,17 @@ class Panda:
                 iterations=self.iterations,
             )
             for h in hits:
-                channel = 3 if h.pad_table else 2 if h.sphere is None else h.sphere // 3
-                impulses[channel] += h.impulse @ h.normal
+                normal = h.impulse @ h.normal
+                if h.pad_table:
+                    table += normal
+                elif h.other is not None:
+                    impulses[h.body, 3] += normal
+                    impulses[h.other, 3] += normal
+                else:
+                    channel = 2 if h.sphere is None else h.sphere // 3
+                    impulses[h.body, channel] += normal
             self.ticks += 1
-        self.last_forces = impulses / (self.dt * self.substeps)
+        self.body_forces = impulses / (self.dt * self.substeps)
+        self.last_forces[:3] = self.body_forces[0, :3]
+        self.last_forces[3] = table / (self.dt * self.substeps)
         return self.observe(), trace

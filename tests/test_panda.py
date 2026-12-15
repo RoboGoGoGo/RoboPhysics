@@ -4,6 +4,7 @@ from importlib.util import find_spec
 import numpy as np
 
 from robophysics.panda import Panda
+from robophysics.rigid import Body
 
 
 @unittest.skipUnless(find_spec("robosuite") and find_spec("mujoco"), "requires panda extra")
@@ -38,6 +39,56 @@ class PandaIntegration(unittest.TestCase):
             self.assertGreater(obs["forces"][2], 1.0)
             self.assertLess(np.linalg.norm(obs["forces"][:2]), 0.01)
             self.assertEqual(abs(obs["object"][1] - 0.095) < 0.01, success)
+
+    def test_both_packages_selectable_from_same_state(self):
+        env = Panda()
+        other = Body(0.12, [0.365, 0.0, 0.385], half_extents=(0.016, 0.02, 0.025), friction=0.65)
+        start = env.reset(xy=(0.265, 0.0), extra_bodies=[other])
+        state = env.snapshot()
+        other.position[:] = 0
+        for selected in (0, 1):
+            obs = env.restore(state)
+            np.testing.assert_array_equal(obs["body_position"], start["body_position"])
+            x = obs["body_position"][selected, 0]
+            for y, z, grip, n in [
+                (0.0, 0.385, -6.0, 16),
+                (0.0, 0.385, 12.0, 10),
+                (0.0, 0.465, 12.0, 12),
+                (0.1, 0.465, 12.0, 17),
+                (0.1, 0.386, 12.0, 12),
+                (0.1, 0.386, -7.0, 11),
+                (0.1, 0.47, -7.0, 14),
+            ]:
+                for _ in range(n):
+                    obs, _ = env.advance([x, y, z, grip])
+                    np.testing.assert_allclose(
+                        obs["body_position"][1 - selected],
+                        start["body_position"][1 - selected],
+                        atol=1e-4,
+                    )
+                    self.assertEqual(obs["body_forces"][1 - selected, :2].sum(), 0.0)
+                if n == 12 and y == 0.0:
+                    self.assertGreater(obs["body_position"][selected, 2], 0.445)
+                    self.assertGreater(obs["body_forces"][selected, :2].min(), 1.0)
+            np.testing.assert_allclose(obs["body_position"][selected], [x, 0.1, 0.385], atol=0.006)
+            self.assertGreater(obs["body_forces"][:, 2].min(), 1.0)
+            self.assertLess(np.linalg.norm(obs["body_velocity"]), 0.005)
+
+    def test_pair_load_and_branch_replay(self):
+        env = Panda()
+        stacked = Body(0.08, [0.31, 0.0, 0.435], half_extents=(0.016, 0.02, 0.025))
+        env.reset(extra_bodies=[stacked])
+        state = env.snapshot()
+        action = [0.31, 0.0, 0.5, 0.0]
+        obs, trace = env.advance(action)
+        np.testing.assert_allclose(obs["body_forces"][:, 3], 0.08 * 9.81, rtol=0.01)
+        np.testing.assert_allclose(obs["body_forces"][:, 2], [0.20 * 9.81, 0.0], rtol=0.01)
+        env.reset()
+        env.restore(state)
+        replay, repeat = env.advance(action)
+        for name in obs:
+            np.testing.assert_array_equal(obs[name], replay[name])
+        np.testing.assert_array_equal(trace, repeat)
 
     def test_invalid_effort_does_not_advance(self):
         env = Panda()

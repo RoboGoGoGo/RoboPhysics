@@ -195,6 +195,14 @@ Object pose and velocity are privileged simulator state. Snapshot and
 restore branch the full mutable state within the same model and settings.
 Contact proxies cover the finger pads. Other link geometry is visual only.
 
+`env.reset(extra_bodies=[...])` copies additional `Body` instances into
+the simulation. In a multi-object scene, observations also include
+`body_position`, `body_rotation`, `body_velocity`, `body_angular_momentum`
+and `body_forces` with the object index first. Index zero is the original
+payload. Each force row reports left pad, right pad, table support and
+summed normal load from other objects in newtons. The original `forces`
+array keeps its pad-table channel. Snapshots include all objects.
+
 ### Panda contact comparison
 
 Use the standalone Panda arm and Panda gripper XML files from robosuite.
