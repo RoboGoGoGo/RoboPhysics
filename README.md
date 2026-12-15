@@ -271,3 +271,40 @@ This compares a collapsing 0.25 kg column over 120 ms at several grid
 resolutions. The front is the 99th percentile of horizontal particle
 positions. Volume drift is computed from the particle volume ratios.
 Conservation and resolution checks provide numerical evidence only.
+
+### Comparison with measured liquid fronts
+
+The column benchmark uses the two aspect-ratio-two experiments from Figure 3
+of [Martin and Moyce (1952)](https://doi.org/10.1098/rsta.1952.0007) as
+[digitized by PySPH](https://raw.githubusercontent.com/pypr/pysph/1cd3dea9cfaac7d9f1bda2a2491ce4b42a31dbe5/pysph/examples/db_exp_data.py). Download the pinned source as data.
+The benchmark reads numeric literals without importing the file.
+
+```sh
+mkdir -p build
+curl -fsSL https://raw.githubusercontent.com/pypr/pysph/1cd3dea9cfaac7d9f1bda2a2491ce4b42a31dbe5/pysph/examples/db_exp_data.py -o build/column.txt
+python -m benchmarks.column build/column.txt
+python -m benchmarks.column build/column.txt --fit
+```
+
+The solver uses a thin transverse slice with free-slip side walls, an
+instantaneous release and a leading-edge estimate based on the furthest
+point plus half the initial point spacing. The score averages the absolute
+front-position error divided by the measured position at each observation.
+`--fit` chooses a dimensionless coefficient for quadratic bed drag using
+only the 28.575 mm column at eight cells per width. The same coefficient
+is then evaluated on both widths and all resolutions.
+
+| Column width | Cells per width | Free-slip error | Error with bed drag 0.05 |
+| --- | ---: | ---: | ---: |
+| 28.575 mm | 4 | 8.26% | 1.78% |
+| 28.575 mm | 8 | 11.94% | 3.20% |
+| 28.575 mm | 12 | 13.19% | 5.15% |
+| 57.15 mm | 4 | 8.19% | 10.22% |
+| 57.15 mm | 8 | 10.41% | 8.36% |
+| 57.15 mm | 12 | 11.24% | 5.92% |
+
+The fit is sensitive to resolution. At 12 cells per width on the larger
+column, peak particle-volume drift increased from 1.30% to 4.21% with
+the fitted coefficient. The coarsest grid also gave a worse front estimate
+on that column. The default remains `bed_drag=0`. Treat drag as an empirical
+approximation for a particular surface and resolution.

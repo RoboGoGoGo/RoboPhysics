@@ -61,7 +61,7 @@ def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity):
 
 
 @njit(cache=True)
-def _project(grid, dx, dt, gravity, boundaries, mobility):
+def _project(grid, dx, dt, gravity, boundaries, mobility, bed_drag):
     # A one-node halo keeps the quadratic basis complete at the tank walls.
     reaction = np.zeros((len(boundaries), 3))
     for i in range(grid.shape[0]):
@@ -98,6 +98,12 @@ def _project(grid, dx, dt, gravity, boundaries, mobility):
                         reaction[b, a] += impulse
                         for d in range(len(mobility)):
                             boundaries[d // 3, 4 + d % 3] += mobility[d, 3 * b + a] * impulse
+                if k <= 1 and bed_drag:
+                    # Integrate du/dt = -C |u| u / dx at bed nodes.
+                    speed = np.sqrt(node[0] ** 2 + node[1] ** 2)
+                    damping = 1 / (1 + bed_drag * speed * dt / dx)
+                    node[0] *= damping
+                    node[1] *= damping
                 index = i, j, k
                 for a in range(3):
                     if index[a] <= 1:
@@ -129,9 +135,15 @@ def _gather(grid, x, J, dx, dt, out_x, out_v, out_C, out_J):
                         for b in range(3):
                             grad[a, b] += contribution * r[b] * (4 / dx**2)
         for a in range(3):
-            out_x[p, a] = x[p, a] + dt * vel[a]
-            if not 0 <= out_x[p, a] <= (grid.shape[a] - 3) * dx:
-                raise FloatingPointError("Particle escaped the tank. Reduce dt")
+            # Quadratic interpolation samples interior nodes even exactly on
+            # the wall. Enforce the unilateral condition on material points too.
+            bound = (grid.shape[a] - 3) * dx
+            predicted = x[p, a] + dt * vel[a]
+            if not -0.4 * dx <= predicted <= bound + 0.4 * dx:
+                raise FloatingPointError("Excessive wall crossing. Reduce dt")
+            out_x[p, a] = min(bound, max(0.0, predicted))
+            if predicted != out_x[p, a]:
+                vel[a] = 0.0
         divergence = grad[0, 0] + grad[1, 1] + grad[2, 2]
         out_J[p] = J[p] * (1 + dt * divergence)
         if not 0.1 < out_J[p] < 10:
@@ -141,7 +153,7 @@ def _gather(grid, x, J, dx, dt, out_x, out_v, out_C, out_J):
 
 
 class Liquid:
-    """Equal-mass material points in a rectangular, free-slip tank."""
+    """Equal-mass material points in a rectangular tank with optional bed drag."""
 
     def __init__(
         self,
@@ -153,6 +165,7 @@ class Liquid:
         density=1000.0,
         sound_speed=10.0,
         viscosity=1e-6,
+        bed_drag=0.0,
     ):
         if (
             len(cells) != 3
@@ -160,9 +173,12 @@ class Liquid:
             or not np.isfinite([particle_volume, dx, density, sound_speed, viscosity]).all()
             or min(particle_volume, dx, density, sound_speed) <= 0
             or viscosity < 0
+            or not np.isfinite(bed_drag)
+            or bed_drag < 0
         ):
             raise ValueError("Invalid tank or material properties")
         self.dx = dx
+        self.bed_drag = bed_drag
         self.extent = np.array(cells) * dx
         self._grid = np.zeros(tuple(n + 3 for n in cells) + (4,))
         self.volume, self.density = particle_volume, density
@@ -224,7 +240,7 @@ class Liquid:
             self.density * self.sound_speed**2,
             self.density * self.viscosity,
         )
-        reaction = _project(self._grid, self.dx, dt, g, data, mobility)
+        reaction = _project(self._grid, self.dx, dt, g, data, mobility, self.bed_drag)
         peak = _gather(self._grid, self.x, self.ratio, self.dx, dt, *self._buffers)
         if dt * (self.sound_speed + peak) > 0.4 * self.dx:
             raise FloatingPointError("Flow accelerated beyond stability limit. Reduce dt")

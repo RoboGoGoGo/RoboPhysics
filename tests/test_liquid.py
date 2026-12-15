@@ -46,3 +46,18 @@ class LiquidTests(unittest.TestCase):
         water.x[0, 0] = -0.001
         with self.assertRaises(ValueError):
             water.step(0.0001)
+
+    def test_wall_interpolation(self):
+        water = Liquid([[0.04, 0.04, 0.0]], 0.005**3, (10, 10, 10), 0.01)
+        water.v[0] = [0.01, 0.0, -0.2]
+        water.step(0.0002)
+        self.assertEqual(water.x[0, 2], 0.0)
+        self.assertEqual(water.v[0, 2], 0.0)
+        self.assertAlmostEqual(water.v[0, 0], 0.01)
+
+    def test_bed_drag(self):
+        water = Liquid([[0.04, 0.04, 0.0]], 0.005**3, (10, 10, 10), 0.01, bed_drag=0.05)
+        water.v[0] = [0.1, -0.1, 0.0]
+        water.step(0.0002, gravity=(0, 0, 0))
+        self.assertTrue(0 < water.v[0, 0] < 0.1)
+        self.assertAlmostEqual(water.v[0, 0], -water.v[0, 1])
