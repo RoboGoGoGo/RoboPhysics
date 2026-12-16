@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ._geometry import _Geometry
 from .arm import dynamics
 from .camera import Pinhole
 from .mesh import TriangleMesh
@@ -13,71 +14,6 @@ _RED = (236, 55, 80)
 _GREEN = (26, 212, 74)
 _TABLE = (152, 156, 161)
 _LIGHT = np.array([0.45, -0.4, 1.0])
-
-
-class _Geometry:
-    """Pack indexed parts by rigid frame for batched transforms."""
-
-    def __init__(self):
-        self.vertices = []
-        self.faces = []
-        self.colors = []
-        self.frames = []
-        self.labels = []
-        self.count = 0
-
-    def add(self, frame, vertices, faces, color):
-        v = np.asarray(vertices, dtype=float)
-        self.vertices.append(v)
-        self.frames.append(np.full(len(v), frame, np.int32))
-        self.faces.append(np.array(faces, dtype=np.int32) + self.count)
-        self.count += len(v)
-        self.colors.append(np.tile(np.array(color, np.uint8), (len(faces), 1)))
-        self.labels.append(np.full(len(faces), frame, np.uint16))
-
-    def box(self, frame, center, half, color):
-        vertices = [(x, y, z) for z in (-1, 1) for y in (-1, 1) for x in (-1, 1)]
-        faces = []
-        for a, b, c, d in [
-            (0, 1, 3, 2),
-            (4, 5, 7, 6),
-            (0, 4, 6, 2),
-            (1, 5, 7, 3),
-            (0, 4, 5, 1),
-            (2, 6, 7, 3),
-        ]:
-            faces.extend([(a, b, c), (a, c, d)])
-        self.add(frame, np.array(center) + np.array(vertices) * half, faces, color)
-
-    def spindle(self, frame, start, end, profile, color, segments=24):
-        """Revolve a piecewise-linear profile around a link-local axis."""
-        start, end = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
-        axis = end - start
-        direction = axis / np.linalg.norm(axis)
-        u = np.cross(direction, np.eye(3)[np.argmin(np.abs(direction))])
-        u /= np.linalg.norm(u)
-        t = np.arange(segments)[:, None] * (2 * np.pi / segments)
-        ring = np.cos(t) * u + np.sin(t) * np.cross(direction, u)
-        vertices = np.vstack([start + axis * z + ring * r for z, r in profile])
-        faces = []
-        for k in range(len(profile) - 1):
-            for i in range(segments):
-                a = k * segments + i
-                b = k * segments + (i + 1) % segments
-                faces.extend([(a, b, b + segments), (a, b + segments, a + segments)])
-        last = (len(profile) - 1) * segments
-        for i in range(1, segments - 1):
-            faces.extend([(0, i, i + 1), (last, last + i, last + i + 1)])
-        self.add(frame, vertices, faces, color)
-
-    def drum(self, frame, z1, z2, radius, color):
-        self.spindle(frame, (0, 0, z1), (0, 0, z2), [(0, radius), (1, radius)], color)
-
-    def pack(self):
-        return tuple(
-            np.concatenate(data)
-            for data in (self.vertices, self.frames, self.faces, self.colors, self.labels)
-        )
 
 
 def _arm_geometry(g, env):

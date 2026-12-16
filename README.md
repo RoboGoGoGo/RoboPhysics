@@ -14,6 +14,8 @@ and CPU or CUDA batches.
 Read [calibrated sensors](docs/sensors.md) for contact forces and torques,
 touch, pressure, weight, joint state, voltage, current and temperature.
 Sensor checkpoints preserve delayed readings and reproducible noise.
+Capture [RGB, depth and instance masks](docs/sensors.md#rgb-depth-and-segmentation)
+from a single world or a selected batch lane.
 
 ## Run a robot with a powered tap and a scale
 

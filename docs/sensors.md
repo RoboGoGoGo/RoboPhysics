@@ -74,3 +74,50 @@ This restores both the simulation and delayed measurements. Use
 `instruments.reset()` to restart the complete suite. Stepping, restoring
 or selectively resetting the underlying world separately bypasses the
 sampling clock. The suite monitors all lanes together.
+
+## RGB, depth and segmentation
+
+`WorldCamera` renders the current collision geometry through a calibrated
+`Pinhole`. It supports robot probes, moving fixture parts, free bodies,
+fixed primitives and static triangle meshes. All the primitives of one
+fixture share an instance ID.
+
+```python
+import numpy as np
+from robophysics.camera import Pinhole
+from robophysics.fill import make_station
+from robophysics.world_camera import WorldCamera
+
+world = make_station()
+lens = Pinhole(320, 240, eye=(0.3, -0.6, 0.65), target=(0, 0, 0.23), fovy=52)
+camera = WorldCamera(world, lens, colors={"tap.handle": (255, 100, 0)})
+world.step({"arm.effort": [0.1]}, steps=35)
+frame = camera.render()
+handle = frame.instance == camera.instance_id("tap.handle")
+print(np.count_nonzero(handle), frame.depth[handle].mean())
+```
+
+For a batch, construct the camera with the batch in place of the world
+and call `camera.render(lane=0)`. The CPU rasterizer reads only the
+selected lane's poses from a CUDA batch. Rendering is on demand and
+does not advance physics or the sensor clock. To align a frame with a
+measurement, render immediately after the suite steps. Channel delays
+and noise apply to the suite's numeric signals.
+
+| Array | Contents |
+| --- | --- |
+| `frame.rgb` | H × W × 3 uint8 colors with directional shading |
+| `frame.depth` | H × W float32 axial depth in metres |
+| `frame.instance` | H × W uint16 instance IDs |
+
+Background depth and ID are zero. `camera.instances` maps numeric
+component names to positive IDs. Use `camera.instance_id(path)` for an
+assembly port. The optional `samples=3` filters color over nine samples
+per pixel and keeps the center sample for depth and labels. Use
+`lens.unproject` with triples of pixel x, pixel y and positive depth to
+recover world positions.
+
+This view represents the geometry used for contact. The robot appears as
+its spherical probes. Use finite scene geometry
+for a visible floor. The infinite contact plane, water inventories and
+electrical components without shapes have no rendered surface.

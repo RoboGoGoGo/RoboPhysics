@@ -234,8 +234,8 @@ reading within 0.01 mL of the tank volume and a closed handle.
 | 80 mL | 0.65 | 81.01 mL |
 
 One run of 1,400 physics steps with 280 controller updates took
-2.34 s for 128 CPU worlds on an i9-12900K and 5.71 s for 4,096 CUDA
-worlds on an RTX A6000. The timer includes feedback and synchronized
+2.35 s for 128 CPU worlds on an i9-12900K and 5.71 s for 4,096 CUDA
+worlds on an RTX A6000. The timer includes sensor sampling, feedback and synchronized
 batch steps. It excludes setup, graph capture, one initial step for the
 aperture setting, and comparison with the scalar solver. These workloads
 use different batch sizes. The comparison tests consistency of simulated
