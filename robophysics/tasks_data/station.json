@@ -1,0 +1,25 @@
+{
+  "backend": "robophysics",
+  "task": "powered-tap",
+  "instruction": "Dispense 40 mL of water into the cup.",
+  "control_hz": 20,
+  "max_steps": 56,
+  "cameras": ["front"],
+  "camera_size": [96, 128],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {"type": "station", "charge": 40, "supply": 0.001},
+      "sensors": [
+        {"name": "angle", "source": "arm.q"},
+        {"name": "speed", "source": "arm.v"},
+        {"name": "volume_ml", "kind": "load", "source": "platform.spring", "gain": 101.9367991845056},
+        {"name": "current_A", "source": "drive.coil.current"},
+        {"name": "temperature_K", "source": "drive.winding.temperature"},
+        {"name": "contact_N", "kind": "touch", "source": "tap.handle"}
+      ],
+      "goal": {"field": "volume_ml", "target": 40, "tolerance": 3},
+      "cameras": {"front": {"eye": [0.3, -0.6, 0.65], "target": [0, 0, 0.23], "fovy": 52}}
+    }
+  }
+}

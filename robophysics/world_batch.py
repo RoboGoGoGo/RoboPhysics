@@ -87,6 +87,7 @@ class WorldBatch:
             "floor_friction",
             "iterations",
             "limits",
+            "speed_limits",
             "frictionloss",
             "scene",
         }:

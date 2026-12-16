@@ -1,0 +1,37 @@
+{
+  "backend": "robophysics",
+  "task": "slide-push",
+  "instruction": "Push the ball to x = 0.22 m.",
+  "control_hz": 25,
+  "max_steps": 25,
+  "cameras": ["side"],
+  "camera_size": [96, 128],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 500,
+      "model": {
+        "type": "assembly",
+        "robot": {
+          "urdf": "<robot name='pusher'><link name='base'/><link name='tip'><inertial><mass value='0.25'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><geometry><sphere radius='.02'/></geometry></collision></link><joint name='slide' type='prismatic'><parent link='base'/><child link='tip'/><origin xyz='0 0 .025'/><axis xyz='1 0 0'/><limit lower='0' upper='.2' effort='2' velocity='.4'/><dynamics damping='1'/></joint></robot>"
+        },
+        "floor": 0,
+        "floor_friction": 0.5,
+        "iterations": 6,
+        "materials": {"rubber": {"friction": 0.6}},
+        "objects": [
+          {"name": "payload", "type": "ball", "material": "rubber",
+           "params": {"mass": 0.08, "radius": 0.025, "position": [0.095, 0, 0.025]}}
+        ]
+      },
+      "sensors": [
+        {"name": "slide", "source": "arm.q"},
+        {"name": "speed", "source": "arm.v"},
+        {"name": "ball", "source": "payload.body.position"},
+        {"name": "contact_N", "kind": "touch", "source": "probe.0"}
+      ],
+      "goal": {"field": "ball.0", "target": 0.22, "tolerance": 0.02},
+      "cameras": {"side": {"eye": [0.15, -0.52, 0.2], "target": [0.15, 0, 0.025]}}
+    }
+  }
+}

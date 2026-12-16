@@ -4,6 +4,14 @@ RoboPhysics simulates mechanisms, robots, rigid bodies, elastic solids, sheets a
 in Python using SI units. The core requires NumPy. The optional CPU backend
 compiles the same functions with Numba.
 
+## Install and run shared tasks
+
+From this checkout, run `python -m pip install .` for CPU or
+`python -m pip install '.[cuda]'` for GPU support. The wheel includes a
+robot pushing a ball and a powered filling station. The [shared task guide](docs/tasks.md)
+shows how to edit a JSON scene, run parallel worlds and sample cameras and
+sensors for RoboGoGoGo and RoboScenario.
+
 ## Validate the physics
 
 From a source checkout, run `python -m benchmarks.validation --quick` for 15 CPU

@@ -63,6 +63,7 @@ class Contacts:
         self.up = batch._array(np.array([0.0, 0.0, 1.0]))
         self.gravity = batch._array(gravity)
         self.limits = opts.get("limits")
+        self.speed = opts.get("speed_limits")
         dry = opts.get("frictionloss")
         self.dry = np.zeros(self.n) if dry is None else _array(dry, (self.n,))
         if np.any(self.dry < 0):
@@ -297,6 +298,10 @@ class Contacts:
                 if self.limits is not None:
                     lo = (float(self.limits[j, 0]) - x[None, "arm.q"][:, j]) / self.dt
                     hi = (float(self.limits[j, 1]) - x[None, "arm.q"][:, j]) / self.dt
+                if self.speed is not None:
+                    cap = float(self.speed[j])
+                    lo = z - cap if lo is None else xp.maximum(lo, z - cap)
+                    hi = z + cap if hi is None else xp.minimum(hi, z + cap)
                 if lo is not None or self.dry[j]:
                     bounds.append((j, lo, hi, float(self.dry[j]) * self.dt))
         for i, (momentum, mass, lo, hi, cap) in enumerate(groups, n):
@@ -326,6 +331,9 @@ class Contacts:
                     self.batch._bad |= (q[:, j] < float(self.limits[j, 0]) - 1e-9) | (
                         q[:, j] > float(self.limits[j, 1]) + 1e-9
                     )
+            if self.speed is not None:
+                for j in range(n):
+                    self.batch._bad |= abs(velocity[:, j]) > float(self.speed[j]) + 1e-9
             y[None, "arm.q"] = q
         for i, b in enumerate(self.world._bodies):
             start = self.base + 6 * i

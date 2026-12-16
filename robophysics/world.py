@@ -118,7 +118,16 @@ class World:
                 raise ValueError("Robot state and probes require an arm")
             allowed.add("gravity")
         else:
-            allowed.update(("limits", "frictionloss", "slip_speed", "pad_compliance", "link_pairs"))
+            allowed.update(
+                (
+                    "speed_limits",
+                    "limits",
+                    "frictionloss",
+                    "slip_speed",
+                    "pad_compliance",
+                    "link_pairs",
+                )
+            )
         if options.keys() - allowed:
             raise ValueError(f"Unsupported world options: {options.keys() - allowed}")
         if options and not (arm is not None or bodies or machine.fixtures):
@@ -140,6 +149,11 @@ class World:
         ]
         if arm is not None:
             shape = (len(arm.armature),)
+            if "speed_limits" in options:
+                speed = _array(options["speed_limits"], shape)
+                if (speed <= 0).any():
+                    raise ValueError("Expected positive joint speed limits")
+                self._options["speed_limits"] = speed.copy()
             self._extra["arm.q"] = np.zeros(shape) if q is None else _array(q, shape).copy()
             self._extra["arm.v"] = np.zeros(shape) if v is None else _array(v, shape).copy()
             self._extra["arm.effort"] = np.zeros(shape)
@@ -272,6 +286,9 @@ class World:
         if not isinstance(state, dict) or state.keys() != self._fields.keys() | self._extra.keys():
             raise ValueError("Unexpected state fields")
         values = {key: self._validated_field(key, value) for key, value in state.items()}
+        speed = self._options.get("speed_limits")
+        if speed is not None and np.any(abs(values["arm.v"]) > speed + 1e-9):
+            raise ValueError("Arm state outside joint speed limits")
         if self._options.get("limits") is not None:
             q = values["arm.q"]
             bounds = np.asarray(self._options["limits"])
@@ -341,6 +358,7 @@ class World:
         try:
             self._apply(changes)
             opts = self._options.copy()
+            speed = opts.pop("speed_limits", None)
             if self._bodies:
                 opts.update(forces=self._extra["forces"], torques=self._extra["torques"])
             with np.errstate(over="raise", invalid="raise", divide="raise"):
@@ -348,6 +366,14 @@ class World:
                     if self._arm is None:
                         hits = self._machine.step(self.dt, bodies=self._bodies, **opts)
                     else:
+                        if speed is not None:
+                            pos = self._extra["arm.q"]
+                            lo, hi = pos - speed * self.dt, pos + speed * self.dt
+                            if self._options.get("limits") is not None:
+                                bounds = np.asarray(self._options["limits"])
+                                lo = np.maximum(lo, bounds[:, 0])
+                                hi = np.minimum(hi, bounds[:, 1])
+                            opts["limits"] = np.column_stack((lo, hi))
                         q, v, hits = self._machine.step_scene(
                             self._arm,
                             self._extra["arm.q"],
