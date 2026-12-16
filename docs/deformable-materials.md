@@ -1,0 +1,151 @@
+# Elastic solids, cloth and paper
+
+Run the benchmark commands from a [source checkout](../CONTRIBUTING.md#local-setup).
+
+## Volumetric elastic solids
+
+`robophysics.elastic.SoftBody` integrates linear tetrahedral elements with
+finite-strain stress, lumped mass and symplectic Euler. Supply a rest mesh
+as `SoftBody(vertices, tetrahedra, material)` or generate a rectangular block.
+`Elastic(density, shear, bulk)` uses a compressible neo-Hookean law. Set a
+finite `limit` for Gent stiffening. `Elastic.blatz_ko(density, shear)` uses
+the [Blatz–Ko foam law](https://www.sandia.gov/files/sierra/SM_LAME_5_30/main/models/hyperfoam.html)
+with small-strain Poisson ratio 0.25. Use kg/m³ and Pa.
+
+```python
+from robophysics.elastic import Elastic, SoftBody
+
+pad = SoftBody.block([0.08, 0.04, 0.02], [8, 4, 2], Elastic.blatz_ko(120, 30000))
+pad.pinned[:] = pad.rest[:, 2] == 0
+dt = 0.5 * pad.max_dt
+for _ in range(100):
+    reaction = pad.step(dt)
+print(pad.energy(), reaction[pad.pinned].sum(axis=0) / dt)
+```
+
+Set `targets` for prescribed pin motion. Optional `forces` in newtons act
+per vertex. A horizontal `floor` supports unilateral contact with Coulomb
+friction. Pins override floor response. The returned impulses are in N s.
+`max_dt` estimates a step from rest altitudes and wave speed. Refine it
+under strong compression or stiffening. Inverted elements or a violated
+Gent limit reject the step. Very high bulk moduli can cause locking.
+The solver omits plastic crushing, fracture, self-contact and general
+two-way rigid contact.
+
+### Measured rubber stress
+
+The optional benchmark reads the pinned [Anssari-Benam and Bucchi PDF,
+Table A.1](https://pure.port.ac.uk/ws/portalfiles/portal/23273256/Anssari_Benam_Bucchi_2020_AAM.pdf#page=33)
+using PyMuPDF. It fits 25 uniaxial measurements from Treloar's rubber
+tests and reserves both other deformation modes. The calculation uses
+incompressible stretches and eliminates the pressure via the traction-free
+direction. It measures the material law only. Density, bulk modulus,
+dynamic response and foam behavior are outside this comparison.
+
+```sh
+python -m pip install pymupdf
+mkdir -p build
+curl -LfS https://pure.port.ac.uk/ws/portalfiles/portal/23273256/Anssari_Benam_Bucchi_2020_AAM.pdf -o build/treloar-source.pdf
+python -m benchmarks.rubber build/treloar-source.pdf
+```
+
+| Cauchy stress RMSE in MPa | Uniaxial fit | Biaxial (17) | Planar (14) |
+| --- | ---: | ---: | ---: |
+| Neo-Hookean, shear 615,479 Pa | 4.659 | 1.261 | 3.203 |
+| Gent, shear 242,856 Pa, limit 78.516 | 0.424 | 0.890 | 0.367 |
+
+## Cloth and paper
+
+`Sheet(vertices, faces, material)` in `robophysics.sheet` takes an oriented
+triangle mesh with vertices in metres and zero-based indices. Vertex masses
+come from incident triangle areas. XPBD constraints penalize edge extension
+and signed dihedral bending. Set a finite yield angle for permanent folds.
+
+```python
+from robophysics.sheet import Material, Sheet
+from robophysics.flow import Current
+
+material = Material(areal_mass=0.08, thickness=0.0001, stretch=1000,
+                    bending=0.005, yield_angle=0.3)
+sheet = Sheet(vertices, faces, material)
+sheet.pinned[gripped_indices] = True
+wind = Current(density=1.2, velocity=(0, 0, 2))
+sheet.targets[gripped_indices] = next_positions
+sheet.step(0.001, iterations=8, floor=0, fluid=wind)
+```
+
+The example coefficients are illustrative. Calibrate stiffness for the
+mesh resolution and material. Stretch is in N/m, bending in N m/rad, yield
+in radians and areal mass in kg/m². Omitting yield gives elastic bending.
+The horizontal floor is frictionless. Driven pins prescribe motion and
+imply an existing attachment. Tearing, anisotropy and individual fibers
+are outside this model.
+
+### Contact between layers
+
+Pass `self_friction=0.3` to `Sheet` to enforce the material thickness between
+layers with Coulomb friction. Use zero for frictionless contact. The default
+`None` skips self-contact. The mesh can include disconnected pieces.
+The solver sweeps nonincident vertex-face and edge-edge pairs, advances
+along their predicted paths to find the contact normal, then projects
+normal and tangential corrections alongside stretch, bending and robot loads.
+Contact uses the same vertex masses and zero inverse mass for driven pins.
+
+Start with separated layers and thickness small compared with edge lengths.
+The solver fixes contact features after the first projection in each step.
+Large corrections later in that step can create missed contacts. Intersecting
+initial geometry and incompatible pin targets cannot be reliably resolved.
+Check separation under step refinement for tight folds and heavy loads.
+
+## Robot and sheet contact
+
+`robophysics.contact.step` couples a single articulated tree to a sheet.
+Supply spherical contact geometry in link-local coordinates. The solver
+locates closest points on triangles and applies normal and Coulomb friction
+impulses to the vertices and through the robot's point Jacobian. It updates
+the sheet and optional fluid in place. Each returned contact reports the
+sphere, face, normal toward the sheet and impulse delivered to the sheet.
+
+```python
+from robophysics.contact import Sphere, step
+
+pad = Sphere(body_id, (0., 0., 0.), radius=0.015, friction=0.5)
+q, v, contacts = step(arm, q, v, joint_effort, 0.001, sheet, [pad],
+                      iterations=12, limits=joint_ranges, frictionloss=dry_friction)
+```
+
+Here `q`, `v`, `joint_effort` and the optional `frictionloss` are vectors,
+one element per joint. Optional `limits` has shape (joints, 2). Dry
+friction magnitudes and effort use N for slides and N m for hinges. Contact
+geometry and Jacobians are linearized at step start. Use small displacements
+relative to pad radius and mesh spacing. The solver lacks continuous
+collision detection and rigid link-to-link contact. The contact step and
+batched free-space rollout are separate execution paths.
+
+### Mesh and timestep sensitivity
+
+Run the indentation benchmark with an arm MJCF and a named moving body.
+It places a spherical probe at the body origin, applies a smooth load via
+joint torques to press a clamped sheet, and disables gravity to isolate
+the response. It records the impulse, deflection and residual penetration
+on active contact faces. Timing includes post-step measurements.
+
+```sh
+python -m benchmarks.contact --body right_hand --n 24 --duration .2 --iterations 12 48 96
+python -m benchmarks.contact --body right_hand --n 24 --duration .2 --iterations 12 48 --warm-start 1
+```
+
+Compare forces across step sizes, iteration counts and mesh densities.
+Similar deflection alone can hide large differences in impulse. This is
+a numerical convergence check. Physical material calibration and comparison
+with measured forces remain open.
+
+Set `Sheet(..., warm_start=1.)` to seed the stretch and bending solve with
+the previous step's constraint forces. The displacement prediction scales
+with the square of the current timestep. Fractions between 0 and 1 damp
+the prediction. The default is 0. Compare against a refined solve for
+rapidly changing loads. Call `sheet.clear_forces()` after discontinuous
+state edits. A warm-started simulation has history beyond positions and
+velocities.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)

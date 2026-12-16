@@ -121,3 +121,5 @@ This view represents the geometry used for contact. The robot appears as
 its spherical probes. Use finite scene geometry
 for a visible floor. The infinite contact plane, water inventories and
 electrical components without shapes have no rendered surface.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)

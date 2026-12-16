@@ -1,35 +1,98 @@
 # Shared simulation tasks
 
-Install with `python -m pip install .` from this checkout. For CPU acceleration
-use `'.[fast]'`. For CUDA use `'.[cuda]'`. Both examples ship in the wheel.
-The outer JSON is a RoboGoGoGo task configuration. Its `kwargs.scene` field
-contains the versioned physical model. RoboScenario can read the same file.
+[Install RoboPhysics](README.md#choose-an-installation) to run these examples.
+The package includes a [robot pushing a ball](../robophysics/tasks_data/push.json)
+and a [powered filling station](../robophysics/tasks_data/station.json).
+Each JSON file contains a complete task, including a physical model in
+`kwargs.scene`. You can run either one directly in Python.
+
+## Load a task and render a camera
+
+Write the built-in task to `push.json`, then load it as you would a custom
+scene. Each row of the action array controls an independent world, called
+a lane. Lane 0 gets zero force and lane 63 gets 2 N.
 
 ```python
 import json
 from pathlib import Path
-import numpy as np
-from robophysics.tasks import TaskBatch, example
 
-task = example("push")
-Path("push.json").write_text(json.dumps(task, indent=2))
-batch = TaskBatch(task["kwargs"]["scene"], 64, control_hz=task["control_hz"], seed=42)
-camera = batch.camera("side", *task["camera_size"])
+import numpy as np
+from robophysics.task_config import TaskConfig
+from robophysics.tasks import example
+
+path = Path("push.json")
+path.write_text(json.dumps(example("push"), indent=2), encoding="utf-8")
+task = TaskConfig.from_dict(json.loads(path.read_text(encoding="utf-8")))
+batch, description = task.build(size=64, seed=42)
+camera = batch.camera("side", *task.camera_size)
+
 action = np.linspace(0, 2, batch.size)[:, None]
 for _ in range(12):
     state, reward, success = batch.step(action)
 frame = camera.render(lane=63)
-print(batch.state_names, state[-1], reward[-1], success[-1], frame.rgb.shape)
+print(description["state_names"], state[-1], reward[-1], success[-1])
+print(frame.rgb.shape, frame.depth.shape, frame.instance.shape)
 ```
 
-Set `device="cuda"` in the constructor to capture a CUDA graph. Inputs may be
-NumPy arrays or CUDA tensors. State, reward and success remain on the selected
-device. The leading axis is the batch size. Actions are shaped
-`(size, len(batch.action_names))`. The caller owns the horizon and resets.
-`batch.reset()` restarts all lanes and seeded sensor streams. Use
-`batch.observe()` for the current sample and `batch.suite.sample / batch.control_hz`
-for its timestamp. Render selected lanes before the next step for aligned
-RGB, depth and instance IDs. Rendering runs on CPU.
+The image shapes are `(96, 128, 3)`, `(96, 128)` and `(96, 128)`.
+Render before the next step to align the images with the sensor sample.
+Rendering runs on CPU. The serializable `description` includes the task,
+action units and bounds, sensor names, camera shapes, software versions
+and model hashes. Save it with the actions and seed for replay.
+
+## Step and reset
+
+Supply one row per lane and one column per entry in `batch.action_names`.
+State and reward have the batch size as their first dimension. Success
+has one Boolean per lane when the scene has a goal and is `None` otherwise.
+The caller decides when to stop, including whether to use `task.max_steps`.
+`batch.reset()` restarts all lanes and seeded sensor streams.
+`batch.observe()` reads the current sample at time
+`batch.suite.sample / batch.control_hz` in seconds.
+
+To use CUDA, [install the CUDA extra](README.md#choose-an-installation)
+and select the device before building the batch. Construction captures a
+CUDA graph. You can pass NumPy arrays or CUDA tensors. Results stay on the GPU.
+
+```python
+from robophysics.task_config import TaskConfig
+from robophysics.tasks import example
+
+config = example("push")
+config["kwargs"]["device"] = "cuda"
+batch, description = TaskConfig.from_dict(config).build(size=64, seed=42)
+state, reward, success = batch.step([[2.0]] * batch.size)
+print(state.device)
+```
+
+If you already have a scene dictionary, use the lower-level constructor
+directly. This skips the outer task settings and recording metadata.
+
+```python
+from robophysics.tasks import TaskBatch, example
+
+config = example("push")
+batch = TaskBatch(config["kwargs"]["scene"], 64, control_hz=config["control_hz"], seed=42)
+```
+
+## Change the scene
+
+To try a heavier payload, change the mass in kilograms before building a
+new batch. This saves a separate task and leaves the original file intact.
+
+```python
+import json
+from pathlib import Path
+
+from robophysics.task_config import TaskConfig
+
+config = json.loads(Path("push.json").read_text(encoding="utf-8"))
+objects = config["kwargs"]["scene"]["model"]["objects"]
+ball = next(obj for obj in objects if obj["name"] == "payload")
+ball["params"]["mass"] = 0.16
+batch, description = TaskConfig.from_dict(config).build(size=2, seed=7)
+Path("heavy.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+```
 
 ## Scene format
 
@@ -76,19 +139,37 @@ The scene digest hashes canonical JSON. Record it with the world model ID,
 control rate, seed, batch size, device and package versions. Exact replay
 assumes the same execution settings. Compare across devices with tolerances.
 
-## Load a complete task in Python
+## Record and replay with other applications
 
-RoboPhysics owns the task settings and the recording metadata used by both
-applications. A client can build the same environment with only RoboPhysics
-installed. The returned description includes the exact task, action units
-and bounds, sensor names, camera shapes, software versions and model hashes.
+Both applications accept the same `push.json` created above. Each installs
+its own pinned revision of RoboPhysics. Use Python 3.12 and Git in a fresh
+environment for the application you choose. Run the commands in the directory
+containing `push.json` and choose a fresh output path for each recording.
 
-```python
-from robophysics.task_config import TaskConfig
-from robophysics.tasks import example
+### RoboGoGoGo
 
-task = TaskConfig.from_dict(example("push"))
-batch, description = task.build(size=2, seed=7)
-state, reward, success = batch.step([[0.0], [2.0]])
-print(description["state_names"], state)
+[Record a single episode](https://github.com/RoboGoGoGo/RoboGoGoGo/blob/main/docs/robophysics.md)
+and replay the resulting ZIP file.
+
+```sh
+python -m pip install "git+https://github.com/RoboGoGoGo/RoboGoGoGo.git"
+robogogogo run --config push.json --seed 0 --output runs/push
+robogogogo physics replay runs/push/task-000-seed-0.zip
 ```
+
+### RoboScenario
+
+[Collect a batch](https://github.com/RoboGoGoGo/RoboScenario/blob/main/docs/physics.md)
+of 32 worlds with images from lane 1. Replay the recording directory.
+
+```sh
+python -m pip install "git+https://github.com/RoboGoGoGo/RoboScenario.git"
+python -m roboscenario physics collect runs/batch --config push.json --worlds 32 --camera-lane 1
+python -m roboscenario physics replay runs/batch
+```
+
+The RoboGoGoGo command uses a random policy. Look for `"verified": true`
+in the replay output from either application. A reproduced episode
+can still miss the task goal.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)

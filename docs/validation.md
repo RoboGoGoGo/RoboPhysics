@@ -18,8 +18,11 @@ Use the full run to compare with the stored reports.
 ## Reference results
 
 The [CPU report](validation-cpu.json) and [CUDA report](validation-cuda.json)
-cover the same source hash. Across 24 cases, 23 passed and one produced a
-warning. The limits are regression targets for these specific models, inputs,
+share a source hash and were checked in at
+[fd0cc0a](https://github.com/RoboGoGoGo/RoboPhysics/commit/fd0cc0a804c73fb9b106958165e1f2ca13781a34).
+Across 24 cases in those runs, 23 passed and one produced a warning.
+Run the suite again to evaluate a different revision.
+The limits are regression targets for these specific models, inputs,
 timesteps and solver settings. Only the three measurement cases use observations
 from physical experiments.
 
@@ -91,8 +94,8 @@ python -m benchmarks.validation --groups core measurements mujoco pybullet --out
 | Dataset | Calibration and evaluation | Held-out result and limit |
 | --- | --- | --- |
 | [TCLab heater](functional.md#reliability-checks) | Fit 200 readings, predict the next 401 | RMS error 0.652 K against 1 K, peak 1.46 K against 2 K |
-| [Treloar rubber](../README.md#measured-rubber-stress) | Fit Gent parameters to uniaxial stress, test biaxial and planar stress | RMS errors 0.890 and 0.367 MPa against 1 and 0.5 MPa |
-| [Martin and Moyce liquid fronts](../README.md#comparison-with-measured-liquid-fronts) | Keep bed drag 0.05 and eight cells per width when doubling the column width | Mean absolute relative error 8.36% against 10%, peak volume drift 3.95% against 5% |
+| [Treloar rubber](deformable-materials.md#measured-rubber-stress) | Fit Gent parameters to uniaxial stress, test biaxial and planar stress | RMS errors 0.890 and 0.367 MPa against 1 and 0.5 MPa |
+| [Martin and Moyce liquid fronts](fluids.md#comparison-with-measured-liquid-fronts) | Keep bed drag 0.05 and eight cells per width when doubling the column width | Mean absolute relative error 8.36% against 10%, peak volume drift 3.95% against 5% |
 
 ### CUDA
 
@@ -123,3 +126,5 @@ error and the JSON goes to standard output unless you give an `--output` path.
 - The source digest covers Python and URDF files under `robophysics/` and
   `benchmarks/`. The environment section records Python, platform and package
   versions. Check these and the `quick` flag before comparing results.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)

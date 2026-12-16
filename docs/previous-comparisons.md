@@ -49,3 +49,5 @@ The reference comparison used matched pairwise friction. Both solvers
 gave the same verdicts on these 24 trials. The separate near-threshold
 grasp comparison in the README includes a disagreement. This dataset covers
 a single package geometry family and fixed camera setup.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)

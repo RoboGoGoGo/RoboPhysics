@@ -153,3 +153,5 @@ does not assert total energy conservation across switches, impacts or
 external pressure sources. The solver switches to a heat flux formulation
 for very stiff conductors to retain finite heat transfer when temperatures
 round to the same value.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)

@@ -77,3 +77,5 @@ through contact. A tank has no collision shell or visible free surface.
 The scale plate supplies the cup's sliding support. The roller model
 represents individual spherical contacts along a line. The closing tools
 have no cutting, fracture or permanent deformation model.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)

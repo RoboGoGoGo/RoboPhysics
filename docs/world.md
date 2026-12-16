@@ -240,3 +240,5 @@ batch steps. It excludes setup, graph capture, one initial step for the
 aperture setting, and comparison with the scalar solver. These workloads
 use different batch sizes. The comparison tests consistency of simulated
 dynamics and gives no hardware calibration for the physical dispenser.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)

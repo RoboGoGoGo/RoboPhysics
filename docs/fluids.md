@@ -1,0 +1,231 @@
+# Fluid simulation
+
+Run the benchmark commands from a [source checkout](../CONTRIBUTING.md#local-setup).
+For pipes, pumps and tanks, see [functional physics](functional.md#build-a-network).
+For CUDA implementations, see the [GPU guide](cuda.md).
+
+## Air and liquid
+
+`robophysics.flow` provides two levels of approximation. Both use quadratic
+drag normal to each triangle and hydrostatic buoyancy based on displaced
+thickness. Neither resolves a boundary layer or models absorption.
+
+* `Current` prescribes uniform velocity. An optional fixed horizontal level
+  applies loads only to triangles whose centroids are submerged.
+* `Fluid(shape, dx, dt, density, viscosity, velocity)` evolves a periodic 3D
+  single-phase flow with a D3Q19 lattice Boltzmann solver and BGK relaxation.
+  Use density in kg/m³, kinematic viscosity in m²/s, cell width in m and
+  timestep in seconds. Velocity may be a vector or an array of shape
+  `(nx, ny, nz, 3)`. `fields()` returns density and velocity at cell centers.
+  `step()` advances the grid alone. Passing it to `sheet.step` instead advances
+  both once, interpolating velocities and returning drag to the same eight
+  cells. Buoyancy is an external hydrostatic load.
+
+Choose a low lattice speed (well below 0.1 cells per step) and check grid
+and timestep convergence. The relaxation time in steps is
+`0.5 + 3 * viscosity * dt / dx**2`. Values very near 0.5 can be unstable.
+The periodic solver models a filled domain. Use the particle solver below
+for a moving free surface. The two solvers do not exchange air and water.
+Compressible gas dynamics and turbulence closures are outside their scope.
+
+The local checks include a finite-difference hinge gradient, plastic memory,
+neutral buoyancy, shear-wave decay, conservation of fluid mass, and drag
+momentum exchange between the sheet and grid.
+
+## Moving liquid surfaces
+
+`robophysics.liquid.Liquid` advances equal-mass material points on a dense
+Cartesian grid with quadratic affine particle-in-cell (APIC) transfers.
+By default the stress uses compression-only pressure, an artificial sound speed and
+Newtonian viscosity. Tank walls and moving spherical boundaries are free-slip.
+
+```python
+from robophysics.liquid import Boundary, Liquid
+
+water = Liquid(points, particle_volume, cells=(48, 32, 32), dx=0.005,
+               density=1000., sound_speed=10., viscosity=1e-6)
+tool = Boundary(center, radius=0.02, velocity=velocity)
+reaction_impulses = water.step(0.0001, boundaries=[tool])
+```
+
+The tank spans zero to `cells * dx` on each axis. Start with regularly spaced
+particles and set `particle_volume` to spacing cubed. Positions, velocities,
+affine velocity gradients and ratios of current to original particle volume
+are available as `x`, `v`, `gradient` and `ratio`. The grid is rebuilt each
+step. Update prescribed boundary poses each step. Reaction impulses are
+in N s. Use a boundary radius spanning several grid cells.
+
+For two-way coupling, `step_liquid` takes the same robot state and collision
+spheres as the sheet contact solver. It maps each grid impulse through the
+robot's inverse joint inertia, updating the velocity of all linked spheres
+during the grid pass. The optional tank origin is expressed in world metres.
+
+```python
+from robophysics.contact import step_liquid
+
+q, v, impulses = step_liquid(arm, q, v, joint_effort, 0.0001, water, [pad],
+                              tank_origin=tank_origin)
+```
+
+This coupling uses frictionless normal response and one grid pass. Optional
+joint stops and dry friction are applied afterward.
+
+Use `sheet.step(dt, liquid=water, tank_origin=origin)` to exchange
+impulses between a flexible surface and the liquid grid. The same options
+on `robophysics.contact.step` include robot contact in the update.
+Interior nodes near the sheet project onto the nearest covering triangle.
+Barycentric weights distribute the normal impulse among its vertices.
+`sheet.liquid_impulses` records N s per vertex, including loads on pins.
+The method uses one pass before sheet strain and bending constraints.
+Keep the sheet away from tank walls. It can leak through unresolved folds
+or edges. Ambient flow and particle liquid are separate choices.
+
+`python -m benchmarks.wet_sheet` compares a 64 g liquid block hitting an
+80 mm square membrane. At eight sheet elements per side, center lift after
+20 ms was 7.35, 9.10 and 8.34 mm at four, eight and twelve liquid cells
+per block width. Across six grid combinations the peak momentum error
+was below 7e-14 N s. Lift remains sensitive to resolution. This is a
+conservation and refinement check without measured membrane loads.
+
+Pass `liquid=water, tank_origin=origin` to `rigid.step` or
+`rigid.step_scene` to include free spheres, oriented boxes and compound
+solids alongside the robot. A single call advances all three systems. The origin locates
+the tank's lower corner in world coordinates. Use the liquid timestep
+limit, including the rim speed of rotating bodies. Grid nodes inside each
+solid exchange normal impulses using its mass, lever arm and world inertia.
+The dry contacts and joint constraints act on the resulting velocities.
+Liquid tank walls only confine material points. Supply `floor` separately
+for rigid support and keep solids clear of the lateral tank bounds.
+
+After a successful step, `water.body_impulses` has one row per free body,
+with linear impulse in N s and angular impulse about its center in N m s.
+`water.boundary_impulses` gives the linear impulse on each robot sphere.
+These measurements exclude dry contacts. Use geometry several cells thick
+and start outside the water. This split update can miss thin surfaces or
+leave residual penetration. Verify load and liquid volume under refinement.
+
+For a mesh payload, the grid tests the convex pieces separately in the
+body frame. Each node uses the closest face of the deepest containing
+piece. This approximates the outward normal near overlapping pieces.
+By default the solver expands the component bounds and face planes
+by half a cell for liquid contact. Narrow gaps can close and thin walls
+can still leak. Use `Liquid(..., mesh_margin=0.0)` to sample the original
+mesh, or set a margin in metres. Dry contacts and inertia are unchanged.
+
+The following test uses a local LIBERO collision asset. It drops 8 g
+of water into a 240 g porcelain mug on a table. It records the fraction
+of particles that ever pass below the base plane, volume drift and the
+mean table force during the last 40 ms. It reports failed runs and
+returns a nonzero exit status if any numerical guard trips.
+
+```sh
+python -m benchmarks.wet_mug path/to/porcelain_mug_col.obj
+```
+
+Five of six runs reached 160 ms with the default margin. No particles
+passed below the base plane in those runs. Mean table force ranged from
+2.418 to 2.433 N against a combined weight of 2.433 N. Peak volume drift
+was large (13.6–28.0%). At 2.5 mm spacing and 31.25 µs per step the
+volume guard stopped the run at 128.875 ms. At 5 mm and 125 µs with
+`--margin 0`, 26% of particles ended below the base. These results
+demonstrate load transfer. Fluid retention and volume accuracy during
+longer manipulation are still open.
+
+`python -m benchmarks.impact` measures the entry of a 64 g box into a
+64 g water column over 30 ms in zero gravity, starting 10 mm apart at
+1 m/s relative speed. At eight cells per width the peak volume drift fell
+from 7.24% at 125 µs to 2.20% at 31.25 µs. The final box velocity changed
+from 0.705 to 0.693 m/s. Across all nine grid and timestep combinations,
+peak linear momentum error stayed below 1e-14 N s. The velocity and volume
+errors remain sensitive to resolution. This is a numerical refinement
+check without measured impact loads.
+
+Choose `dt` so that `(sound_speed + max_speed) * dt / dx` stays below 0.4
+and `viscosity * dt / dx**2` stays below 0.08. These are stability guards.
+The artificial sound speed controls compressibility and computational cost.
+Check changes in volume and trajectories under refinement. The solver
+omits surface tension, wetting, phase change and surrounding gas pressure.
+
+```sh
+python -m benchmarks.liquid --cells 4 6 8
+```
+
+This compares a collapsing 0.25 kg column over 120 ms at several grid
+resolutions. The front is the 99th percentile of horizontal particle
+positions. Volume drift is computed from the particle volume ratios.
+Conservation and resolution checks provide numerical evidence only.
+
+With Numba on an i9-12900K, the 8,192-particle column took 1.43 s
+for 120 ms of simulated time (5.02 million particle steps/s), down
+from 2.54 s at revision `819facc`. The 1,024-particle case took
+0.098 s. Timing excludes compilation. The kernels reuse parts of the
+affine momentum transfer across grid nodes and accumulate the velocity
+gradient locally. A separate 250-step comparison at 130 µs with 8,192
+particles reproduced all four particle state arrays exactly. Timings
+exclude rigid contacts, flexible surfaces and rendering.
+
+### Optional cohesion during expansion
+
+Set `Liquid(..., tensile_limit=100.0)` to allow pressure down to −100 Pa.
+The pressure law is `max(density * sound_speed**2 * (1/J - 1), -tensile_limit)`
+where `J` is the local volume ratio. The default is zero. The optional
+negative pressure resists expansion and can affect breakup or cause
+clumping. It leaves compressive pressure unchanged. Treat the limit as
+an experimental numerical setting. It has no calibration as a material
+property and does not model surface tension.
+
+Add `--tensile-limit 100` to the liquid, impact, wet_mug or column benchmark
+commands to reproduce these comparisons. The value was chosen after
+testing several limits on the coarse vessel case.
+
+| Test | Default peak volume drift | Peak drift with 100 Pa limit |
+| --- | ---: | ---: |
+| Vessel drop, six grid and timestep combinations | 13.6–28.0% in five runs, one stopped | 0.76–1.36% in all six |
+| Box entry, eight cells per width, 125 µs | 7.24% | 3.59% |
+| Free column, 8,192 particles, 120 ms | 0.21% | 0.31% |
+
+The vessel runs with the limit enabled all reached 160 ms without a
+particle crossing below the base plane. Mean table forces ranged from
+2.420 to 2.433 N. On the two measured columns below with zero bed drag,
+the change in relative front error was under 0.12 percentage points at
+each resolution. Lower volume drift alone gives little evidence for
+better front prediction.
+
+### Comparison with measured liquid fronts
+
+The column benchmark uses the two aspect-ratio-two experiments from Figure 3
+of [Martin and Moyce (1952)](https://doi.org/10.1098/rsta.1952.0007) as
+[digitized by PySPH](https://raw.githubusercontent.com/pypr/pysph/1cd3dea9cfaac7d9f1bda2a2491ce4b42a31dbe5/pysph/examples/db_exp_data.py). Download the pinned source as data.
+The benchmark reads numeric literals without importing the file.
+
+```sh
+mkdir -p build
+curl -fsSL https://raw.githubusercontent.com/pypr/pysph/1cd3dea9cfaac7d9f1bda2a2491ce4b42a31dbe5/pysph/examples/db_exp_data.py -o build/column.txt
+python -m benchmarks.column build/column.txt
+python -m benchmarks.column build/column.txt --fit
+```
+
+The solver uses a thin transverse slice with free-slip side walls, an
+instantaneous release and a leading-edge estimate based on the furthest
+point plus half the initial point spacing. The score averages the absolute
+front-position error divided by the measured position at each observation.
+`--fit` chooses a dimensionless coefficient for quadratic bed drag using
+only the 28.575 mm column at eight cells per width. The same coefficient
+is then evaluated on both widths and all resolutions.
+
+| Column width | Cells per width | Free-slip error | Error with bed drag 0.05 |
+| --- | ---: | ---: | ---: |
+| 28.575 mm | 4 | 8.26% | 1.78% |
+| 28.575 mm | 8 | 11.94% | 3.20% |
+| 28.575 mm | 12 | 13.19% | 5.15% |
+| 57.15 mm | 4 | 8.19% | 10.22% |
+| 57.15 mm | 8 | 10.41% | 8.36% |
+| 57.15 mm | 12 | 11.24% | 5.92% |
+
+The fit is sensitive to resolution. At 12 cells per width on the larger
+column, peak particle-volume drift increased from 1.30% to 4.21% with
+the fitted coefficient. The coarsest grid also gave a worse front estimate
+on that column. The default remains `bed_drag=0`. Treat drag as an empirical
+approximation for a particular surface and resolution.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)

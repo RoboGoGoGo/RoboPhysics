@@ -1,0 +1,145 @@
+# CUDA simulation
+
+Use a supported NVIDIA GPU on Linux and install the [CUDA extra](README.md#choose-an-installation).
+For robot control with sensors, use [shared tasks](tasks.md) or
+[WorldBatch](world.md#batch-functional-worlds-on-cpu-or-cuda).
+The specialized solvers below each support a different set of shapes and interactions.
+Run the benchmark commands from a [source checkout](../CONTRIBUTING.md#local-setup).
+
+## Batched rigid contact on CUDA
+
+Install the CUDA extra for `robophysics.cuda_rigid.CudaBoxes`. Each world
+has one free oriented box, a horizontal plane and optional prescribed
+spherical probes. A Triton kernel solves frictional contact in the body
+frame. Rotation uses the midpoint method with a fixed iteration budget.
+
+```python
+from robophysics.cuda_rigid import CudaBoxes
+
+batch = CudaBoxes([0.12] * 8192, [0.016, 0.020, 0.025], radii=[0.004])
+batch.position[:, 2] = 0.025
+batch.probes[:, 0, 1] = -0.024
+batch.probes[:, 0, 2] = 0.025
+batch.probes[:, 0, 4] = 0.06
+batch.capture()
+for _ in range(100):
+    batch.step(check=False)
+    batch.probes[:, :, :3].add_(batch.probes[:, :, 3:], alpha=batch.dt)
+assert not batch.invalid.any()
+```
+
+Inputs are world-space SI values. Probe rows contain xyz position then
+linear velocity. Update existing tensors in place, including `force`
+and `torque`. CUDA graph capture retains buffer addresses and scalar
+settings. Impulses on the box use the eight corners first, then the probes.
+Worlds with nonfinite results, invalid frames or an angular step bound
+above 0.125 freeze. Check `invalid` before using results, restore that
+world's state, correct the inputs and clear its flag before resuming.
+
+`python -m benchmarks.cuda_boxes` drives boxes of 90–180 g along a
+plane with six prescribed probes and 24 iterations. An RTX A6000 ran
+32,768 worlds for 256 steps at 12.57 million world steps/s in float32.
+All worlds had floor and probe contact. Maximum vertical impulse balance
+error was 1.43e-6 relative to integrated weight. Timing includes probe
+motion and impulse accumulation after graph capture. The probes receive
+no dynamic feedback. This measures isolated payloads and excludes
+articulated dynamics, rendering and transfers to the host.
+
+## Independent CUDA worlds for spheres, elastic solids and liquids
+
+Install `.[fast,cuda]` and initialize a CPU template. Each CUDA batch
+copies its template and adds a leading world dimension to the state.
+Vary forces, poses or initial speeds by updating individual rows.
+
+```python
+from robophysics.cuda_elastic import CudaElastic
+from robophysics.elastic import Elastic, SoftBody
+
+pad = SoftBody.block([0.08, 0.04, 0.02], [8, 4, 2], Elastic.blatz_ko(120, 30000))
+pad.pinned[:] = pad.rest[:, 0] == 0
+batch = CudaElastic(pad, worlds=512, dt=0.5 * pad.max_dt)
+batch.capture()
+batch.forces[0, -1, 2] = -0.01
+for _ in range(100):
+    batch.step(check=False)
+assert not batch.invalid.any()
+print(batch.x[0, -1].cpu())
+```
+
+- `CudaSpheres(bodies, worlds, dt, floor=0)` in `robophysics.cuda_spheres`
+  accepts spherical `Body` instances. A Triton solver handles pair impulses,
+  friction, spin and floor collisions. Each row of `impulse` covers floor
+  contacts in body order, then pairs in lexicographic order acting on the
+  higher index. Set `force` and `torque` in world coordinates. Pair storage
+  scales quadratically. Use small groups and refine fast impacts.
+- `CudaElastic` shares the CPU tetrahedral laws, pin targets, nodal
+  `forces`, floor friction and reaction impulses. Connectivity and material
+  are common to all worlds.
+- `CudaLiquid(water, worlds, dt)` in `robophysics.cuda_liquid` takes a
+  `Liquid` template. Triton transfers particles to and from dense grids.
+  It includes tank walls, pressure, viscosity, optional tension and bed
+  drag. State tensors are `x`, `v`, `gradient` and `ratio`.
+
+These batches advance separately. Use the CPU solvers for joint mechanisms
+and liquid interactions with other bodies. Update tensor contents in place.
+`capture()` records the fixed step on a CUDA graph without advancing.
+`step()` raises after freezing an invalid world while valid worlds continue.
+With `check=False`, inspect `invalid` before consuming outputs. Restore the
+affected rows and clear their flags before resuming. Floating-point atomic
+sums can vary in their last bits.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.cuda_materials
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.cuda_materials --precision float64
+```
+
+One float32 run on an RTX A6000 used PyTorch 2.7.1 and Triton 3.3.1.
+Timing covers 100 steps after capture and one warm-up step. Rates sum
+over all worlds. The last column compares every world's final positions
+with a matching CPU rollout. All worlds finished.
+
+| World contents | Worlds | World steps/s | Max coordinate difference (m) |
+| --- | ---: | ---: | ---: |
+| Three stacked spheres, 32 iterations | 8,192 | 16,860,872 | 2.15e-8 |
+| Cantilever with 384 foam tetrahedra | 512 | 128,774 | 3.58e-8 |
+| Collapsing column with 1,024 particles | 64 | 104,055 | 6.86e-8 |
+
+The throughput numbers exclude rendering, transfers to the host and
+compilation. CPU agreement checks implementation consistency on short
+trajectories. It does not establish accuracy against real materials.
+
+## CUDA periodic flow
+
+On Linux with a supported NVIDIA GPU, install the optional CUDA dependencies.
+The CPU path remains available without PyTorch or Triton.
+
+```sh
+python -m pip install -e '.[fast,cuda]'
+python -m unittest discover -s tests -p test_cuda_flow.py -v
+NUMBA_NUM_THREADS=4 python -m benchmarks.flow --side 96 --steps 100 --backend cpu float64 float32
+```
+
+Use `robophysics.cuda_flow.CudaFluid` with the same arguments as [`Fluid`](fluids.md#air-and-liquid).
+The optional keywords are `device="cuda"` and `precision="float64"`.
+Use `precision="float32"` for lower memory use. Compare mass drift and
+velocity errors over the intended time horizon. Grid populations stay on
+the device between steps. `fields()` returns NumPy arrays. Sheet coupling
+transfers the sampled cell populations and their reaction impulses. The
+sheet solver still runs on CPU. A failed stability check raises before
+the new grid replaces the last valid state.
+
+One 96³ shear-wave run with five warm-up steps and 100 timed steps gave
+the following results. The GPU used an RTX A6000, PyTorch 2.7.1 and
+Triton 3.3.1. Timing includes the stability check at every step and
+excludes initialization, JIT compilation, field export and sheet coupling.
+
+| Backend | ms per step | Relative mass error | Maximum shear velocity error (m/s) |
+| --- | ---: | ---: | ---: |
+| CPU, four Numba threads | 43.65 | 8.66e-15 | 1.14e-5 |
+| CUDA float64 | 1.07 | 2.22e-16 | 1.14e-5 |
+| CUDA float32 | 0.30 | 1.76e-6 | 1.20e-5 |
+
+The timing applies to a filled periodic grid. Free-surface liquid,
+rigid contacts and robot control use separate solvers.
+
+[Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)
