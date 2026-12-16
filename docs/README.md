@@ -2,7 +2,7 @@
 
 The [video gallery](../README.md#video-gallery) shows ten simulations,
 from a robot grasp through three camera channels to the collapse of a
-water column. [Render the clips locally](../README.md#render-the-videos)
+water column. [Explore the interactive 3D viewer](../README.md#interactive-3d-viewer) or [render the clips locally](../README.md#render-the-videos)
 to see how changing the model affects the motion.
 
 Start with the [two-world push example](../README.md#compare-two-actions-in-python)

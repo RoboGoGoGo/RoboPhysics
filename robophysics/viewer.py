@@ -1,0 +1,223 @@
+"""Inspect a physical task in the browser or write a portable, offline 3D replay."""
+
+import argparse
+import json
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from pathlib import Path
+from threading import Lock
+
+import numpy as np
+
+from . import make
+from .camera import Pinhole
+from .task_config import host
+from .tasks import EXAMPLES
+from .world_camera import WorldCamera
+
+
+def _mesh(camera):
+    # Parts of the same fixture share a transform. Pack each frame just once.
+    meshes = []
+    for name, index in camera.instances.items():
+        vertices = np.flatnonzero(camera._frames == index)
+        faces = camera._faces[camera._labels == index]
+        meshes.append(
+            {
+                "name": name,
+                "xyz": camera._vertices[vertices].round(9).ravel().tolist(),
+                "faces": np.searchsorted(vertices, faces).ravel().tolist(),
+            }
+        )
+    return meshes
+
+
+def _sample(camera, state, reward, info, action):
+    world = camera.env
+    offsets, rotations = camera._poses(0)
+    contacts = []
+    for hit in world.contacts:
+        impulse = host(hit.impulse[0])
+        if np.any(impulse):
+            contacts.append(
+                {
+                    "a": hit.receiver,
+                    "b": hit.other.rsplit(".", 1)[0]
+                    if hit.other.startswith("fixture.")
+                    else hit.other,
+                    "point": host(hit.point[0]).tolist(),
+                    "force": (impulse / world.dt).tolist(),
+                }
+            )
+    return {
+        **info,
+        "state": state.tolist(),
+        "reward": reward,
+        "action": action,
+        "poses": np.concatenate([offsets, rotations.reshape(len(offsets), 9)], axis=1)[1:].tolist(),
+        "contacts": contacts,
+    }
+
+
+def _demo(name, batch, steps):
+    if name == "station":
+        return [[0.6] if i < 8 else [-0.6] for i in range(steps)]
+    if name == "gripper":
+        return [[0.1] if i < 8 else [4.0] for i in range(steps)]
+    if name in ("door", "drawer", "push"):
+        return [[{"door": 0.36, "drawer": 3.0, "push": 2.0}[name]]] * steps
+    return [np.clip(0, batch.low, batch.high).tolist()] * steps
+
+
+def record(task="door", actions=None, *, seed=0):
+    """Run a scene with one action vector per control interval, including frame zero."""
+    env = make(task, seed=seed)
+    batch = env.batch
+    world = batch.world
+    # Orbit projection happens in the browser, independently of sensor calibration.
+    camera = WorldCamera(world, Pinhole(64, 64, [1, -1, 1], [0, 0, 0]))
+    if actions is None:
+        actions = _demo(task if isinstance(task, str) else None, batch, env.config.max_steps)
+    controls = np.asarray(actions)
+    if (
+        controls.dtype.kind not in "iuf"
+        or controls.ndim != 2
+        or controls.shape[1] != len(batch.low)
+        or not 1 <= len(controls) <= env.config.max_steps
+    ):
+        raise ValueError("Provide one action vector per step within the task horizon")
+    state, info = env.reset()
+    frames = [_sample(camera, state, None, info, None)]
+    for action in controls:
+        state, reward, _, _, info = env.step(action)
+        frames.append(_sample(camera, state, reward, info, action.tolist()))
+    return {
+        "task": env.config.task,
+        "instruction": env.config.instruction,
+        "hz": env.config.control_hz,
+        "seed": seed,
+        "device": batch.device,
+        "goal": batch.goal,
+        "floor": env.config.kwargs["scene"]["model"].get("floor"),
+        "names": batch.state_names,
+        "actions": batch.action_names,
+        "units": batch.units,
+        "low": batch.low,
+        "high": batch.high,
+        "aliases": {v: k for k, v in world.aliases.items()},
+        "mesh": _mesh(camera),
+        "frames": frames,
+    }
+
+
+def _json(data):
+    return json.dumps(data, allow_nan=False, separators=(",", ":"))
+
+
+def _page(data, scenes=()):
+    root = files("robophysics").joinpath("viewer_data")
+
+    def read(name):
+        return root.joinpath(name).read_text(encoding="utf-8")
+
+    # Embedded task names, instructions and labels are data even when the task is external.
+    payload = _json({"run": data, "scenes": scenes}).replace("<", "\\u003c")
+    return (
+        read("index.html")
+        .replace("/* STYLE */", read("style.css"))
+        .replace("/* VIEWER */", read("view.js"))
+        .replace("/* DATA */", payload)
+    )
+
+
+def export(path, task="door", actions=None, *, seed=0):
+    """Write a self-contained HTML replay without a server or external assets."""
+    page = _page(record(task, actions, seed=seed))
+    with Path(path).open("x", encoding="utf-8") as stream:
+        stream.write(page)
+
+
+def _server(task, actions, seed, port):
+    initial = record(task, actions, seed=seed)
+    choices = {name: name for name in EXAMPLES} if isinstance(task, str) else {"custom": task}
+    page = _page(initial, list(choices)).encode()
+
+    simulation = Lock()
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, body, mime):
+            self.send_response(200)
+            self.send_header("Content-Type", mime + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path != "/" or self.headers.get("Host") != address:
+                return self.send_error(404)
+            self._send(page, "text/html")
+
+        def do_POST(self):
+            if (
+                self.path != "/run"
+                or self.headers.get("Host") != address
+                or self.headers.get("Origin") != "http://" + address
+                or self.headers.get_content_type() != "application/json"
+            ):
+                return self.send_error(403)
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                if not 0 < n <= 4_000_000:
+                    raise ValueError
+                request = json.loads(self.rfile.read(n))
+                selected = choices[request["name"]]
+                with simulation:
+                    result = record(selected, request.get("actions"), seed=seed)
+                body = _json(result).encode()
+            except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
+                return self.send_error(400, "Invalid scene or controls")
+            self._send(body, "application/json")
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    address = f"127.0.0.1:{server.server_port}"
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "scene", nargs="?", default="door", help=", ".join(EXAMPLES) + " or a task JSON path"
+    )
+    parser.add_argument("--actions", type=Path, help="JSON array of control vectors")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--output", type=Path, help="write a standalone HTML replay and exit")
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+    try:
+        task = args.scene
+        if task not in EXAMPLES:
+            task = json.loads(Path(task).read_text(encoding="utf-8"))
+            if not isinstance(task, dict):
+                raise ValueError("Expected a JSON task object")
+        actions = json.loads(args.actions.read_text(encoding="utf-8")) if args.actions else None
+        if args.output:
+            export(args.output, task, actions, seed=args.seed)
+            return
+        with _server(task, actions, args.seed, args.port) as server:
+            url = f"http://127.0.0.1:{server.server_port}/"
+            print(f"RoboPhysics viewer at {url}   Ctrl+C to exit", flush=True)
+            if not args.no_browser:
+                webbrowser.open(url)
+            server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,59 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from robophysics import make
+from robophysics.tasks import example
+from robophysics.viewer import export, record
+
+
+class ViewerTests(unittest.TestCase):
+    def test_controls_match_camera_and_contacts(self):
+        actions = [[4.0]] * 3
+        run = record("gripper", actions)
+        self.assertEqual(len(run["frames"]), 4)
+        self.assertEqual(run["frames"][0]["contacts"], [])
+        env = make("gripper")
+        for action, frame in zip(actions, run["frames"][1:], strict=True):
+            obs, reward, _, _, info = env.step(action)
+            self.assertEqual(frame["action"], action)
+            self.assertEqual(frame["state"], obs.tolist())
+            self.assertEqual(frame["time"], info["time"])
+            self.assertEqual(frame["reward"], reward)
+        self.assertTrue(frame["success"])
+        left = next(c for c in frame["contacts"] if run["aliases"].get(c["b"]) == "jaws.left")
+        self.assertAlmostEqual(left["force"][0], obs[-2])
+        for mesh, pose in zip(run["mesh"], frame["poses"], strict=True):
+            self.assertLess(max(mesh["faces"]), len(mesh["xyz"]) / 3)
+            self.assertEqual(len(pose), 12)
+            if mesh["name"] == "body.0":
+                np.testing.assert_array_equal(pose[:3], obs[2:5])
+        self.assertFalse(record("gripper", [[0.0]] * 3)["frames"][-1]["success"])
+
+    def test_custom_task_offline_export(self):
+        config = example("push")
+        config["instruction"] = "</script><script>alert('unsafe')</script>"
+        config["cameras"] = []
+        config["max_steps"] = 2
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "run.html"
+            export(path, config)
+            with self.assertRaises(FileExistsError):
+                export(path, config)
+            page = path.read_text(encoding="utf-8")
+        self.assertNotIn(config["instruction"], page)
+        payload = json.loads(page.split('type="application/json">')[1].split("</script>")[0])
+        self.assertEqual(payload["scenes"], [])
+        self.assertEqual(payload["run"]["instruction"], config["instruction"])
+        self.assertEqual(len(payload["run"]["frames"]), 3)
+        self.assertNotIn("/* VIEWER */", page)
+        self.assertIn("webgl2", page)
+        self.assertNotIn("<script src=", page)
+
+    def test_invalid_trajectory(self):
+        for bad in ([], [1], [[-5]], [[True]], [[float("nan")]], [[0]] * 26):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                record("push", bad)

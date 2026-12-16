@@ -106,8 +106,8 @@ class WorldCamera:
     def instance_id(self, name):
         return self._ids[self._aliases.get(name, name)]
 
-    def render(self, *, lane=None):
-        """Return a Frame with RGB bytes, axial depth in metres and uint16 IDs."""
+    def _poses(self, lane):
+        """Read the rigid transforms shared by the camera and the interactive viewer."""
         if self._batch:
             if type(lane) is not int or not 0 <= lane < self.env.size:
                 raise ValueError("Select one valid batch lane")
@@ -134,5 +134,10 @@ class WorldCamera:
             for index, body in self._links:
                 offsets[index] = origins[body]
                 rotations[index] = frames[body]
+        return offsets, rotations
+
+    def render(self, *, lane=None):
+        """Return a Frame with RGB bytes, axial depth in metres and uint16 IDs."""
+        offsets, rotations = self._poses(lane)
         p = offsets[self._frames] + np.einsum("nij,nj->ni", rotations[self._frames], self._vertices)
         return self.camera.render(p, self._faces, self._colors, self._labels, samples=self.samples)

@@ -13,7 +13,7 @@ to the blue square. At 0.5 N the block stays on the table. The solver computes
 the contact and friction forces at each step. The block remains a free body
 throughout both trials. [Reproduce the comparison](#grasping-and-contact).
 
-[Videos](#video-gallery) · [Install](#install-and-run) · [Manipulation](#run-a-manipulation-episode) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
+[Videos](#video-gallery) · [Install](#install-and-run) · [3D viewer](#interactive-3d-viewer) · [Manipulation](#run-a-manipulation-episode) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
 
 ## Video gallery
 
@@ -115,6 +115,49 @@ alongside your experiment.
 ```sh
 python -m pip install "git+https://github.com/RoboGoGoGo/RoboPhysics.git@f1aaf3dd4203e03840d701dd178e1fe19469f3c6"
 ```
+
+## Interactive 3D viewer
+
+[Download five offline 3D replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+and open any extracted HTML file in a WebGL 2 browser. You can orbit, zoom,
+pause, step through contact and click a sensor to plot it over time.
+
+![Door replay with the probe contact, sensor history and torque control](docs/viewer.png)
+
+To change the commands and simulate a new run, [install RoboPhysics](#install-and-run)
+and launch the viewer locally.
+
+```sh
+python -m robophysics.viewer door
+```
+
+Choose **Gripper**, press **Play** and watch the finger loads rise. Move
+the control slider to zero and select **Run constant input**. The simulator
+restarts the scene with that input for every step. **Original** restores
+the first trajectory for the selected scene. Use **Space** to play or pause
+and the arrow keys to step when the page has focus.
+
+Red dots mark active contacts. Arrows show force direction on the first
+listed body. The table reports the magnitude of the last physics step’s
+impulse divided by its duration. Touch sensors report the normal component.
+A short impact between control samples can be missed. The viewer draws
+collision geometry, including spherical probes, and a reference grid.
+
+**Save actions** downloads a JSON array with one control vector per step.
+Replay it with the same task and seed, or export a portable HTML file.
+Specify a fresh output path for each export.
+
+```sh
+python -m robophysics.viewer gripper --actions actions.json --output grasp.html
+python -m robophysics.viewer drawer --output drawer.html
+```
+
+You can pass a [task JSON file](docs/tasks.md) in place of the example name.
+Custom tasks start with neutral controls clipped to the allowed range unless
+you provide actions. For remote work, use `--output` to create an offline
+replay or `--no-browser --port 8765` to start a loopback server for port forwarding.
+The server computes a trajectory before playback. The exported file contains
+the resulting frames and controls and works without Python.
 
 ## Run a manipulation episode
 
