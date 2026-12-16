@@ -13,7 +13,7 @@ to the blue square. At 0.5 N the block stays on the table. The solver computes
 the contact and friction forces at each step. The block remains a free body
 throughout both trials. [Reproduce the comparison](#grasping-and-contact).
 
-[Videos](#video-gallery) · [Install](#install-and-run) · [3D viewer](#interactive-3d-viewer) · [Manipulation](#run-a-manipulation-episode) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
+[Videos](#video-gallery) · [Install](#install-and-run) · [GPU rendering](#detailed-gpu-rendering-with-robographics) · [3D viewer](#interactive-3d-viewer) · [Manipulation](#run-a-manipulation-episode) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
 
 ## Video gallery
 
@@ -113,8 +113,33 @@ selects the simulator source for version 0.2.1. Record dependency versions
 alongside your experiment.
 
 ```sh
-python -m pip install "git+https://github.com/RoboGoGoGo/RoboPhysics.git@f1aaf3dd4203e03840d701dd178e1fe19469f3c6"
+python -m pip install "git+https://github.com/RoboGoGoGo/RoboPhysics.git@9819a9eb9e9be878c2f99042e6eaf8ae0605a5cd"
 ```
+
+## Detailed GPU rendering with RoboGraphics
+
+[RoboGraphics](https://github.com/RoboGoGoGo/RoboGraphics) is an optional
+renderer for RoboPhysics trajectories. These examples use the same joint
+and body poses as the [manipulation tasks](#run-a-manipulation-episode).
+
+| [**Cabinet door**](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/62b32a4b912cae444a8b440d1fc74d03f0f26880/docs/door.mp4) | [**Parallel gripper**](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/62b32a4b912cae444a8b440d1fc74d03f0f26880/docs/gripper.mp4) |
+| --- | --- |
+| [![A rotary probe pushes an oak door open](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/62b32a4b912cae444a8b440d1fc74d03f0f26880/docs/door.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/62b32a4b912cae444a8b440d1fc74d03f0f26880/docs/door.mp4) | [![Metal jaws with rubber pads close on a ball](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/62b32a4b912cae444a8b440d1fc74d03f0f26880/docs/gripper.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/62b32a4b912cae444a8b440d1fc74d03f0f26880/docs/gripper.mp4) |
+| The probe contacts the panel. The frame, hinges and pull add visual detail. | The fingers follow their slide constraints. The markings on the fixed guide show their travel. |
+
+To run the door simulation and render a camera sample, install RoboPhysics
+first. The renderer builds from source with Python, Rust and Cargo and needs
+a compatible graphics driver. See the [installation guide](https://github.com/RoboGoGoGo/RoboGraphics#install).
+
+```sh
+python -m pip install "robographics @ git+https://github.com/RoboGoGoGo/RoboGraphics.git@62b32a4b912cae444a8b440d1fc74d03f0f26880"
+python -m robographics door --simulate --frame 16 --output door.npz
+```
+
+The output contains `rgb`, `depth`, `instance` and `normal` from one camera
+pass. Visible details contribute to the camera data. Contact still uses
+the original physics shapes, so the pull cannot be grasped in this demo.
+RoboPhysics runs independently without loading graphics resources.
 
 ## Interactive 3D viewer
 
