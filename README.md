@@ -25,6 +25,12 @@ world.restore(json.loads(checkpoint))
 assert world.step(steps=350) == result
 ```
 
+Use [WorldBatch](docs/world.md#batch-functional-worlds-on-cpu-or-cuda)
+to advance thousands of independent functional machines with per-world
+controls on NumPy or CUDA. The [validation guide](docs/functional.md#reliability-checks)
+includes timestep refinement, energy and water accounting over 100,000 steps,
+and a held-out comparison with recorded heater temperatures.
+
 ## Functional physics
 
 Build machines that respond to contact, force, power, temperature and pressure.

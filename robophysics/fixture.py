@@ -129,8 +129,8 @@ class Gear:
             raise ValueError("Invalid gear indices, ratio or offset")
 
 
-def _transmissions(fixtures, gears, dt, velocity, inverse, bounds, caps):
-    """Project each gear train onto a single speed before generating contacts."""
+def _gear_groups(fixtures, gears):
+    """Validate transmission loops and yield each train with its velocity ratios."""
     edges = [[] for _ in fixtures]
     for gear in gears:
         if not isinstance(gear, Gear) or max(gear.driver, gear.driven) >= len(fixtures):
@@ -158,9 +158,15 @@ def _transmissions(fixtures, gears, dt, velocity, inverse, bounds, caps):
                 else:
                     scales[j] = scale
                     ids.append(j)
+        yield ids, scales[ids]
+
+
+def _transmissions(fixtures, gears, dt, velocity, inverse, bounds, caps):
+    """Project each gear train onto a single speed before generating contacts."""
+    for ids, s in _gear_groups(fixtures, gears):
+        root = ids[0]
         # With v = s*u, inertia is s.T M s. Every impulse (including
         # contact and joint stops) acts through the same projected inverse.
-        s = scales[ids]
         mass = np.array([fixtures[i].inertia + dt * fixtures[i].damping for i in ids])
         effective = (mass * s) @ s
         if not 0 < effective < np.inf:

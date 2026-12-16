@@ -270,8 +270,7 @@ class World:
         self._machine.time = self.time
         self.contacts = contacts
 
-    def restore(self, checkpoint):
-        """Validate the entire snapshot before replacing live simulation state."""
+    def _check_checkpoint(self, checkpoint):
         if (
             not isinstance(checkpoint, dict)
             or checkpoint.keys() != self._initial.keys()
@@ -281,7 +280,11 @@ class World:
             or not 0 <= checkpoint["tick"] < 2**53
         ):
             raise ValueError("Invalid checkpoint format, model or tick")
-        self._rewind(self._validate(checkpoint["state"]), checkpoint["tick"])
+        return self._validate(checkpoint["state"])
+
+    def restore(self, checkpoint):
+        """Validate the entire snapshot before replacing live simulation state."""
+        self._rewind(self._check_checkpoint(checkpoint), checkpoint["tick"])
         return self.observe()
 
     def reset(self):

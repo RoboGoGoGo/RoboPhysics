@@ -1,0 +1,507 @@
+"""Independent vectorized functional worlds on NumPy or CUDA tensors."""
+
+import numpy as np
+
+from .fixture import Fixture, _gear_groups
+from .functional import (
+    Circuit,
+    Conductor,
+    Latch,
+    Motor,
+    Spring,
+    Switch,
+    Tank,
+    ThermalMass,
+    Trigger,
+    Valve,
+)
+from .hydraulic import _DENSITY, _SPECIFIC_WEIGHT
+from .world import _VERSION, World
+
+
+def _paths(circuit):
+    """Split independent series strings in parallel across a common battery."""
+    paths = []
+    left = list(circuit.branches)
+    used = set()
+    while left:
+        first = next((b for b in left if "+" in (b.a, b.b)), None)
+        if first is None:
+            raise ValueError("Batch circuits require independent series paths across the supply")
+        path = []
+        branch = first
+        node = "+"
+        while True:
+            sign = 1 if node == branch.a else -1
+            path.append((branch, sign))
+            left.remove(branch)
+            node = branch.b if sign == 1 else branch.a
+            if node == "-":
+                break
+            successors = [b for b in left if node in (b.a, b.b)]
+            if node == "+" or node in used or len(successors) != 1:
+                raise ValueError("Batch circuits require disjoint series paths")
+            used.add(node)
+            branch = successors[0]
+        if sum(isinstance(b, Switch) for b, _ in path) > 1:
+            raise ValueError("Batch circuits support one switch per series path")
+        paths.append((path, sum(b.resistance for b, _ in path)))
+    return paths
+
+
+def _heat_matrix(nodes, links, dt):
+    """Precompute the implicit thermal response for constant conductances."""
+    ids = {m: i for i, m in enumerate(nodes)}
+    rates = np.array([m.capacity / dt for m in nodes])
+    system = np.diag(rates)
+    bath = np.zeros(len(nodes))
+    for link in links:
+        i, k = ids[link.a], link.conductance
+        system[i, i] += k
+        if isinstance(link.b, ThermalMass):
+            j = ids[link.b]
+            system[j, j] += k
+            system[i, j] -= k
+            system[j, i] -= k
+        else:
+            bath[i] += k * link.b
+    if np.any(system.diagonal() > 1e4 * rates):
+        raise ValueError("Use scalar World for stiff thermal links")
+    return np.linalg.inv(system), rates, bath
+
+
+class WorldBatch:
+    """Batch of identical functional models with independent controls and state.
+
+    Arrays and tensors have shape (size,). CUDA computation stays on device.
+    A failed multi-step call rolls back the entire batch.
+    """
+
+    def __init__(self, world, size, *, device="cpu"):
+        if not isinstance(world, World) or type(size) is not int or size < 1:
+            raise ValueError("Expected World and positive batch size")
+        if world._bodies or world._arm is not None or world._options.keys() - {"gravity"}:
+            raise ValueError("Use scalar World for contacts, arms or scene options")
+        self._world = world
+        self.size = size
+        self.dt = world.dt
+        self.action_keys = world.action_keys
+        self.model_id = world.model_id
+        self._graph = None
+        self._xp = np
+        self.device = "cpu"
+        if str(device) != "cpu":
+            import torch
+
+            if torch.device(device).type != "cuda" or not torch.cuda.is_available():
+                raise ValueError("Expected cpu or an available CUDA device")
+            self._xp = torch
+            self.device = torch.empty(0, device=device).device
+        initial = world.state_dict()
+        self._initial = initial
+        self._ticks = np.full(size, initial["tick"], dtype=np.int64)
+        self._keys = world._fields.copy()
+        if not self._keys:
+            raise ValueError("Expected at least one functional component")
+        self._state = {
+            slot: self._array(np.full(size, initial["state"][k])) for k, slot in self._keys.items()
+        }
+        self._zero = self._array(np.zeros(size))
+        self._bad = self._array(np.zeros(size, dtype=bool))
+        self._by_type = {}
+        for obj in world._objects.values():
+            self._by_type.setdefault(type(obj), []).append(obj)
+        self._circuits = [(c.battery, _paths(c)) for c in self._parts(Circuit)]
+        self._thermal = _heat_matrix(self._parts(ThermalMass), self._parts(Conductor), self.dt)
+        gravity = np.asarray(world._options.get("gravity", (0, 0, -9.81)), dtype=float)
+        if gravity.shape != (3,) or not np.isfinite(gravity).all():
+            raise ValueError("Expected finite gravity vector")
+        fixtures = world._machine.fixtures
+        self._groups = [
+            [(fixtures[i], float(r)) for i, r in zip(ids, ratios, strict=True)]
+            for ids, ratios in _gear_groups(fixtures, world._machine.gears)
+        ]
+        connected = {f for group in self._groups for f, _ in group}
+        self._groups.extend([(f, 1.0)] for f in fixtures if f not in connected)
+        self._gravity = {}
+        for f in self._parts(Fixture):
+            if f.pivot is None:
+                self._gravity[f] = float(f.axis @ gravity)
+            else:
+                lever = f.com - f.pivot
+                cross = np.cross(f.axis, lever)
+                self._gravity[f] = (
+                    float(cross @ gravity),
+                    float(np.cross(f.axis, cross) @ gravity),
+                )
+
+    def _parts(self, cls):
+        return self._by_type.get(cls, ())
+
+    def _array(self, value):
+        if self._xp is np:
+            return value.copy()
+        return self._xp.as_tensor(value, device=self.device).clone()
+
+    def _copy(self, x):
+        return x.copy() if self._xp is np else x.clone()
+
+    def _host(self, x):
+        return x if self._xp is np else x.cpu().numpy()
+
+    @property
+    def time(self):
+        return self._ticks * self.dt
+
+    def observe(self):
+        return {k: self._copy(self._state[slot]) for k, slot in self._keys.items()}
+
+    def state_dict(self):
+        """Return one portable World checkpoint per lane, in input order."""
+        fields = {k: self._host(self._state[slot]).tolist() for k, slot in self._keys.items()}
+        return [
+            {
+                "format": _VERSION,
+                "model": self.model_id,
+                "tick": int(tick),
+                "state": {k: values[i] for k, values in fields.items()},
+            }
+            for i, tick in enumerate(self._ticks)
+        ]
+
+    def restore(self, snapshots):
+        if not isinstance(snapshots, (list, tuple)) or len(snapshots) != self.size:
+            raise ValueError("Expected one checkpoint per world")
+        checked = [self._world._check_checkpoint(s) for s in snapshots]
+        changes = {
+            slot: self._array(np.array([state[k] for state in checked]))
+            for k, slot in self._keys.items()
+        }
+        for slot, value in changes.items():
+            self._state[slot][:] = value
+        self._ticks[:] = [s["tick"] for s in snapshots]
+        return self.observe()
+
+    def reset(self, indices=None):
+        selection = slice(None)
+        if indices is not None:
+            index = np.asarray(indices)
+            if (
+                index.ndim != 1
+                or index.dtype.kind not in "iu"
+                or (index < 0).any()
+                or (index >= self.size).any()
+            ):
+                raise ValueError("Expected valid world indices")
+            selection = index.astype(np.int64)
+        self._ticks[selection] = self._initial["tick"]
+        for k, slot in self._keys.items():
+            self._state[slot][selection] = self._initial["state"][k]
+        return self.observe()
+
+    def _action(self, key, value):
+        xp = self._xp
+        flag = isinstance(self._initial["state"][key], bool)
+        if xp is not np and isinstance(value, xp.Tensor):
+            if (value.dtype == xp.bool) != flag or value.is_complex():
+                raise ValueError(f"Invalid action type for {key}")
+            x = value.detach().to(device=self.device, dtype=xp.bool if flag else xp.float64)
+        else:
+            v = np.asarray(value)
+            if v.dtype.kind not in ("b" if flag else "iuf"):
+                raise ValueError(f"Invalid action type for {key}")
+            x = self._array(v.astype(bool if flag else float))
+        if tuple(x.shape) not in ((), (self.size,)) or not xp.isfinite(x).all():
+            raise ValueError(f"Invalid action shape or value for {key}")
+        if key.endswith(".opening") and ((x < 0) | (x > 1)).any():
+            raise ValueError("Expected valve opening in [0,1]")
+        return x
+
+    def capture(self):
+        """Record one CUDA step for repeated replay without advancing state."""
+        xp = self._xp
+        if xp is np:
+            raise ValueError("CUDA capture requires a CUDA batch")
+        with xp.cuda.device(self.device):
+            stream = xp.cuda.Stream()
+            stream.wait_stream(xp.cuda.current_stream())
+            with xp.cuda.stream(stream):
+                backup = [x.clone() for x in self._state.values()]
+                self._advance()
+                for x, old in zip(self._state.values(), backup, strict=True):
+                    x.copy_(old)
+                self._bad.zero_()
+            xp.cuda.current_stream().wait_stream(stream)
+            graph = xp.cuda.CUDAGraph()
+            with xp.cuda.graph(graph, stream=stream):
+                self._advance()
+            self._graph = graph
+
+    def step(self, actions=None, *, steps=1):
+        actions = {} if actions is None else actions
+        if (
+            not isinstance(actions, dict)
+            or actions.keys() - set(self.action_keys)
+            or type(steps) is not int
+            or not 0 < steps < 2**53 - int(self._ticks.max())
+        ):
+            raise ValueError("Invalid controls or step count")
+        inputs = {self._keys[k]: self._action(k, v) for k, v in actions.items()}
+        before = {slot: self._copy(x) for slot, x in self._state.items()}
+        try:
+            for slot, value in inputs.items():
+                self._state[slot][:] = value
+            self._bad[:] = False
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                for _ in range(steps):
+                    if self._graph is None:
+                        self._advance()
+                    else:
+                        self._graph.replay()
+            if self._bad.any():
+                bad = np.flatnonzero(self._host(self._bad))
+                raise FloatingPointError(f"Invalid batch response in lanes {bad[:10].tolist()}")
+        except Exception:
+            for slot, old in before.items():
+                self._state[slot][:] = old
+            raise
+        self._ticks += steps
+        return self.observe()
+
+    def _advance(self):
+        xp = self._xp
+        x = self._state
+        y = x.copy()
+        for t in self._parts(Trigger):
+            sensor = x[t.sensor, "q" if isinstance(t.sensor, Fixture) else "temperature"]
+            y[t, "active"] = xp.where(x[t, "active"], sensor > t.off, sensor >= t.on)
+        loads = {f: x[f, "effort"] for f in self._parts(Fixture)}
+        feedback = dict.fromkeys(loads, self._zero)
+        heat = {m: x[m, "power"] for m in self._parts(ThermalMass)}
+        self._electric(x, y, heat, loads, feedback)
+        self._water(x, y, loads, feedback)
+        self._mechanics(x, y, loads, feedback)
+        self._heat(x, y, heat)
+        values = [
+            v
+            for slot, v in y.items()
+            if v is not x[slot] and slot[1] not in ("closed", "engaged", "active")
+        ]
+        if values:
+            self._bad |= ~xp.isfinite(xp.stack(values)).all(0)
+        for slot, next_value in y.items():
+            if x[slot] is not next_value:
+                x[slot][:] = next_value
+
+    def _electric(self, x, y, heat, loads, feedback):
+        xp = self._xp
+        z = self._zero
+        for cell, paths in self._circuits:
+            conductance = offset = z
+            strings = []
+            for path, r in paths:
+                emf = z
+                closed = None
+                for branch, sign in path:
+                    if isinstance(branch, Switch):
+                        closed = (
+                            x[branch, "closed"]
+                            if branch.trigger is None
+                            else (y[branch.trigger, "active"] != branch.inverted)
+                        )
+                        y[branch, "closed"] = closed
+                    if isinstance(branch, Motor):
+                        emf = emf + sign * branch.constant * x[branch.joint, "v"]
+                        feedback[branch.joint] = (
+                            feedback[branch.joint] + branch.constant**2 / branch.resistance
+                        )
+                g = (z + 1 / r) if closed is None else closed * (z + 1 / r)
+                conductance = conductance + g
+                offset = offset + g * emf
+                strings.append((path, g, emf))
+            charge = x[cell, "charge"]
+            demand = (cell.voltage * conductance - offset) / (1 + cell.resistance * conductance)
+            upper = charge / self.dt
+            lower = (charge - cell.capacity) / self.dt
+            current = xp.minimum(upper, xp.maximum(lower, demand))
+            voltage = xp.where(
+                current == demand,
+                cell.voltage - cell.resistance * current,
+                (current + offset) / xp.where(conductance > 0, conductance, 1.0),
+            )
+            y[cell, "charge"] = xp.where(
+                current == upper,
+                z,
+                xp.where(current == lower, z + cell.capacity, charge - self.dt * current),
+            )
+            y[cell, "current"] = current
+            y[cell, "terminal_voltage"] = voltage
+            y[cell, "heat_w"] = xp.maximum(z, (cell.voltage - voltage) * current)
+            if cell.thermal is not None:
+                heat[cell.thermal] = heat[cell.thermal] + y[cell, "heat_w"]
+            for path, g, emf in strings:
+                amps = (voltage - emf) * g
+                for b, sign in path:
+                    i = sign * amps
+                    drop = i * b.resistance
+                    if isinstance(b, Motor):
+                        drop = drop + b.constant * x[b.joint, "v"]
+                        y[b, "effort"] = b.constant * i
+                        loads[b.joint] = loads[b.joint] + y[b, "effort"]
+                    if isinstance(b, Switch):
+                        drop = xp.where(y[b, "closed"], drop, sign * (voltage - emf))
+                    y[b, "current"] = i
+                    y[b, "voltage"] = drop
+                    y[b, "heat_w"] = i * i * b.resistance
+                    if b.thermal is not None:
+                        heat[b.thermal] = heat[b.thermal] + y[b, "heat_w"]
+
+    def _heat(self, x, y, heat):
+        inv, rates, bath = self._thermal
+        nodes = self._parts(ThermalMass)
+        rhs = [rates[i] * x[m, "temperature"] + heat[m] + bath[i] for i, m in enumerate(nodes)]
+        for m, row in zip(nodes, inv, strict=True):
+            value = sum(c * r for c, r in zip(row, rhs, strict=True) if c)
+            self._bad |= value < 0
+            y[m, "temperature"] = value
+        for link in self._parts(Conductor):
+            b = y[link.b, "temperature"] if isinstance(link.b, ThermalMass) else link.b
+            y[link, "watts"] = link.conductance * (y[link.a, "temperature"] - b)
+
+    def _water(self, x, y, loads, feedback):
+        xp = self._xp
+        z = self._zero
+        if not self._parts(Valve):
+            return
+        heads = {}
+        volumes = {}
+        for t in self._parts(Tank):
+            volumes[t] = x[t, "volume"]
+            height = t.elevation + volumes[t] / t.area
+            if t.mount is not None:
+                height = height + t.mount.axis[2] * x[t.mount, "q"]
+            heads[t] = x[t, "pressure"] + _SPECIFIC_WEIGHT * height
+        incoming = dict.fromkeys(volumes, z)
+        outgoing = incoming.copy()
+        received = incoming.copy()
+        energy = incoming.copy()
+        edges = []
+        for valve in self._parts(Valve):
+            a, b = valve.source, valve.destination
+            aperture = valve.area * x[valve, "opening"]
+            if valve.handle is not None:
+                lo, hi = valve.handle.limits
+                aperture = aperture * ((x[valve.handle, "q"] - lo) / (hi - lo))
+            boost = z
+            if valve.pump is not None:
+                p = valve.pump
+                boost = p.coefficient * xp.maximum(z, x[p.shaft, "v"]) ** 2
+                y[p, "pressure"] = boost
+            dp = heads[a] - heads[b] + boost
+            if valve.one_way or valve.pump is not None:
+                dp = xp.maximum(z, dp)
+            delta = xp.abs(dp)
+            volume = self.dt * valve.discharge * aperture * xp.sqrt(2 * delta / _DENSITY)
+            balance = delta / (_SPECIFIC_WEIGHT * (1 / a.area + 1 / b.area))
+            y[valve, "flow"] = z
+            for src, dst, sign in ((a, b, 1), (b, a, -1)):
+                if sign == -1 and (valve.one_way or valve.pump is not None):
+                    continue
+                amount = xp.where(dp * sign > 0, volume, z)
+                outgoing[src] = outgoing[src] + amount
+                incoming[dst] = incoming[dst] + amount
+                edges.append((valve, src, dst, sign, amount, balance))
+        left = volumes.copy()
+        for valve, a, b, sign, amount, balance in edges:
+            out = xp.where(outgoing[a] > 0, outgoing[a], 1.0)
+            total = xp.maximum(outgoing[a], incoming[b])
+            scale = xp.minimum(z + 1, volumes[a] / out)
+            scale = xp.minimum(scale, balance / xp.where(total > 0, total, 1.0))
+            if not b.overflow:
+                scale = xp.minimum(
+                    scale, (b.capacity - volumes[b]) / xp.where(incoming[b] > 0, incoming[b], 1.0)
+                )
+            amount = amount * scale
+            left[a] = left[a] - amount
+            received[b] = received[b] + amount
+            energy[b] = energy[b] + amount * x[a, "temperature"]
+            flow = amount / self.dt
+            y[valve, "flow"] = y[valve, "flow"] + sign * flow
+            p = valve.pump
+            if p is not None:
+                speed = x[p.shaft, "v"]
+                power = y[p, "pressure"] * flow / p.efficiency
+                torque = -power / xp.where(speed > 0, speed, 1.0)
+                loads[p.shaft] = loads[p.shaft] + torque
+                feedback[p.shaft] = feedback[p.shaft] + p.coefficient * flow / p.efficiency
+                y[p, "power"], y[p, "torque"] = power, torque
+        for t in volumes:
+            old = xp.maximum(z, left[t])
+            total = old + received[t]
+            temp = x[t, "temperature"]
+            y[t, "temperature"] = xp.where(
+                received[t] > 0, (old * temp + energy[t]) / xp.where(total > 0, total, 1.0), temp
+            )
+            y[t, "volume"] = xp.minimum(total, z + t.capacity)
+            y[t, "spilled"] = x[t, "spilled"] + xp.maximum(z, total - t.capacity)
+
+    def _mechanics(self, x, y, loads, feedback):
+        xp = self._xp
+        z = self._zero
+        inertia = {f: z + f.inertia for f in loads}
+        damping = {f: f.damping for f in loads}
+        locked = {}
+        for t in self._parts(Tank):
+            if t.mount is not None:
+                inertia[t.mount] = inertia[t.mount] + _DENSITY * x[t, "volume"]
+        for s in self._parts(Spring):
+            f = s.joint
+            loads[f] = loads[f] + s.stiffness * (x[s, "rest"] - x[f, "q"])
+            damping[f] += s.damping + self.dt * s.stiffness
+        for latch in self._parts(Latch):
+            f = latch.joint
+            engaged = (x[f, "q"] <= f.limits[0] + 1e-10) & (
+                x[latch, "locked"] | ~y[latch.release, "active"]
+            )
+            y[latch, "engaged"] = engaged
+            locked[f] = engaged if f not in locked else locked[f] | engaged
+        # Reduce each gear train to a common speed. Travel and friction
+        # constraints must also be reflected to that coordinate.
+        for group in self._groups:
+            momentum = effective = z
+            lower = upper = None
+            friction = 0.0
+            for f, ratio in group:
+                q, v = x[f, "q"], x[f, "v"]
+                mass = inertia[f]
+                self._bad |= self.dt * feedback[f] > mass
+                load = loads[f]
+                if f.pivot is None:
+                    load = load + mass * self._gravity[f]
+                else:
+                    a, b = self._gravity[f]
+                    if a or b:
+                        load = load + f.mass * (a * xp.cos(q) + b * xp.sin(q))
+                impulse = mass * v + self.dt * load
+                denominator = mass + self.dt * damping[f]
+                if len(group) == 1:
+                    momentum, effective = impulse, denominator
+                else:
+                    momentum = momentum + ratio * impulse
+                    effective = effective + ratio**2 * denominator
+                friction += abs(ratio) * f.frictionloss
+                lo, hi = map(float, f.limits)
+                stop = xp.where(locked[f], z + lo, z + hi) if f in locked else z + hi
+                low, high = (lo - q) / (self.dt * ratio), (stop - q) / (self.dt * ratio)
+                if ratio < 0:
+                    low, high = high, low
+                lower = low if lower is None else xp.maximum(lower, low)
+                upper = high if upper is None else xp.minimum(upper, high)
+            if friction:
+                momentum = xp.sign(momentum) * xp.maximum(z, xp.abs(momentum) - self.dt * friction)
+            speed = xp.minimum(upper, xp.maximum(lower, momentum / effective))
+            for f, ratio in group:
+                v = speed if ratio == 1 else speed * ratio
+                lo, hi = map(float, f.limits)
+                y[f, "v"] = v
+                y[f, "q"] = xp.minimum(z + hi, xp.maximum(z + lo, x[f, "q"] + self.dt * v))
