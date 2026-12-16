@@ -1,18 +1,40 @@
 # RoboPhysics
 
-RoboPhysics is an open-source Python simulator for robots and the machines
-they interact with. Model a gripper moving a payload, a button releasing a
-door latch, or a robot dispensing water by reading a scale. Run one world
-at a time or apply different controls to a batch of independent worlds.
+**RoboPhysics is an open-source Python simulator for robots and the machines they interact with.**
+Apply joint torques, measure contact forces, connect a switch to a motor,
+or run the same controller across thousands of independent worlds.
+The core runs headlessly with Python 3.10+ and NumPy. Numba and CUDA are optional.
 
-The core needs only **Python 3.10+ and NumPy**. Both examples below run
-without a GPU, display server, external simulator or robot hardware.
+![Two simulated Panda grippers follow the same path. The 12 N grip lifts the red block onto the blue target while the 0.5 N grip leaves it on the orange square.](docs/grip.gif)
 
-[Documentation](docs/README.md) · [Examples](docs/examples.md) · [Validation](docs/validation.md) · [Contributing](CONTRIBUTING.md)
+**Same robot, same initial state, different grip force.** With 12 N commanded
+per finger, the gripper lifts a 120 g block by 79.7 mm and moves it 110 mm
+to the blue square. At 0.5 N the block stays on the table. The solver computes
+the contact and friction forces at each step. The block remains a free body
+throughout both trials. [Reproduce the comparison](#grasping-and-contact).
+
+[Install](#install-and-run) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
+
+## What can I simulate?
+
+| System | What you can change | What you can observe |
+| --- | --- | --- |
+| Robot arms and grippers | Joint efforts, limits, damping, collision geometry and payload mass | Motion, contact impulses, slip and support forces |
+| Mechanisms | Hinges, slides, gears, racks, springs, latches and lead screws | Travel, speed, load and release conditions |
+| Powered machines | Battery charge, motor load, switches, resistance and heat transfer | Voltage, current, shaft motion and temperature |
+| Water systems | Valve opening, pump drive, supply level and tank mounting | Flow, pressure, water inventory and scale readings |
+| Deformable materials | Elastic parameters, mesh resolution, sheet stiffness and plastic yield | Displacement, reaction forces, folds and layer contact |
+| Fluids | Flow velocity, viscosity, grid size and moving boundaries | Velocity fields, liquid fronts and reaction impulses |
+
+Models use SI units. You can build a single interactive world, compare
+controllers from a checkpoint, or collect batches of sensor observations
+for learning and evaluation. The solvers have different contact and
+coupling limits, summarized [below](#batch-simulation-and-cuda).
 
 ## Install and run
 
-With Git available, install from the public repository in a virtual environment.
+Use Python 3.10 or newer and Git. These commands create a virtual
+environment, install directly from GitHub and run a feedback controller.
 
 ```sh
 python -m venv .venv
@@ -22,18 +44,52 @@ python -m robophysics.fill
 ```
 
 On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`.
-The last command runs three simulated filling stations. Each robot opens
-a tap and uses scale feedback to stop the pump. Look for `target_ml`,
-`scale_ml` and `actual_ml` in the JSON output. For targets of 40, 80 and
-120 mL, the example dispenses about 41.33, 80.41 and 120.63 mL.
+The only required runtime dependency is NumPy 1.24 or newer. The examples
+include their robot definitions and run without a display, external
+simulator or physical robot.
 
-See [installation options](docs/README.md#choose-an-installation) for
-a pinned revision, CPU acceleration with Numba and GPU support with CUDA.
+The last command runs three robots with different fill targets. Compare
+`scale_ml` with `actual_ml` in the JSON output to see how closely each
+simulated scale tracks the water in its cup.
+
+| Target | Final scale reading | Water delivered |
+| ---: | ---: | ---: |
+| 40 mL | 41.33 mL | 41.33 mL |
+| 80 mL | 80.41 mL | 80.41 mL |
+| 120 mL | 120.63 mL | 120.63 mL |
+
+### Installation options
+
+For an editable install with compiled CPU kernels, clone the repository.
+
+```sh
+git clone https://github.com/RoboGoGoGo/RoboPhysics.git
+cd RoboPhysics
+python -m pip install -e '.[fast]'
+```
+
+| Install from the checkout | Use case | Additional packages |
+| --- | --- | --- |
+| `python -m pip install -e .` | Core simulation, tasks and native cameras | NumPy |
+| `python -m pip install -e '.[fast]'` | CPU kernels and benchmarks | Numba, SciPy |
+| `python -m pip install -e '.[cuda]'` | Supported GPU workloads on Linux with NVIDIA hardware | PyTorch, Triton |
+| `python -m pip install -e '.[panda]'` | Compiled Panda experiments | NumPy 1.26.x, Numba, SciPy |
+| `python -m pip install -e '.[fast,validation]'` | External comparisons and measurement checks | Numba, SciPy, MuJoCo, PyBullet, PyMuPDF |
+
+For a repeatable installation, append a commit to the Git URL. This
+selects the simulator source for version 0.2.1. Record dependency versions
+alongside your experiment.
+
+```sh
+python -m pip install "git+https://github.com/RoboGoGoGo/RoboPhysics.git@f1aaf3dd4203e03840d701dd178e1fe19469f3c6"
+```
 
 ## Compare two actions in Python
 
-The built-in `push` task starts a ball at x = 0.095 m. Leave the first
-robot idle and drive the second with 2 N for 12 control intervals.
+The built-in `push` task has a sliding joint and an 80 g ball. Start two
+copies of the scene. Leave the first joint idle and apply 2 N to the second
+for 12 control intervals. The robot receives commands at 25 Hz and the
+physics runs at 500 Hz, so this simulates 0.48 seconds.
 
 ```python
 from robophysics.task_config import TaskConfig
@@ -48,41 +104,502 @@ for _ in range(12):
 x = batch.state_names.index("ball.0")
 print(state[:, x].round(3).tolist())  # [0.095, 0.225]
 print(success.tolist())               # [False, True]
+
+camera = batch.camera("side", *task.camera_size)
+frame = camera.render(lane=1)
+print(frame.rgb.shape)                # (96, 128, 3)
 ```
 
-Only the second ball is within 0.02 m of the 0.22 m target at this step.
-The [task guide](docs/tasks.md) shows how to render the second world,
-edit the JSON scene and record the settings needed for replay.
+Each row of the action array controls one world. The second ball is now
+within 0.02 m of the 0.22 m target. Reward is the negative absolute error
+in metres. Success describes the current sample, so a moving ball can
+leave the target on a later step.
 
-## What can I build?
+- `batch.action_names` and `batch.state_names` give the column order.
+- `description` records the task, action bounds and units, camera shapes,
+  package versions and model hashes.
+- `batch.observe()` reads the current sample. `batch.reset()` restarts
+  every world and its seeded sensor streams.
+- Your loop decides when to stop. Use `task.max_steps` for the task's
+  default horizon. Without a goal, reward is zero and success is `None`.
 
-| Goal | Start here |
+### Change the task
+
+Both `push` and `station` ship as JSON. To test a heavier payload, double
+the ball mass, save the task and build a fresh batch. Change the XML in
+`model.robot.urdf` to try another fixed-base robot.
+
+```python
+import json
+from pathlib import Path
+
+from robophysics.task_config import TaskConfig
+from robophysics.tasks import example
+
+config = example("push")
+model = config["kwargs"]["scene"]["model"]
+ball = next(obj for obj in model["objects"] if obj["name"] == "payload")
+ball["params"]["mass"] = 0.16
+Path("heavy.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+
+task = TaskConfig.from_dict(config)
+batch, description = task.build(size=32, seed=7)
+print(batch.action_names, description["action_semantics"])
+```
+
+The [push](robophysics/tasks_data/push.json) and [station](robophysics/tasks_data/station.json)
+files include sensor channels, camera poses and goal tolerances. The
+[scene format](docs/tasks.md#scene-format) describes supported objects
+and the contact geometry accepted by the task loader.
+
+## Build a machine
+
+### Wire a button to a door latch
+
+A button has a spring and separate press and release thresholds. Connect
+its `pressed` signal to the door latch. Keep the door torque fixed at
+1 N m and vary only the force on the button. Restoring the checkpoint
+gives both attempts the same mechanical state.
+
+```python
+import json
+from robophysics import objects
+
+release = objects.button(position=(-0.2, 0, 0))
+door = objects.door(release=release["pressed"])
+cabinet = objects.join(release=release, door=door)
+world = cabinet.world(dt=0.002)
+
+push = world.key("release.key", "effort")
+pull = world.key("door.panel", "effort")
+angle = world.key("door.panel", "q")
+start = json.dumps(world.state_dict(), allow_nan=False)
+
+for force in (0.2, 1.0):
+    world.restore(json.loads(start))
+    state = world.step({push: force, pull: 1.0}, steps=250)
+    print(force, round(state[angle], 3))
+```
+
+After half a second the weak press leaves the door at **0 radians**.
+The stronger press releases the latch and the door opens to **0.808 radians**.
+Controls persist until you change them or reset the world.
+
+`objects.join` gives each part a name. Use `world.aliases` to find
+components and `world.action_keys` to inspect controls. Other constructors
+include drawers, parallel grippers, screw presses, conveyors, heaters,
+faucets, pumps and scales. You can also connect individual springs,
+switches, resistors and thermal masses with `robophysics.functional`.
+
+### Run a robot with a powered tap and a scale
+
+The filling station couples several physical processes in one control loop.
+
+1. A rotary joint moves two fingers. One finger pushes the handle open
+   and the other pushes it closed.
+2. Lever travel opens a valve and closes a switch. A battery powers a
+   motor that drives the pump. The winding heats up under load.
+3. Water flows into a cup mounted on a spring scale. The extra weight
+   compresses the spring.
+4. Every 10 ms, the controller reads the joint encoders and scale motion.
+   It estimates the water still arriving as the valve closes. The simulator
+   tracks actual tank volume separately for evaluation.
+
+Try restricting the line, draining the battery or removing the
+contact probes. The same controller runs in all four cases.
+
+```python
+from robophysics.fill import dispense, make_station, scale_ml
+
+for settings in ({}, {"aperture": 0.65}, {"charge": 0}, {"probes": False}):
+    world = make_station(**settings)
+    final = dispense(world, 80)
+    volume = final[world.key("cup.tank", "volume")] * 1e6
+    print(settings, round(scale_ml(final), 2), round(volume, 2))
+```
+
+| Change | Water delivered | What happened |
+| --- | ---: | --- |
+| Default station | 80.41 mL | The controller closed the tap using scale feedback. |
+| Aperture multiplier 0.65 | 81.01 mL | The restricted line changed the fill rate. |
+| Battery charge 0 C | 0 mL | The handle moved and the pump stayed off. |
+| No finger probes | 0 mL | The arm moved without pushing the handle. |
+
+This model tracks pressure and water inventory. It omits jet impact and
+splashing. The controller assumes a tared scale and water at 1 g/mL.
+
+Run `python -m robophysics.functional_examples` for a door, dispenser,
+faucet and thermostat with control cases. See the [object constructors](docs/objects.md)
+and [component equations and limits](docs/functional.md) for more ways to connect them.
+
+## Bring your own robot
+
+The URDF reader supports fixed-base trees with fixed, revolute, continuous
+and prismatic joints. It uses each link's mass, inertia and inertial frame.
+The stepper rejects excessive efforts and applies damping, friction and joint bounds.
+Joint commands follow the order in `robot.joint_names`.
+
+This example loads the URDF embedded in the packaged push task. Replace
+the loader call with `load_urdf("my_robot.urdf")` to read a local file.
+
+```python
+from xml.etree import ElementTree
+
+import numpy as np
+from robophysics.tasks import example
+from robophysics.urdf import load_urdf
+
+model = example("push")["kwargs"]["scene"]["model"]
+robot = load_urdf(ElementTree.fromstring(model["robot"]["urdf"]))
+q = np.clip(np.zeros_like(robot.effort), *robot.limits.T)
+v = np.zeros_like(q)
+for _ in range(50):
+    q, v, hits = robot.step(q, v, 0.5 * robot.effort, 0.001)
+print(robot.joint_names, q, v)
+```
+
+This loads the robot alone. Use `bodies=` and `scene=` to add payloads and
+fixed geometry. Collision spheres are supported directly. With
+`approximate=True`, the reader encloses boxes and cylinders in chains of
+spheres, which can cause early contact. Mesh collision geometry, floating
+bases, mimic joints and closed chains are unsupported by this reader.
+
+For free-space trajectories, `joint_rollout` accepts an array of efforts
+shaped `(batch, steps, joints)` and returns positions and velocities shaped
+`(batch, steps, 2, joints)`. It handles limits and dry friction. Recheck
+candidate motions with contacts in the scene before evaluating a grasp.
+See [articulated dynamics](docs/articulated-dynamics.md) for the batched API
+and the supported subset of MJCF.
+
+## Grasping and contact
+
+The rigid solver handles spheres, boxes, convex solids and compound bodies.
+It applies contact impulses for impact and Coulomb friction. Grasping
+depends on the jaw geometry, grip force, friction and load. The default
+Panda model checks the finger pads. Use `Panda(link_collisions=True)` for
+additional arm, wrist, palm and finger collision probes.
+
+Run this short lift test to compare the grips from the animation. Each
+`advance` takes a tool position in metres and a signed force per finger
+in newtons. Each call advances 20 physics steps of 2 ms.
+
+```python
+from robophysics.panda import Panda
+
+env = Panda()
+start = env.reset(xy=(0.32, -0.015), mass=0.12)
+saved = env.snapshot()
+
+for force in (12.0, 0.5):
+    env.restore(saved)
+    for height, grip, count in [(0.385, -6.0, 15), (0.385, force, 9), (0.465, force, 12)]:
+        for _ in range(count):
+            obs, efforts = env.advance([0.32, -0.015, height, grip])
+    lift_mm = 1000 * (obs["object"][2] - start["object"][2])
+    print(force, round(lift_mm, 1), obs["forces"])
+```
+
+`obs["forces"]` gives the left and right pad loads on the block, table
+support on the block and table load on the pads. `efforts` records the
+nine joint efforts at every physics step. Use the same snapshot to test
+another control sequence or replay the recorded efforts.
+
+To render the full transfer and release from a **source checkout**, use
+Python 3.12 and run the following commands. Pillow encodes the GIF. RoboPhysics computes the
+motion and renders the camera views.
+
+```sh
+python -m pip install -e '.[panda]' 'Pillow>=10.1'
+python -m scripts.grip_demo grip.gif
+```
+
+The [demo source](scripts/grip_demo.py) uses the trajectory in the
+[grasp regression test](tests/test_panda.py). For compliant pads, gears,
+moving fixtures, self-contact and static scenes, see [rigid manipulation](docs/rigid-manipulation.md).
+
+## Sensors and cameras
+
+A `SensorSuite` steps the simulation at a fixed sampling interval. Combine
+encoders with touch, wrench, load, pressure and electrical measurements.
+Apply gain, bias, clipping, noise, quantization and delay per channel.
+
+```python
+from robophysics.fill import make_station
+from robophysics.sensors import LoadCell, Sensor, SensorSuite, Touch
+
+world = make_station()
+sensors = SensorSuite(world, {
+    "angle": "arm.q",
+    "handle_N": Touch("tap.handle"),
+    "mass_g": Sensor(LoadCell("platform.spring"), gain=1000 / 9.81,
+                     noise=0.1, resolution=0.1, delay=2),
+    "motor_A": "drive.coil.current",
+}, stride=5, seed=7)
+
+for _ in range(15):
+    sample = sensors.step({"arm.effort": [0.2]})
+print(sample)
+```
+
+With a 2 ms physics step, a stride of five gives one sample every 10 ms.
+The load cell lags by two samples, or 20 ms. Contact channels measure
+the most recent physics step. Use stride one for short impacts.
+Checkpoint the suite to preserve delayed samples and seeded noise.
+
+The native CPU renderer returns three aligned arrays on demand.
+
+| Channel | Shape and dtype | Meaning |
+| --- | --- | --- |
+| `frame.rgb` | H × W × 3, uint8 | Shaded color |
+| `frame.depth` | H × W, float32 | Distance along the optical axis in metres |
+| `frame.instance` | H × W, uint16 | Object or component ID |
+
+Render a selected lane between steps, as in the [push example](#compare-two-actions-in-python).
+Background depth and ID are zero. `WorldCamera` shows the contact geometry,
+including spherical robot probes. `PandaCamera` draws procedural link
+surfaces. A tank inventory has no visible water surface. See
+[sensors and cameras](docs/sensors.md) for calibration and 3D unprojection.
+
+## Batch simulation and CUDA
+
+Use `World` for one scene, `WorldBatch` to branch that world into many
+lanes, and `TaskConfig.build` when you already have a JSON task with actions,
+observations and a goal. A batch shares the model and timestep. Each lane
+has its own dynamic state and can receive its own controls.
+
+```python
+import numpy as np
+from robophysics.functional_examples import make_dispenser
+from robophysics.world import World
+from robophysics.world_batch import WorldBatch
+
+world = World(make_dispenser(), dt=0.002)
+batch = WorldBatch(world, 4096, device="cpu")
+force = np.arange(batch.size) % 2
+result = batch.step({"fixture.0.effort": force}, steps=500)
+print((result["tank.1.volume"][:4] * 1e6).round(2).tolist())
+```
+
+The alternating 0 N and 1 N commands deliver approximately
+`[0.0, 87.61, 0.0, 87.61]` mL in the first four worlds.
+
+On Linux with a supported NVIDIA GPU and driver, install the CUDA extra.
+
+```sh
+python -m pip install "robophysics[cuda] @ git+https://github.com/RoboGoGoGo/RoboPhysics.git"
+python -m robophysics.fill --device cuda
+```
+
+In the example above, change `device="cpu"` to `device="cuda"` and call
+`batch.capture()` once before stepping to capture a CUDA graph. Results
+are PyTorch tensors on the device. Use `.cpu().numpy()` before applying
+NumPy formatting. For JSON tasks, set `config["kwargs"]["device"] = "cuda"`
+before constructing the task. Task batches capture the graph automatically.
+
+| Feature | Single world | Batched worlds on CPU or CUDA |
+| --- | --- | --- |
+| Robot joints and mechanisms | Hinges, slides, gears, latches, lead screws | Same mechanism types with spherical robot probes |
+| Free bodies | Spheres, boxes, convex and compound bodies | Spheres with translation and spin |
+| Static geometry | Floor, primitives and triangle meshes | Floor, spheres and oriented boxes |
+| Circuits | General resistive networks | Parallel series paths with up to one switch per path |
+| Checkpoints | `world.state_dict()` and `world.restore()` | One scalar checkpoint per lane, selective reset |
+
+For large rigid, elastic or liquid batches, use the [specialized CUDA solvers](docs/cuda.md).
+For example, `CudaBoxes` advances one free box per world against a plane and
+prescribed probes. Dense [WorldBatch](docs/world.md#batch-functional-worlds-on-cpu-or-cuda)
+contact work grows quadratically with the number of free spheres in a world.
+
+## Materials and fluids
+
+Choose the solver based on what needs to move or deform. A tank and a
+load cell are enough to test when a pump should shut off. To study how a
+tool pushes through water, use the free-surface solver and measure the
+reaction impulse on the tool.
+
+| Model | Method | Scope |
+| --- | --- | --- |
+| `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | Elastic deformation, prescribed pins and floor contact. No fracture or permanent crushing. |
+| `Sheet` | Triangle mesh with stretch and bending constraints | Cloth, permanent folds, layer friction and robot contact. No tearing. |
+| `Current` | Prescribed velocity, drag and buoyancy | Loads on a sheet in moving air or water. |
+| `Fluid` | 3D lattice Boltzmann grid | Single-phase periodic flow with sheet coupling. |
+| `Liquid` | Particle and grid transfers using APIC | Moving free surfaces, pressure, viscosity and moving boundaries. |
+
+Here a spherical tool moving along positive x meets a small block of
+water. The tool receives a negative x impulse. The check compares it with
+the momentum gained by the water over one step with gravity disabled.
+
+```python
+import numpy as np
+from robophysics.liquid import Boundary, Liquid
+
+points = 0.04 + np.indices((3, 3, 3)).reshape(3, -1).T * 0.005
+water = Liquid(points, 0.005**3, cells=(12, 12, 12), dx=0.01)
+tool = Boundary(center=(0.02, 0.045, 0.045), radius=0.025, velocity=(0.2, 0, 0))
+impulse = water.step(0.0002, gravity=(0, 0, 0), boundaries=[tool])[0]
+print(impulse)
+np.testing.assert_allclose(water.mass * water.v.mean(axis=0), -impulse, atol=1e-14)
+```
+
+This is a momentum check. For a material prediction, refine both the mesh
+and timestep and compare with measurements. The [solid and sheet](docs/deformable-materials.md)
+and [fluid](docs/fluids.md) guides include convergence studies and material parameters.
+
+## Performance
+
+The amount of simulated work per step varies with the model. These
+recorded runs show the difference between batching a contact-free
+dispenser and controlling a robot with contact and sensor feedback.
+
+**Contact-free dispenser** · Median world-steps per second. One world-step
+advances one dispenser by 2 ms. Each world receives one control update
+for 500 physics steps.
+
+| Independent worlds | CPU · i9-12900K | CUDA · RTX A6000 | Timed repetitions |
+| ---: | ---: | ---: | ---: |
+| 4,096 | 10.41 million | 10.82 million | 5 |
+| 65,536 | 5.08 million | 104.73 million | 3 |
+
+**Robot with a powered tap** · Elapsed time for 1,400 physics steps and
+280 feedback updates per world, including contact and sensor sampling.
+
+| Device | Independent worlds | Recorded elapsed time |
+| --- | ---: | ---: |
+| CPU · i9-12900K | 128 | 2.35 s |
+| CUDA · RTX A6000 | 4,096 | 5.71 s |
+
+The second table uses different batch sizes. Both benchmarks exclude
+initialization, compilation, graph capture and rendering. Workload,
+precision, batch size and hardware affect the results. To measure your
+system, run the CPU commands from a checkout with `[fast]` installed.
+The GPU commands also need `[cuda]`.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.worlds --worlds 4096
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fill --worlds 128
+python -m benchmarks.worlds --worlds 65536 --repeats 3 --device cuda
+python -m benchmarks.fill --worlds 4096 --device cuda
+```
+
+Each benchmark checks the result against scalar simulation. The
+[benchmark notes](docs/world.md#contact-free-throughput-measurements)
+explain which operations are timed. [CUDA solver results](docs/cuda.md)
+cover rigid contact, elastic solids, particle liquids and periodic flow.
+
+## Accuracy and limits
+
+Run the 15 core checks from a checkout with `[fast]` installed. They cover free fall,
+pendulums, impact, friction, rolling, stacking, grasping, rotation,
+joint dynamics, step refinement, motors, pressure, circuits, conservation
+and shear waves. The quick suite shortens the longer trials.
+
+```sh
+python -m unittest discover -s tests
+python -m benchmarks.validation --quick --output build/quick.json
+python -m benchmarks.validation --output build/core.json
+```
+
+The archived [CPU](docs/validation-cpu.json) and [CUDA](docs/validation-cuda.json)
+reports at [fd0cc0a](https://github.com/RoboGoGoGo/RoboPhysics/commit/fd0cc0a804c73fb9b106958165e1f2ca13781a34)
+record **23 passes and one warning** across 24 cases. These are results
+for the models and settings in those reports.
+
+| Check | Recorded result |
 | --- | --- |
-| Simulate a robot from a URDF and apply joint efforts | [Articulated dynamics](docs/articulated-dynamics.md#import-a-robot-from-urdf) |
-| Model grasping, contact, friction or a sliding drawer | [Rigid manipulation](docs/rigid-manipulation.md) |
-| Connect switches, motors, pumps and heaters | [Reusable objects](docs/objects.md) and [functional physics](docs/functional.md) |
-| Save a checkpoint and compare control strategies | [World and WorldBatch](docs/world.md) |
-| Measure force, temperature, RGB, depth or instance IDs | [Sensors and cameras](docs/sensors.md) |
-| Simulate rubber, cloth, paper or liquid | [Deformable materials](docs/deformable-materials.md) and [fluids](docs/fluids.md) |
-| Run many independent simulations on an NVIDIA GPU | [CUDA support and limits](docs/cuda.md) |
+| Free fall over 0.8 s | Peak position error fell from 15.70 to 3.92 mm when the timestep fell from 4 to 1 ms. |
+| Three-box stack over 2 s | Peak displacement was 0.064 mm with 64 contact iterations per step. |
+| Electrical and fluid accounting over 100,000 steps | Peak energy imbalance was 1.84 × 10⁻¹⁰ J and water mass drift was 1.42 × 10⁻¹⁴ kg. |
+| CPU and CUDA station comparison | All 512 stations agreed on switch state at every sampled time. |
 
-RoboPhysics works on its own. [RoboGoGoGo and RoboScenario](docs/tasks.md#record-and-replay-with-other-applications)
-can also run the same task file. The optional [Panda experiment](docs/panda-experiment.md)
-combines simulation, trajectory collection and policy evaluation.
+**Where the solvers disagree.** At a 1 ms timestep, rolling sphere spin
+differed from MuJoCo by up to 6.06 rad/s, above the 5 rad/s limit.
+At 0.5 ms the difference fell to 3.37 rad/s. The archived run fails
+the stricter `--strict` criterion. For contact-sensitive tasks, repeat
+the experiment with a shorter timestep and more solver iterations.
 
-## Accuracy and limitations
+**Comparisons with physical measurements.** These tests use held-out
+observations to assess particular model parameters.
 
-Models use SI units. Check timestep, solver settings and material parameters
-for your application. The [validation guide](docs/validation.md) includes
-reproducible tests, comparisons with physical measurements and a known
-rolling-contact discrepancy with MuJoCo at a 1 ms timestep. Simulation
-results alone cannot establish how a physical robot will perform.
+| Dataset | Evaluation | Recorded error |
+| --- | --- | --- |
+| [TCLab heater](docs/functional.md#reliability-checks) | Fit 200 readings and predict the next 401 | 0.652 K RMS |
+| [Treloar rubber](docs/deformable-materials.md#measured-rubber-stress) | Fit uniaxial stress and predict biaxial and planar stress | 0.890 and 0.367 MPa RMS |
+| [Martin and Moyce liquid fronts](docs/fluids.md#comparison-with-measured-liquid-fronts) | Double the column width with fixed drag and cells per width | 8.36% mean absolute relative error |
 
-## Contributing and license
+These checks give no guarantee of physical robot performance. Calibrate
+the model against your equipment before relying on predicted forces,
+grip thresholds or fill volumes. The [validation instructions](docs/validation.md)
+include data sources, tolerances and optional MuJoCo and PyBullet runs.
 
-[Report a problem](https://github.com/RoboGoGoGo/RoboPhysics/issues) or
-[contribute a fix, example or measurement](CONTRIBUTING.md).
+## Record and replay experiments
 
-RoboPhysics is licensed under the [Apache License 2.0](LICENSE).
+RoboPhysics runs independently. Two optional applications read the same
+task JSON. Create `push.json` once and choose either workflow below.
+Use Python 3.12, Git and fresh output directories. Each application
+installs its pinned RoboPhysics revision.
+
+```python
+import json
+from pathlib import Path
+from robophysics.tasks import example
+
+Path("push.json").write_text(json.dumps(example("push"), indent=2), encoding="utf-8")
+```
+
+### RoboGoGoGo
+
+Record one episode with observations and actions, then replay its ZIP file.
+The default random policy can miss the goal even when replay verifies.
+
+```sh
+python -m pip install "git+https://github.com/RoboGoGoGo/RoboGoGoGo.git"
+robogogogo run --config push.json --seed 0 --output runs/push
+robogogogo physics replay runs/push/task-000-seed-0.zip
+```
+
+### RoboScenario
+
+Collect 32 worlds with images from lane 1 and replay the recorded batch.
+Look for `"verified": true` in the replay output.
+
+```sh
+python -m pip install "git+https://github.com/RoboGoGoGo/RoboScenario.git"
+python -m roboscenario physics collect runs/batch --config push.json --worlds 32 --camera-lane 1
+python -m roboscenario physics replay runs/batch
+```
+
+For exact replay, keep the scene, seed, input sequence, device, solver
+settings and software versions together. Across devices, compare
+numerical tolerances and discrete events separately.
+
+### Panda experiment
+
+The [Panda experiment](docs/panda-experiment.md) combines RoboPhysics,
+RoboScenario and RoboPolicy. In one fixed-camera experiment, all 96
+recordings replayed, including 16 weak-grip failures. A policy fitted to
+40 successful training episodes completed 32 of 32 transfers on eight
+held-out layouts. A baseline using the average trajectory per instruction
+completed zero. Both passed all eight keep-still checks.
+
+The policy uses fixed color segmentation, five exact instructions and
+joint feedback. It cannot replan after a slip. These results cover a
+specific simulated package family and camera setup.
+
+## Contributing
+
+Bug reports, examples, models and measurements are welcome. To
+[report a problem](https://github.com/RoboGoGoGo/RoboPhysics/issues),
+include a small script or task JSON, expected and observed behavior,
+package versions and the first step where results diverge. For a physics
+discrepancy include the units, timestep, seed and device.
+
+To contribute a fix, make a branch from `main`, add a regression test
+where practical and run the [local checks](#accuracy-and-limits).
+Include the commands and results in your pull request.
+
+[Contributor guide](CONTRIBUTING.md) · [Full documentation index](docs/README.md) · [More examples](docs/examples.md)
+
+## License
+
+RoboPhysics is distributed under the [Apache License 2.0](LICENSE).
 The [built-in Panda model](robophysics/_panda_model.py) uses numeric parameters
 from robosuite 1.5.2. See the [robosuite MIT license](LICENSE-robosuite.txt).
