@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<robot name="validation_arm">
+  <link name="base">
+    <inertial>
+      <mass value="1"/>
+      <inertia ixx="0.01" iyy="0.01" izz="0.01" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <link name="upper">
+    <inertial>
+      <origin xyz="0 0 -0.2"/>
+      <mass value="1.2"/>
+      <inertia ixx="0.017" iyy="0.017" izz="0.002" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <link name="lower">
+    <inertial>
+      <origin xyz="0 0 -0.15"/>
+      <mass value="0.6"/>
+      <inertia ixx="0.005" iyy="0.005" izz="0.001" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  <joint name="shoulder" type="continuous">
+    <parent link="base"/><child link="upper"/>
+    <axis xyz="0 1 0"/><limit effort="20" velocity="50"/>
+  </joint>
+  <joint name="elbow" type="continuous">
+    <parent link="upper"/><child link="lower"/>
+    <origin xyz="0 0 -0.4"/>
+    <axis xyz="0 1 0"/><limit effort="20" velocity="50"/>
+  </joint>
+</robot>

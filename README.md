@@ -4,6 +4,14 @@ RoboPhysics simulates mechanisms, robots, rigid bodies, elastic solids, sheets a
 in Python using SI units. The core requires NumPy. The optional CPU backend
 compiles the same functions with Numba.
 
+## Validate the physics
+
+From a source checkout, run `python -m benchmarks.validation --quick` for 15 CPU
+checks of mechanics, contact, actuators, fluids, thermal and electrical models.
+The [validation guide](docs/validation.md) includes the full endurance runs,
+held-out measurements, CPU and CUDA comparisons, and optional MuJoCo and
+PyBullet checks. It documents a rolling-contact discrepancy at a 1 ms timestep.
+
 ## Assemble physical objects
 
 Build doors, drawers, grippers, screw presses, conveyors, heaters and

@@ -1,0 +1,1003 @@
+{
+  "format": "robophysics.validation/1",
+  "quick": false,
+  "strict": false,
+  "groups": [
+    "core",
+    "measurements",
+    "mujoco",
+    "pybullet"
+  ],
+  "not_run": [
+    "cuda"
+  ],
+  "environment": {
+    "python": "3.10.18",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "packages": {
+      "numpy": "2.2.6",
+      "numba": "0.68.1",
+      "scipy": "1.15.3",
+      "mujoco": "3.17.0",
+      "pybullet": "3.2.7",
+      "pymupdf": "1.26.7"
+    },
+    "source_sha256": "4a344c95b23b3030e75783cfb8d40542b874430905ec3c028594e546243d6042"
+  },
+  "cases": [
+    {
+      "group": "core",
+      "name": "free_fall",
+      "details": {
+        "dt_s": [
+          0.004,
+          0.002,
+          0.001
+        ],
+        "peak_position_m": [
+          0.01569600000000504,
+          0.007848000000000077,
+          0.003923999999985162
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "velocity_m_s": {
+          "peak": 6.039613253960852e-14,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "position_m": {
+          "peak": 0.003923999999985162,
+          "limit": 0.004,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "error_ratio": {
+          "peak": 0.4999999999998444,
+          "limit": 0.51,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.229129
+    },
+    {
+      "group": "core",
+      "name": "pendulum",
+      "details": {
+        "dt_s": 0.001,
+        "steps": 7000
+      },
+      "status": "pass",
+      "metrics": {
+        "period_error_at_0.2_rad_seconds": {
+          "peak": 1.1036245748385909e-06,
+          "limit": 5e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "energy_0.2_rad_relative": {
+          "peak": 0.0021436198487823077,
+          "limit": 0.003,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "period_error_at_1.2_rad_seconds": {
+          "peak": 4.4672269350343186e-07,
+          "limit": 5e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "energy_1.2_rad_relative": {
+          "peak": 0.0019780123518704507,
+          "limit": 0.003,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.016981
+    },
+    {
+      "group": "core",
+      "name": "impact",
+      "details": {},
+      "status": "pass",
+      "metrics": {
+        "normal_speed_m_s": {
+          "peak": 2.220446049250313e-16,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "impulse_N_s": {
+          "peak": 0.0,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "momentum_kg_m_s": {
+          "peak": 8.326672684688674e-17,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "angular_momentum_kg_m2_s": {
+          "peak": 0.0,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "dissipation_J": {
+          "peak": 0.0,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.000488
+    },
+    {
+      "group": "core",
+      "name": "friction",
+      "details": {
+        "dt_s": 0.001,
+        "mu": 0.4
+      },
+      "status": "pass",
+      "metrics": {
+        "slide_m_s": {
+          "peak": 5.551115123125783e-15,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "slide_m": {
+          "peak": 0.0004997389806312424,
+          "limit": 0.00055,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "hold_m_s": {
+          "peak": 3.2821510266567433e-16,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "hold_m": {
+          "peak": 5.602994197079216e-18,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "breakaway_m_s": {
+          "peak": 1.2773270446995305e-09,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "breakaway_m": {
+          "peak": 0.00011772000105873814,
+          "limit": 0.00055,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.229417
+    },
+    {
+      "group": "core",
+      "name": "rolling",
+      "details": {
+        "dt_s": 0.001,
+        "steps": 300,
+        "final_speed_m_s": 0.7142857142857129
+      },
+      "status": "pass",
+      "metrics": {
+        "translation_m_s": {
+          "peak": 4.8618860049032264e-08,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "spin_rad_s": {
+          "peak": 6.077357774358916e-06,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "rolling_slip_m_s": {
+          "peak": 1.1102230246251565e-16,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "travel_m": {
+          "peak": 0.00014255758245322603,
+          "limit": 0.00015,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.028723
+    },
+    {
+      "group": "core",
+      "name": "stack",
+      "details": {
+        "dt_s": 0.002,
+        "steps": 1000,
+        "iterations": 64
+      },
+      "status": "pass",
+      "metrics": {
+        "peak_displacement_m": {
+          "peak": 6.35674460819544e-05,
+          "limit": 0.0002,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "support_impulse_N_s": {
+          "peak": 7.575251537161876e-09,
+          "limit": 1e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "final_speed_m_s": {
+          "peak": 2.542207705652711e-05,
+          "limit": 0.0003,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 1.017467
+    },
+    {
+      "group": "core",
+      "name": "grasp",
+      "details": {
+        "dt_s": 0.001,
+        "threshold_per_finger_N": 1.9620000000000002,
+        "slip_m": 0.009908100000000048
+      },
+      "status": "pass",
+      "metrics": {
+        "speed_0.8_m_s": {
+          "peak": 9.159339953157541e-16,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "speed_1.2_m_s": {
+          "peak": 2.7495198907370386e-12,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "hold_drift_m": {
+          "peak": 2.7495205172093816e-12,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.246916
+    },
+    {
+      "group": "core",
+      "name": "tumble",
+      "details": {
+        "dt_s": 0.002,
+        "steps": 100000
+      },
+      "status": "pass",
+      "metrics": {
+        "momentum_kg_m_s": {
+          "peak": 0.0,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "angular_momentum_kg_m2_s": {
+          "peak": 3.657475872019268e-12,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "spin_energy_relative": {
+          "peak": 8.149037000748649e-14,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "orthogonality": {
+          "peak": 4.141131881851834e-14,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 8.757486
+    },
+    {
+      "group": "core",
+      "name": "joint_dynamics",
+      "details": {
+        "seed": 53,
+        "poses": 128
+      },
+      "status": "pass",
+      "metrics": {
+        "mass_matrix_kg_m2": {
+          "peak": 1.1102230246251565e-16,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "bias_N_m": {
+          "peak": 2.1371793224034263e-15,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.010136
+    },
+    {
+      "group": "core",
+      "name": "refinement",
+      "details": {
+        "dt_s": [
+          0.02,
+          0.01,
+          0.005,
+          0.0025
+        ],
+        "absolute_errors": {
+          "spring_m": [
+            0.017235819019463083,
+            0.008476264587396809,
+            0.004200538214790384,
+            0.0020905943308560104
+          ],
+          "drive_m_s": [
+            0.004573777725290329,
+            0.0022806696657153847,
+            0.0011387874537804876,
+            0.000569007803973065
+          ],
+          "cooling_K": [
+            0.07540824881579056,
+            0.03780582292381496,
+            0.018928456779121916,
+            0.009470629896725313
+          ],
+          "head_m": [
+            0.0003290491335178336,
+            0.00016440747099788489,
+            8.217448464908905e-05,
+            4.107993249891084e-05
+          ]
+        }
+      },
+      "status": "pass",
+      "metrics": {
+        "spring_m": {
+          "peak": 0.0020905943308560104,
+          "limit": 0.003,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "spring_m_ratio": {
+          "peak": 0.49769677692608155,
+          "limit": 0.56,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "drive_m_s": {
+          "peak": 0.000569007803973065,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "drive_m_s_ratio": {
+          "peak": 0.49966111067003977,
+          "limit": 0.56,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "cooling_K": {
+          "peak": 0.009470629896725313,
+          "limit": 0.012,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "cooling_K_ratio": {
+          "peak": 0.5013486391411649,
+          "limit": 0.56,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "head_m": {
+          "peak": 4.107993249891084e-05,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "head_m_ratio": {
+          "peak": 0.4999110450687352,
+          "limit": 0.56,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.212999
+    },
+    {
+      "group": "core",
+      "name": "actuator",
+      "details": {
+        "dt_s": 0.001,
+        "steps": 1000,
+        "time_constant_s": 0.4791666666666668
+      },
+      "status": "pass",
+      "metrics": {
+        "free_speed_rad_s": {
+          "peak": 0.001008039895069146,
+          "limit": 0.02,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "free_current_A": {
+          "peak": 4.382782152090314e-05,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "loaded_speed_rad_s": {
+          "peak": 0.0004284169554509276,
+          "limit": 0.02,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "loaded_current_A": {
+          "peak": 1.8626824146217302e-05,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.556019
+    },
+    {
+      "group": "core",
+      "name": "pressure",
+      "details": {
+        "cases": 12
+      },
+      "status": "pass",
+      "metrics": {
+        "flow_m3_s": {
+          "peak": 6.776263578034403e-21,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "volume_rate_m3_s": {
+          "peak": 1.054386612742153e-17,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "mass_kg": {
+          "peak": 0.0,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.000271
+    },
+    {
+      "group": "core",
+      "name": "circuit",
+      "details": {},
+      "status": "pass",
+      "metrics": {
+        "supply_A": {
+          "peak": 1.7763568394002505e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "terminal_V": {
+          "peak": 1.7763568394002505e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "branch_A": {
+          "peak": 1.7763568394002505e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "junction_A": {
+          "peak": 2.220446049250313e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "charge_C": {
+          "peak": 8.526512829121202e-14,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "heat_K": {
+          "peak": 0.0,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.006932
+    },
+    {
+      "group": "core",
+      "name": "inventories",
+      "details": {
+        "steps": 100000,
+        "seconds": 1000.0,
+        "dt_s": 0.01
+      },
+      "status": "pass",
+      "metrics": {
+        "max_electrothermal_J": {
+          "peak": 1.8417267710901797e-10,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "max_water_kg": {
+          "peak": 1.4210854715202004e-14,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "max_mixing_kg_K": {
+          "peak": 6.184563972055912e-10,
+          "limit": 1e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "max_spring_gain_J": {
+          "peak": 0.0,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "remaining_charge_C": {
+          "peak": 0.0,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 25.211067
+    },
+    {
+      "group": "core",
+      "name": "shear_wave",
+      "details": {
+        "backend": "cpu",
+        "side": 16,
+        "timed_steps": 100,
+        "warmup": 5,
+        "million_cells_s": 15.551952500069145,
+        "ms_step": 0.26337529001466464,
+        "mass_relative_error": 6.439293542825908e-15,
+        "max_velocity_error_m_s": 0.00021292977440715358
+      },
+      "status": "pass",
+      "metrics": {
+        "velocity_m_s": {
+          "peak": 0.00021292977440715358,
+          "limit": 0.0003,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "mass_relative": {
+          "peak": 6.439293542825908e-15,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.031836
+    },
+    {
+      "group": "measurements",
+      "name": "heater_data",
+      "details": {
+        "sha256": "eb47c65abd5cdf39571c9df3e6256d9f43d8d770c77ec4bebe3fbcbfb39c1a1f",
+        "train": 200,
+        "test": 401,
+        "ambient_C": 17.732999999999997,
+        "loss_per_s": 0.006708993544837657,
+        "sensor_per_s": 0.05857020818056667,
+        "full_power_K_s": 0.3045796145449976,
+        "fit_rmse_K": 0.3637759938633506,
+        "test_rmse_K": 0.6517367830215451,
+        "test_peak_K": 1.4614474581030805,
+        "hold_last_rmse_K": 6.505634005649358
+      },
+      "status": "pass",
+      "metrics": {
+        "held_out_rmse_K": {
+          "peak": 0.6517367830215451,
+          "limit": 1.0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "held_out_peak_K": {
+          "peak": 1.4614474581030805,
+          "limit": 2.0,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.033588
+    },
+    {
+      "group": "measurements",
+      "name": "rubber_data",
+      "details": {
+        "sha256": "8ba103d345d41a5a5a507b6bb7a68df752ef28b2deafeb53383416077a7f626a",
+        "results": [
+          {
+            "model": "neo-Hookean",
+            "mode": "uniaxial",
+            "split": "fit",
+            "count": 25,
+            "shear_Pa": 615478.790572781,
+            "limit": null,
+            "rmse_MPa": 4.658633421758038,
+            "mae_MPa": 3.4629779158562566,
+            "peak_abs_error_MPa": 12.540929107907324
+          },
+          {
+            "model": "neo-Hookean",
+            "mode": "biaxial",
+            "split": "held-out",
+            "count": 17,
+            "shear_Pa": 615478.790572781,
+            "limit": null,
+            "rmse_MPa": 1.2614276244603642,
+            "mae_MPa": 0.9259758306687128,
+            "peak_abs_error_MPa": 2.296599735689721
+          },
+          {
+            "model": "neo-Hookean",
+            "mode": "planar",
+            "split": "held-out",
+            "count": 14,
+            "shear_Pa": 615478.790572781,
+            "limit": null,
+            "rmse_MPa": 3.203165596356039,
+            "mae_MPa": 2.232062283920288,
+            "peak_abs_error_MPa": 6.207962796316808
+          },
+          {
+            "model": "Gent",
+            "mode": "uniaxial",
+            "split": "fit",
+            "count": 25,
+            "shear_Pa": 242855.72532133546,
+            "limit": 78.51624943672022,
+            "rmse_MPa": 0.42358795250994313,
+            "mae_MPa": 0.30040642860666905,
+            "peak_abs_error_MPa": 1.236007450280816
+          },
+          {
+            "model": "Gent",
+            "mode": "biaxial",
+            "split": "held-out",
+            "count": 17,
+            "shear_Pa": 242855.72532133546,
+            "limit": 78.51624943672022,
+            "rmse_MPa": 0.8896058220491823,
+            "mae_MPa": 0.6524289113983154,
+            "peak_abs_error_MPa": 1.7511822488311353
+          },
+          {
+            "model": "Gent",
+            "mode": "planar",
+            "split": "held-out",
+            "count": 14,
+            "shear_Pa": 242855.72532133546,
+            "limit": 78.51624943672022,
+            "rmse_MPa": 0.36685860573248513,
+            "mae_MPa": 0.3101799924120889,
+            "peak_abs_error_MPa": 0.5460907029837365
+          }
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "biaxial_rmse_MPa": {
+          "peak": 0.8896058220491823,
+          "limit": 1.0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "planar_rmse_MPa": {
+          "peak": 0.36685860573248513,
+          "limit": 0.5,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.037459
+    },
+    {
+      "group": "measurements",
+      "name": "column_data",
+      "details": {
+        "sha256": "5aaea22f20d8e2676727e5ad8dda654321101659663ead2a6151957ead8c8355",
+        "sound_speed_m_s": 10.0,
+        "cells_per_width": 8,
+        "bed_drag": 0.05,
+        "calibration": {
+          "samples": 10,
+          "width_m": 0.028575,
+          "rmse_m": 0.0027484810878913614,
+          "max_relative_error": 0.09134729075944846
+        },
+        "held_out": {
+          "samples": 15,
+          "width_m": 0.05715,
+          "rmse_m": 0.06096422102756454,
+          "max_relative_error": 0.16507952652771743
+        }
+      },
+      "status": "pass",
+      "metrics": {
+        "calibration_relative_mae": {
+          "peak": 0.03202263302648113,
+          "limit": 0.05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "calibration_peak_volume_drift": {
+          "peak": 0.010716076442537359,
+          "limit": 0.05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "held_out_relative_mae": {
+          "peak": 0.08357992006427632,
+          "limit": 0.1,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "held_out_peak_volume_drift": {
+          "peak": 0.039465816081303506,
+          "limit": 0.05,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 3.675827
+    },
+    {
+      "group": "mujoco",
+      "name": "mujoco_arm",
+      "details": {
+        "dt_s": 0.001,
+        "steps": 1000
+      },
+      "status": "pass",
+      "metrics": {
+        "angle_rad": {
+          "peak": 4.440892098500626e-16,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "speed_rad_s": {
+          "peak": 4.440892098500626e-15,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.153599
+    },
+    {
+      "group": "mujoco",
+      "name": "mujoco_rolling",
+      "details": {
+        "1000us": {
+          "dt_s": 0.001,
+          "steps": 300,
+          "external_peak_vs_coulomb_rad_s": 6.0597367352342575,
+          "robophysics_peak_vs_coulomb_rad_s": 6.077357781464343e-06,
+          "external_final_m_s": 0.7140085249281496,
+          "robophysics_final_m_s": 0.7142857142857129,
+          "peak_spin_time_s": 0.026000000000000002
+        },
+        "500us": {
+          "dt_s": 0.0005,
+          "steps": 600,
+          "external_peak_vs_coulomb_rad_s": 3.3729575885843452,
+          "robophysics_peak_vs_coulomb_rad_s": 2.3351397970827747e-06,
+          "external_final_m_s": 0.7141192369660433,
+          "robophysics_final_m_s": 0.7142857142857121,
+          "peak_spin_time_s": 0.04
+        }
+      },
+      "status": "warning",
+      "metrics": {
+        "1000us_travel_m": {
+          "peak": 0.00028562689826530825,
+          "limit": 0.005,
+          "diagnostic": true,
+          "status": "pass"
+        },
+        "1000us_speed_m_s": {
+          "peak": 0.048464758477891556,
+          "limit": 0.05,
+          "diagnostic": true,
+          "status": "pass"
+        },
+        "1000us_spin_rad_s": {
+          "peak": 6.059736735234263,
+          "limit": 5.0,
+          "diagnostic": true,
+          "status": "warning"
+        },
+        "1000us_terminal_speed_m_s": {
+          "peak": 0.0002771893575632678,
+          "limit": 0.01,
+          "diagnostic": true,
+          "status": "pass"
+        },
+        "500us_travel_m": {
+          "peak": 8.911288801780048e-05,
+          "limit": 0.005,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "500us_speed_m_s": {
+          "peak": 0.02694828913544478,
+          "limit": 0.05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "500us_spin_rad_s": {
+          "peak": 3.372957588584356,
+          "limit": 5.0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "500us_terminal_speed_m_s": {
+          "peak": 0.00016647731966878965,
+          "limit": 0.01,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.083002
+    },
+    {
+      "group": "pybullet",
+      "name": "pybullet_arm",
+      "details": {
+        "dt_s": 0.001,
+        "steps": 1000
+      },
+      "status": "pass",
+      "metrics": {
+        "angle_rad": {
+          "peak": 2.7755575615628914e-16,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "speed_rad_s": {
+          "peak": 3.9968028886505635e-15,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.105075
+    },
+    {
+      "group": "pybullet",
+      "name": "pybullet_rolling",
+      "details": {
+        "1000us": {
+          "dt_s": 0.001,
+          "steps": 300,
+          "external_peak_vs_coulomb_rad_s": 0.49050000000000005,
+          "robophysics_peak_vs_coulomb_rad_s": 6.077357781464343e-06,
+          "external_final_m_s": 0.7142857142857136,
+          "robophysics_final_m_s": 0.7142857142857129,
+          "peak_spin_time_s": 0.001
+        },
+        "500us": {
+          "dt_s": 0.0005,
+          "steps": 600,
+          "external_peak_vs_coulomb_rad_s": 0.49050000000000005,
+          "robophysics_peak_vs_coulomb_rad_s": 2.3351397970827747e-06,
+          "external_final_m_s": 0.7142857142857136,
+          "robophysics_final_m_s": 0.7142857142857121,
+          "peak_spin_time_s": 0.001
+        }
+      },
+      "status": "pass",
+      "metrics": {
+        "1000us_travel_m": {
+          "peak": 4.000000000010939e-06,
+          "limit": 0.005,
+          "diagnostic": true,
+          "status": "pass"
+        },
+        "1000us_speed_m_s": {
+          "peak": 0.003924000000000039,
+          "limit": 0.05,
+          "diagnostic": true,
+          "status": "pass"
+        },
+        "1000us_spin_rad_s": {
+          "peak": 0.49050000000000005,
+          "limit": 5.0,
+          "diagnostic": true,
+          "status": "pass"
+        },
+        "1000us_terminal_speed_m_s": {
+          "peak": 7.771561172376096e-16,
+          "limit": 0.01,
+          "diagnostic": true,
+          "status": "pass"
+        },
+        "500us_travel_m": {
+          "peak": 4.000000000002266e-06,
+          "limit": 0.005,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "500us_speed_m_s": {
+          "peak": 0.003924000000000039,
+          "limit": 0.05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "500us_spin_rad_s": {
+          "peak": 0.49050000000000005,
+          "limit": 5.0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "500us_terminal_speed_m_s": {
+          "peak": 1.5543122344752192e-15,
+          "limit": 0.01,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.098348
+    }
+  ],
+  "counts": {
+    "pass": 21,
+    "warning": 1,
+    "fail": 0
+  },
+  "accepted": true
+}
