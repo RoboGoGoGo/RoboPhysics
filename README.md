@@ -686,6 +686,24 @@ For exact replay, keep the scene, seed, input sequence, device, solver
 settings and software versions together. Across devices, compare
 numerical tolerances and discrete events separately.
 
+### Check training inputs with RoboPolicy
+
+From a RoboPhysics checkout with RoboGoGoGo and RoboScenario installed as
+above, run the [gripper data check](scripts/manipulation_pipeline.py) in a
+fresh output directory. This optional step installs the learner and PyTorch.
+
+```sh
+python -m pip install "git+https://github.com/RoboGoGoGo/RoboPolicy.git"
+python -m scripts.manipulation_pipeline runs/gripper-check
+```
+
+The script records two successful squeezes and two idle failures. It verifies
+each replay and compares timestamps, RGB, sensor readings, rewards and
+outcomes across the two recorders. It writes interactive HTML replays and
+checks the exact images, states and actions loaded by RoboPolicy. The
+failures stay on disk and are excluded from the demonstration tensors.
+Both splits use the same physical layout. This checks data handling only.
+
 ### Panda experiment
 
 The [Panda experiment](docs/panda-experiment.md) combines RoboPhysics,
