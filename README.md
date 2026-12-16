@@ -4,6 +4,41 @@ RoboPhysics simulates mechanisms, robots, rigid bodies, elastic solids, sheets a
 in Python using SI units. The core requires NumPy. The optional CPU backend
 compiles the same functions with Numba.
 
+## Functional physics
+
+Build machines that respond to contact, force, power, temperature and pressure.
+The CPU components in `robophysics.functional` work with NumPy alone. Run four
+examples from the checkout or an installed wheel with the following command.
+
+```sh
+python -m robophysics.functional_examples
+```
+
+For example, a thermostat disconnects power when the heater reaches 310 K
+and reconnects it once the block cools to 300 K.
+
+```python
+from robophysics.functional import (
+    Battery, Circuit, Conductor, Machine, Resistor, Switch, ThermalMass, Trigger,
+)
+
+block = ThermalMass(capacity=10, temperature=293)
+battery = Battery(voltage=12, capacity=100, resistance=0.2)
+hot = Trigger(block, on=310, off=300)
+contact = Switch("+", "element", 0.1, trigger=hot, inverted=True)
+heater = Resistor("element", "-", 3, thermal=block)
+machine = Machine(Circuit(battery, contact, heater), Conductor(block, 293, 1))
+
+for _ in range(800):
+    machine.step(0.05)
+print(block.temperature, battery.charge, contact.closed)
+```
+
+The [component guide](docs/functional.md) covers robot contact, springs, latches,
+lead screws, DC drives, heat transfer, valves, pumps and water tanks. The
+[example machines](robophysics/functional_examples.py) show how a button can
+run a pump and how a filling cup changes a scale reading.
+
 ## Run a complete Panda experiment
 
 Put the three checkouts side by side. Git and uv are sufficient on a CPU
