@@ -8,6 +8,7 @@ import numpy as np
 from . import objects
 from .arm import Arm
 from .contact import Sphere
+from .sensors import LoadCell, Sensor, SensorSuite
 from .world_batch import WorldBatch
 
 
@@ -56,10 +57,20 @@ def scale_ml(state):
 
 def dispense(env, target_ml, *, duration=2.8):
     """Close the valve based on the scale, with a bounded run time for faults."""
-    state = env.observe()
     period = round(0.01 / env.dt)
     if env.dt > 0.01 or not 0.6 <= duration < np.inf:
         raise ValueError("Expected at least 0.6 s and a step at or below 10 ms")
+    sensors = SensorSuite(
+        env,
+        {
+            "arm.q": "arm.q",
+            "arm.v": "arm.v",
+            "millilitres": Sensor(LoadCell("platform.spring"), gain=1000 / 9.81),
+            "rate": Sensor("platform.plate.v", gain=100000 / 9.81),
+        },
+        stride=period,
+    )
+    state = sensors.observe()
     if isinstance(env, WorldBatch) and env.device != "cpu":
         import torch
 
@@ -75,21 +86,21 @@ def dispense(env, target_ml, *, duration=2.8):
     valid = (target_ml > 0) & (target_ml <= 300)
     if not valid.all():
         raise ValueError("Expected targets within the 300 mL cup capacity")
-    closing = scale_ml(state) >= target_ml
+    closing = state["millilitres"] >= target_ml
     interval = period * env.dt
     for tick in range(round(duration / interval)):
         # Estimate the remaining inflow during sensor lag and handle travel.
-        rate = state["fixture.1.v"] * (100000 / 9.81)
+        rate = state["rate"]
         # Leave enough time to turn the handle back even if the supply is empty.
         closing = (
             closing
-            | (scale_ml(state) + 0.15 * rate >= target_ml)
+            | (state["millilitres"] + 0.15 * rate >= target_ml)
             | (tick * interval >= duration - 0.5)
         )
         reference = where(closing, closed, opened)
         effort = 5 * (reference - state["arm.q"][..., 0]) - 0.25 * state["arm.v"][..., 0]
-        state = env.step({"arm.effort": effort.clip(-0.6, 0.6)[..., None]}, steps=period)
-    return state
+        state = sensors.step({"arm.effort": effort.clip(-0.6, 0.6)[..., None]})
+    return env.observe()
 
 
 if __name__ == "__main__":

@@ -11,6 +11,10 @@ powered fluid systems with [named, reusable objects](docs/objects.md).
 Use the same physical connections and action names in individual worlds
 and CPU or CUDA batches.
 
+Read [calibrated sensors](docs/sensors.md) for contact forces and torques,
+touch, pressure, weight, joint state, voltage, current and temperature.
+Sensor checkpoints preserve delayed readings and reproducible noise.
+
 ## Run a robot with a powered tap and a scale
 
 A rotary robot pushes a tap handle, starting a battery-powered pump.

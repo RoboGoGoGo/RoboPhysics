@@ -1,0 +1,334 @@
+"""Timestamped sensor samples for single worlds and vectorized environments."""
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+from .fixture import Fixture
+from .functional import Spring, Tank
+from .hydraulic import _SPECIFIC_WEIGHT
+from .rigid import Body
+from .world import World, _encode
+from .world_batch import WorldBatch
+
+
+@dataclass(frozen=True)
+class Wrench:
+    """Contact force and moment about a fixed world point, in N and N m."""
+
+    target: str
+    origin: tuple = (0.0, 0.0, 0.0)
+
+    def __post_init__(self):
+        p = np.asarray(self.origin, dtype=float)
+        if p.shape != (3,) or not np.isfinite(p).all():
+            raise ValueError("Expected finite three-vector origin")
+        object.__setattr__(self, "origin", tuple(p))
+
+
+@dataclass(frozen=True)
+class Touch:
+    """Total compressive normal force in N, or mean pressure over area in m²."""
+
+    target: str
+    area: float | None = None
+
+    def __post_init__(self):
+        if self.area is not None and not 0 < self.area < np.inf:
+            raise ValueError("Expected positive contact area")
+
+
+@dataclass(frozen=True)
+class Pressure:
+    """Bottom gauge pressure in Pa, including applied pressure and water head."""
+
+    tank: str
+
+
+@dataclass(frozen=True)
+class LoadCell:
+    """Tared spring displacement on a downward slide, expressed as load in N."""
+
+    spring: str
+
+
+@dataclass(frozen=True)
+class Sensor:
+    """Linear calibration, white noise, quantization, saturation and sample delay."""
+
+    source: str | Wrench | Touch | Pressure | LoadCell
+    gain: float = 1.0
+    bias: float = 0.0
+    noise: float = 0.0
+    resolution: float = 0.0
+    limits: tuple | None = None
+    delay: int = 0
+
+    def __post_init__(self):
+        if not (
+            np.isfinite([self.gain, self.bias]).all()
+            and 0 <= self.noise < np.inf
+            and 0 <= self.resolution < np.inf
+            and type(self.delay) is int
+            and self.delay >= 0
+        ):
+            raise ValueError("Invalid sensor calibration or delay")
+        if self.limits is not None:
+            lo, hi = self.limits
+            if not -np.inf < lo < hi < np.inf:
+                raise ValueError("Invalid output range")
+            object.__setattr__(self, "limits", (lo, hi))
+
+
+def _impacts(env):
+    """Normalize signs so each record reports the impulse on the first site."""
+    for hit in env.contacts:
+        if isinstance(env, WorldBatch):
+            a, b = hit.receiver, hit.other
+            if b.startswith("fixture."):
+                b = b.rsplit(".", 1)[0]
+            spin = 0.0
+        else:
+            a = f"body.{hit.body}" if hit.body is not None else f"probe.{hit.sphere}"
+            if hit.fixture is not None:
+                b = f"fixture.{hit.fixture}"
+            elif hit.fixed is not None:
+                b = f"fixed.{hit.fixed}"
+            elif hit.other is not None:
+                b = f"body.{hit.other}"
+            elif hit.other_sphere is not None:
+                b = f"probe.{hit.other_sphere}"
+            elif hit.sphere is not None and hit.body is not None:
+                b = f"probe.{hit.sphere}"
+            else:
+                b = "floor"
+            spin = hit.spin_impulse
+        yield a, b, hit.point, hit.normal, hit.impulse, spin
+
+
+def _contact_reader(env, model, source):
+    target = model.aliases.get(source.target, source.target)
+    scene = model._options.get("scene")
+    allowed = {name for name, part in model._objects.items() if isinstance(part, (Fixture, Body))}
+    allowed.update(f"probe.{i}" for i in range(len(model._spheres)))
+    if scene is not None:
+        allowed.update(f"fixed.{i}" for i in range(len(scene.shapes)))
+    if np.isfinite(model._options.get("floor", -np.inf)):
+        allowed.add("floor")
+    if target not in allowed:
+        raise ValueError(f"Unknown contact target {target}")
+    batched = isinstance(env, WorldBatch)
+    xp = env._xp if batched else np
+    shape = (env.size,) if batched else ()
+    if isinstance(source, Wrench):
+        origin = np.asarray(source.origin)
+        if batched:
+            origin = env._array(origin)
+        shape = (*shape, 6)
+    zero = np.zeros(shape)
+    if batched:
+        zero = env._array(zero)
+
+    def read(state, contacts):
+        value = zero
+        for a, b, p, n, impulse, spin in contacts:
+            if target not in (a, b):
+                continue
+            if isinstance(source, Touch):
+                value = value + (impulse * n).sum(-1) / (source.area or 1.0)
+            else:
+                moment = (
+                    xp.linalg.cross(p - origin, impulse)
+                    if xp is not np
+                    else np.cross(p - origin, impulse)
+                )
+                if spin:
+                    moment = moment + n * spin
+                wrench = xp.concatenate((impulse, moment), -1)
+                value = value + wrench if target == a else value - wrench
+        return value / env.dt
+
+    return read
+
+
+def _reader(env, model, source):
+    if isinstance(source, str):
+        name, _, field = source.rpartition(".")
+        key = model.key(name, field) if name else source
+        if key not in model._fields and key not in model._extra:
+            raise KeyError(key)
+        return lambda state, contacts: state[key]
+    if isinstance(source, (Wrench, Touch)):
+        return _contact_reader(env, model, source)
+    if isinstance(source, Pressure):
+        name = model.aliases.get(source.tank, source.tank)
+        tank = model._objects.get(name)
+        if not isinstance(tank, Tank):
+            raise ValueError("Pressure needs a tank")
+        return lambda state, contacts: (
+            state[name + ".pressure"] + _SPECIFIC_WEIGHT * state[name + ".volume"] / tank.area
+        )
+    if isinstance(source, LoadCell):
+        name = model.aliases.get(source.spring, source.spring)
+        spring = model._objects.get(name)
+        if (
+            not isinstance(spring, Spring)
+            or spring.joint.pivot is not None
+            or spring.stiffness <= 0
+        ):
+            raise ValueError("Load cell needs a sliding spring")
+        gravity = (
+            model._arm.gravity
+            if model._arm is not None
+            else model._options.get("gravity", (0, 0, -9.81))
+        )
+        projected = float(spring.joint.axis @ gravity)
+        if projected <= 0:
+            raise ValueError("Expected a slide along gravity")
+        position = model._names[spring.joint] + ".q"
+        tare = projected * spring.joint.mass
+        return lambda state, contacts: (
+            spring.stiffness * (state[position] - state[name + ".rest"]) - tare
+        )
+    raise ValueError("Unsupported sensor source")
+
+
+def _copy(value):
+    return value.clone() if hasattr(value, "clone") else value.copy()
+
+
+class SensorSuite:
+    """Step one environment at a fixed sample interval. Readings are held between samples."""
+
+    def __init__(self, env, channels, *, stride=1, seed=0):
+        if (
+            not isinstance(env, (World, WorldBatch))
+            or not channels
+            or type(stride) is not int
+            or stride < 1
+            or type(seed) is not int
+            or seed < 0
+        ):
+            raise ValueError(
+                "Expected an environment, channels, positive stride and nonnegative seed"
+            )
+        self.env = env
+        self._stride = stride
+        self._seed = seed
+        self._xp = env._xp if isinstance(env, WorldBatch) else np
+        model = env._world if isinstance(env, WorldBatch) else env
+        self._sensors = {}
+        self._read = {}
+        self._streams = {}
+        for name, channel in channels.items():
+            if not isinstance(name, str) or not name:
+                raise ValueError("Expected a nonempty sensor name")
+            sensor = channel if isinstance(channel, Sensor) else Sensor(channel)
+            self._sensors[name] = sensor
+            self._read[name] = _reader(env, model, sensor.source)
+            self._streams[name] = int.from_bytes(
+                hashlib.sha256(name.encode()).digest()[:8], "little"
+            )
+        self._contact = any(isinstance(s.source, (Wrench, Touch)) for s in self._sensors.values())
+        config = {k: (type(s.source).__name__, asdict(s)) for k, s in self._sensors.items()}
+        spec = _encode((env.model_id, stride, seed, config, getattr(env, "size", None)))
+        self._id = hashlib.sha256(
+            json.dumps(spec, sort_keys=True, allow_nan=False).encode()
+        ).hexdigest()
+        self._start(env.observe())
+
+    @property
+    def period(self):
+        return self.env.dt * self._stride
+
+    @property
+    def sample(self):
+        return self._sample
+
+    def _measure(self, state, index):
+        xp = self._xp
+        contacts = list(_impacts(self.env)) if self._contact else ()
+        values = {}
+        for name, s in self._sensors.items():
+            raw = self._read[name](state, contacts)
+            value = np.asarray(raw, dtype=float) if xp is np else raw.double()
+            value = value * float(s.gain) + float(s.bias)
+            if s.noise:
+                # A counter per named stream keeps existing channels unchanged
+                # when another sensor is added, reordered or omitted.
+                rng = np.random.default_rng([self._seed, self._streams[name], index])
+                noise = rng.normal(0, s.noise, tuple(value.shape))
+                if xp is not np:
+                    noise = self.env._array(noise)
+                value = value + noise
+            if s.resolution:
+                value = xp.round(value / s.resolution) * s.resolution
+            if s.limits is not None:
+                value = value.clip(*s.limits)
+            values[name] = np.asarray(value) if xp is np else value
+        return values
+
+    def _start(self, state):
+        self._sample = 0
+        first = self._measure(state, 0)
+        self._queues = {k: [value] * (1 + self._sensors[k].delay) for k, value in first.items()}
+
+    def observe(self):
+        """Read detached arrays without advancing the simulation or the noise stream."""
+        return {name: _copy(queue[0]) for name, queue in self._queues.items()}
+
+    def reset(self):
+        self._start(self.env.reset())
+        return self.observe()
+
+    def step(self, actions=None):
+        state = self.env.step(actions, steps=self._stride)
+        values = self._measure(state, self._sample + 1)
+        for name, value in values.items():
+            queue = self._queues[name]
+            queue.pop(0)
+            queue.append(value)
+        self._sample += 1
+        return self.observe()
+
+    def state_dict(self):
+        return {
+            "format": "robophysics.sensors/1",
+            "id": self._id,
+            "sample": self._sample,
+            "world": self.env.state_dict(),
+            "history": {name: [v.tolist() for v in queue] for name, queue in self._queues.items()},
+        }
+
+    def restore(self, snapshot):
+        """Restore delayed readings and physical state, including contact samples."""
+        if (
+            not isinstance(snapshot, dict)
+            or snapshot.keys() != {"format", "id", "sample", "world", "history"}
+            or snapshot["format"] != "robophysics.sensors/1"
+            or snapshot["id"] != self._id
+            or type(snapshot["sample"]) is not int
+            or snapshot["sample"] < 0
+            or not isinstance(snapshot["history"], dict)
+            or snapshot["history"].keys() != self._queues.keys()
+        ):
+            raise ValueError("Incompatible sensor checkpoint")
+        queues = {}
+        for name, queue in self._queues.items():
+            raw = np.asarray(snapshot["history"][name])
+            if (
+                raw.shape != (len(queue), *queue[0].shape)
+                or raw.dtype.kind not in "fiu"
+                or not np.isfinite(raw).all()
+            ):
+                raise ValueError(f"Invalid sensor history for {name}")
+            data = raw.astype(float)
+            if self._xp is not np:
+                data = self.env._array(data)
+            queues[name] = [data[i] for i in range(len(queue))]
+        self.env.restore(snapshot["world"])
+        self._sample = snapshot["sample"]
+        self._queues = queues
+        return self.observe()
