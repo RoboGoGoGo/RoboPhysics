@@ -1,0 +1,86 @@
+{
+  "backend": "robophysics",
+  "task": "door",
+  "instruction": "Swing the door open to 1.2 radians against its spring.",
+  "control_hz": 25,
+  "max_steps": 50,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 24,
+        "robot": {
+          "urdf": "<robot name='swing'><link name='base'/><link name='tip'><inertial><origin xyz='.16 0 0'/><mass value='.25'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><origin xyz='.16 0 0'/><geometry><sphere radius='.02'/></geometry></collision></link><joint name='sweep' type='revolute'><parent link='base'/><child link='tip'/><origin xyz='0 0 .10'/><axis xyz='0 0 1'/><limit lower='-.5' upper='1.01' effort='.4' velocity='1.5'/><dynamics damping='.05'/></joint></robot>",
+          "q": [
+            -0.42
+          ]
+        },
+        "objects": [
+          {
+            "name": "gate",
+            "type": "door",
+            "params": {
+              "pivot": [
+                0,
+                0,
+                0.1
+              ],
+              "width": 0.22,
+              "height": 0.18,
+              "angle": 1.2,
+              "stiffness": 0.1,
+              "damping": 0.06,
+              "mass": 0.4
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "joint_rad",
+          "source": "arm.q"
+        },
+        {
+          "name": "speed",
+          "source": "arm.v"
+        },
+        {
+          "name": "angle_rad",
+          "source": "gate.panel.q"
+        },
+        {
+          "name": "contact_N",
+          "source": "probe.0",
+          "kind": "touch"
+        }
+      ],
+      "goal": {
+        "field": "angle_rad",
+        "target": 1.2,
+        "tolerance": 0.015
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.5,
+            -0.38,
+            0.43
+          ],
+          "target": [
+            0.1,
+            0.06,
+            0.09
+          ]
+        }
+      }
+    }
+  }
+}

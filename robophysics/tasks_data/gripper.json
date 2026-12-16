@@ -1,0 +1,108 @@
+{
+  "backend": "robophysics",
+  "task": "gripper",
+  "instruction": "Close both fingers until the left pad reads 2 N.",
+  "control_hz": 25,
+  "max_steps": 50,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 8,
+        "floor": 0,
+        "objects": [
+          {
+            "type": "parallel_gripper",
+            "name": "jaws",
+            "params": {
+              "position": [
+                0,
+                0,
+                0.033
+              ],
+              "gap": 0.12,
+              "travel": 0.055,
+              "finger_half": [
+                0.007,
+                0.035,
+                0.03
+              ]
+            }
+          },
+          {
+            "type": "ball",
+            "name": "payload",
+            "params": {
+              "position": [
+                0,
+                0,
+                0.025
+              ],
+              "radius": 0.025,
+              "mass": 0.1
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "closure_m",
+          "source": "jaws.left.q"
+        },
+        {
+          "name": "speed",
+          "source": "jaws.left.v"
+        },
+        {
+          "name": "ball",
+          "source": "payload.body.position"
+        },
+        {
+          "name": "left_N",
+          "source": "jaws.left",
+          "kind": "touch"
+        },
+        {
+          "name": "right_N",
+          "source": "jaws.right",
+          "kind": "touch"
+        }
+      ],
+      "goal": {
+        "field": "left_N",
+        "target": 2,
+        "tolerance": 0.08
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.1,
+            -0.25,
+            0.17
+          ],
+          "target": [
+            0,
+            0,
+            0.03
+          ]
+        }
+      },
+      "actions": [
+        {
+          "field": "jaws.left.effort",
+          "low": -6,
+          "high": 6,
+          "unit": "N"
+        }
+      ]
+    }
+  }
+}

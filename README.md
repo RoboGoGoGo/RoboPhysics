@@ -13,7 +13,7 @@ to the blue square. At 0.5 N the block stays on the table. The solver computes
 the contact and friction forces at each step. The block remains a free body
 throughout both trials. [Reproduce the comparison](#grasping-and-contact).
 
-[Videos](#video-gallery) · [Install](#install-and-run) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
+[Videos](#video-gallery) · [Install](#install-and-run) · [Manipulation](#run-a-manipulation-episode) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
 
 ## Video gallery
 
@@ -115,6 +115,46 @@ alongside your experiment.
 ```sh
 python -m pip install "git+https://github.com/RoboGoGoGo/RoboPhysics.git@f1aaf3dd4203e03840d701dd178e1fe19469f3c6"
 ```
+
+## Run a manipulation episode
+
+Push a spring-loaded door with a rotating robot probe. The command applies
+torque to the robot joint. Contact between the tip and the panel turns the door.
+
+```python
+import robophysics
+
+env = robophysics.make("door", terminate_on_success=True)
+state, info = env.reset(seed=7)
+print(env.spec["state_names"], env.spec["action_names"])
+while True:
+    state, reward, terminated, truncated, info = env.step([0.36])
+    if terminated or truncated:
+        break
+
+frame = env.render()
+print(info, frame.rgb.shape)  # success at 1.0 s, (120, 160, 3)
+```
+
+| Scene | Example action | What to measure |
+| --- | --- | --- |
+| [door](robophysics/tasks_data/door.json) | `[0.36]` N m | Door angle reaches 1.2 rad within 0.015 rad |
+| [drawer](robophysics/tasks_data/drawer.json) | `[3.0]` N | Sliding probe moves the front 15 cm against friction |
+| [gripper](robophysics/tasks_data/gripper.json) | `[4.0]` N | Geared fingers squeeze a ball. The left pad reads 2 N within 0.08 N |
+| [push](robophysics/tasks_data/push.json) | `[2.0]` N | Ball crosses a target zone centered at 22 cm |
+| [station](robophysics/tasks_data/station.json) | `[0.6]` N m to open | Watch the scale and reverse the drive to stop filling |
+
+`make` also accepts a task dictionary or `TaskConfig`. Pass a one-dimensional
+action in the units and bounds in `env.spec`. The reward is the negative
+absolute error in the goal field. By default, success is measured at every
+step, so you can see if the ball overshoots or the grip slips. Set
+`terminate_on_success=True` to stop on the first hit. A time limit sets
+`truncated`. Reset before stepping again after either end condition.
+Unscored scenes return zero reward and `info["success"] = None`.
+
+`env.render()` reads RGB, depth and instance IDs at the current step.
+The single-environment API returns NumPy arrays. For parallel runs and
+on-device actions use [the batch API](#compare-two-actions-in-python).
 
 ## Compare two actions in Python
 

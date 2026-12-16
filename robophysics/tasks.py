@@ -258,12 +258,15 @@ class TaskBatch:
         return state, -error, error <= self.goal["tolerance"]
 
 
+EXAMPLES = ("push", "drawer", "door", "gripper", "station")
+
+
 def example(name):
     """Return an independent workbench task configuration shipped in the wheel."""
     from importlib.resources import files
 
-    if name not in ("station", "push"):
-        raise ValueError("Expected station or push")
+    if name not in EXAMPLES:
+        raise ValueError("Expected one of " + ", ".join(EXAMPLES))
     return json.loads(
         files("robophysics")
         .joinpath("tasks_data")

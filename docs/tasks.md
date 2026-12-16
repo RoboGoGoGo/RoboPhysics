@@ -3,8 +3,9 @@
 [Install RoboPhysics](README.md#choose-an-installation) to run these examples.
 The package includes a [robot pushing a ball](../robophysics/tasks_data/push.json)
 and a [powered filling station](../robophysics/tasks_data/station.json).
+You can also [open a door, push a drawer or squeeze a ball](../README.md#run-a-manipulation-episode).
 Each JSON file contains a complete task, including a physical model in
-`kwargs.scene`. You can run either one directly in Python.
+`kwargs.scene`. You can run any of them directly in Python.
 
 ## Load a task and render a camera
 
