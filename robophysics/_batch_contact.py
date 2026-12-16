@@ -1,0 +1,340 @@
+"""Fixed contact candidates and vectorized impulse solve for WorldBatch."""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from ._batch_arm import Tree, dot, mv, prepare_arm, rotation, skew
+from .arm import _array
+from .contact import Sphere
+from .scene import Fixed, StaticScene
+
+
+@dataclass(frozen=True)
+class Contact:
+    """World-space candidate. Zero impulse indicates no active contact."""
+
+    receiver: str
+    other: str
+    point: object
+    normal: object
+    impulse: object
+
+
+@dataclass
+class _Site:
+    name: str
+    center: object
+    radius: float | None
+    friction: float
+    jacobian: object
+    half: object = None
+    rotation: object = None
+
+
+class Contacts:
+    def __init__(self, batch, gravity):
+        self.batch = batch
+        self.xp = batch._xp
+        self.world = w = batch._world
+        opts = w._options
+        self.dt = batch.dt
+        self.arm = w._arm
+        self.n = 0 if self.arm is None else len(self.arm.axis)
+        self.base = self.n + len(batch._groups)
+        self.width = self.base + 6 * len(w._bodies)
+        self.jac_template = batch._array(np.zeros((3, self.width)))
+        self.inverse_template = batch._array(np.zeros((self.width, self.width)))
+        self.velocity_template = batch._array(np.zeros(self.width))
+        self.iterations = opts.get("iterations", 32 if self.n else 64)
+        self.floor = float(opts.get("floor", -np.inf))
+        self.floor_mu = float(opts.get("floor_friction", 0.5))
+        if (
+            type(self.iterations) is not int
+            or self.iterations < 1
+            or not self.floor < np.inf
+            or not 0 <= self.floor_mu < np.inf
+        ):
+            raise ValueError("Invalid batch contact settings")
+        if any(b.radius is None for b in w._bodies):
+            raise ValueError("Free bodies in WorldBatch must be spheres")
+        self.identity = batch._array(np.eye(3))
+        self.zero3 = batch._array(np.zeros((batch.size, 3)))
+        self.up = batch._array(np.array([0.0, 0.0, 1.0]))
+        self.gravity = batch._array(gravity)
+        self.limits = opts.get("limits")
+        dry = opts.get("frictionloss")
+        self.dry = np.zeros(self.n) if dry is None else _array(dry, (self.n,))
+        if np.any(self.dry < 0):
+            raise ValueError("Invalid joint friction")
+        if self.limits is not None:
+            self.limits = _array(self.limits, (self.n, 2))
+        if self.n:
+            prepare_arm(self)
+        self.probes = []
+        for probe in w._spheres:
+            if not isinstance(probe, Sphere) or probe.body >= len(self.arm.mass):
+                raise ValueError("Invalid arm probe")
+            self.probes.append((probe, batch._array(np.array(probe.center))))
+        self.fixtures = []
+        groups = {f: (self.n + i, r) for i, g in enumerate(batch._groups) for f, r in g}
+        for i, f in enumerate(w._machine.fixtures):
+            axis = batch._array(f.axis)
+            pivot = None if f.pivot is None else batch._array(f.pivot)
+            for j, p in enumerate(f.parts):
+                self.fixtures.append(
+                    (f, groups[f], axis, pivot, self._shape(p, f"fixture.{i}.{j}"))
+                )
+        scene = opts.get("scene")
+        self.fixed = []
+        if scene is not None:
+            if not isinstance(scene, StaticScene) or not all(
+                isinstance(p, Fixed) for p in scene.shapes
+            ):
+                raise ValueError("Batched static scenes require boxes and spheres")
+            self.fixed = [self._shape(p, f"fixed.{i}") for i, p in enumerate(scene.shapes)]
+        self.records = []
+
+    def _shape(self, p, name):
+        array = self.batch._array
+        return _Site(
+            name,
+            array(p.position),
+            p.radius,
+            p.friction,
+            None,
+            None if p.half is None else array(p.half),
+            array(p.rotation),
+        )
+
+    def _sites(self, x, tree):
+        xp = self.xp
+        probes = []
+        for i, (p, local) in enumerate(self.probes):
+            center = tree.origins[p.body] + mv(tree.rotations[p.body], local)
+
+            def robot(point, link=p.body):
+                return 0, tree.jacobian(link, point, self.n)[0]
+
+            probes.append(_Site(f"probe.{i}", center, p.radius, p.friction, robot))
+        fixtures = []
+        for f, (col, ratio), axis, pivot, part in self.fixtures:
+            q = x[f, "q"]
+            if pivot is None:
+                center = part.center + axis * q[:, None]
+                rot = part.rotation
+            else:
+                motion = rotation(xp, self.identity, axis, q)
+                center = pivot + mv(motion, part.center - pivot)
+                rot = motion @ part.rotation
+
+            def fixture(point, j=col, r=ratio, a=axis, p=pivot):
+                direction = self.zero3 + a if p is None else mv(skew(xp, a), point - p)
+                return j, (r * direction)[..., None]
+
+            fixtures.append(
+                _Site(part.name, center, part.radius, part.friction, fixture, part.half, rot)
+            )
+        bodies = []
+        for i, b in enumerate(self.world._bodies):
+            center = x[b, "position"]
+
+            def body(point, offset=self.base + 6 * i, c=center):
+                linear = self.identity + self.batch._zero[:, None, None]
+                return offset, xp.concatenate((linear, -skew(xp, point - c)), -1)
+
+            bodies.append(_Site(f"body.{i}", center, b.radius, b.friction, body))
+        return probes, fixtures, bodies
+
+    def _distance(self, site, point):
+        """Distance and unit normal pointing out of a sphere or oriented box."""
+        xp = self.xp
+        delta = point - site.center
+        if site.radius is not None:
+            length = xp.sqrt(dot(delta, delta))
+            self.batch._bad |= length < 1e-14
+            return length - site.radius, delta / xp.where(length > 0, length, 1.0)[:, None]
+        local = mv(site.rotation.swapaxes(-1, -2), delta)
+        diff = local - xp.maximum(-site.half, xp.minimum(site.half, local))
+        d = xp.sqrt(dot(diff, diff))
+        clearance = site.half - xp.abs(local)
+        nearest = xp.argmin(clearance, -1)
+        face = self.identity[nearest]
+        inside = face * xp.where(local >= 0, 1.0, -1.0)
+        outside = d > 1e-14
+        unit = xp.where(outside[:, None], diff / xp.where(outside, d, 1.0)[:, None], inside)
+        return xp.where(outside, d, -dot(face, clearance)), mv(site.rotation, unit)
+
+    def _pairs(self, x, tree):
+        probes, fixtures, bodies = self._sites(x, tree)
+
+        def floor(site):
+            n = self.zero3 + self.up
+            point = site.center - site.radius * n
+            return site, None, point, n, point[:, 2] - self.floor
+
+        def pair(a, b, probe=False):
+            # A probe contacts a fixed or moving fixture at the probe surface.
+            # Free spheres use the midpoint of the two surface points.
+            distance, n = self._distance(b, a.center)
+            gap = distance - a.radius
+            radius = a.radius if probe else (0.5 * (distance + a.radius))[:, None]
+            return a, b, a.center - radius * n, n, gap
+
+        if np.isfinite(self.floor):
+            for b in bodies:
+                yield floor(b)
+        for i, p in enumerate(probes):
+            if np.isfinite(self.floor) and self.probes[i][0].floor_contact:
+                yield floor(p)
+            for b in bodies:
+                yield pair(b, p)
+        for p in probes:
+            for static in self.fixed:
+                yield pair(p, static, True)
+        for f in fixtures:
+            for p in probes:
+                yield pair(p, f, True)
+            for b in bodies:
+                yield pair(b, f)
+        for i, b in enumerate(bodies):
+            for static in self.fixed:
+                yield pair(b, static)
+            for other in bodies[:i]:
+                yield pair(b, other)
+
+    def _constraints(self, x, tree, velocity, inverse):
+        xp = self.xp
+        rows = []
+        for a, b, point, n, gap in self._pairs(x, tree):
+            jac = self.batch._zero[:, None, None] + self.jac_template
+            for site, sign in ((a, 1), (b, -1)):
+                if site is not None and site.jacobian is not None:
+                    start, block = site.jacobian(point)
+                    jac[:, :, start : start + block.shape[-1]] = sign * block
+            response = inverse @ jac.swapaxes(-1, -2)
+            k = jac @ response
+            kn = dot(n, mv(k, n))
+            kt = k[:, 0, 0] + k[:, 1, 1] + k[:, 2, 2] - kn
+            closing = dot(n, mv(jac, velocity))
+            active = (kn >= 1e-14) & ((gap <= 1e-7) | (gap + self.dt * closing <= 0))
+            target = (
+                xp.where(gap > 0, -gap, 0.2 * xp.maximum(self.batch._zero, -gap - 1e-7)) / self.dt
+            )
+            inv_n = 1 / xp.where(active, kn, 1.0)
+            inv_t = xp.where(kt >= 1e-14, 1 / xp.where(kt >= 1e-14, kt, 1.0), 0.0)
+            mu = float(np.sqrt(a.friction * (self.floor_mu if b is None else b.friction)))
+            rows.append((jac, response, n, active, target, inv_n, inv_t, mu))
+            if len(rows) > len(self.records):
+                self.records.append(
+                    Contact(
+                        a.name,
+                        "floor" if b is None else b.name,
+                        *(self.batch._copy(self.zero3) for _ in range(3)),
+                    )
+                )
+            record = self.records[len(rows) - 1]
+            record.point[:] = point
+            record.normal[:] = n
+        return rows
+
+    def _solve(self, velocity, inverse, rows, bounds):
+        xp = self.xp
+        z = self.batch._zero
+        impulses = [self.zero3] * len(rows)
+        dry = [z] * len(bounds)
+        stops = [z] * len(bounds)
+        for _ in range(self.iterations if rows or bounds else 0):
+            for i, (jac, response, n, active, target, inv_n, inv_t, mu) in enumerate(rows):
+                old = impulses[i]
+                pn = dot(old, n)
+                speed = dot(n, mv(jac, velocity))
+                new = xp.where(active, xp.maximum(z, pn + (target - speed) * inv_n), z)
+                change = (new - pn)[:, None] * n
+                velocity = velocity + mv(response, change)
+                if mu:
+                    slip = mv(jac, velocity)
+                    tangent = old - pn[:, None] * n
+                    trial = tangent - inv_t[:, None] * (slip - dot(slip, n)[:, None] * n)
+                    length = xp.sqrt(dot(trial, trial))
+                    scale = xp.minimum(z + 1, mu * new / xp.where(length > 0, length, 1.0))
+                    trial = trial * scale[:, None]
+                    velocity = velocity + mv(response, trial - tangent)
+                    impulses[i] = new[:, None] * n + trial
+                else:
+                    impulses[i] = new[:, None] * n
+            for i, (j, lo, hi, cap) in enumerate(bounds):
+                response = inverse[:, :, j]
+                k = response[:, j]
+                if cap:
+                    trial = dry[i] - velocity[:, j] / k
+                    updated = xp.maximum(z - cap, xp.minimum(z + cap, trial))
+                    velocity = velocity + response * (updated - dry[i])[:, None]
+                    dry[i] = updated
+                if lo is not None:
+                    free = velocity[:, j] - k * stops[i]
+                    updated = (xp.maximum(lo, xp.minimum(hi, free)) - free) / k
+                    velocity = velocity + response * (updated - stops[i])[:, None]
+                    stops[i] = updated
+        for record, p in zip(self.records, impulses, strict=True):
+            record.impulse[:] = p
+            self.batch._bad |= ~xp.isfinite(p).all(-1)
+        return velocity
+
+    def advance(self, x, y, groups):
+        xp = self.xp
+        z = self.batch._zero
+        n = self.n
+        tree = Tree(self, x) if n else None
+        inverse = z[:, None, None] + self.inverse_template
+        velocity = z[:, None] + self.velocity_template
+        bounds = []
+        if n:
+            inverse[:, :n, :n] = tree.inverse
+            velocity[:, :n] = tree.velocity
+            for j in range(n):
+                lo = hi = None
+                if self.limits is not None:
+                    lo = (float(self.limits[j, 0]) - x[None, "arm.q"][:, j]) / self.dt
+                    hi = (float(self.limits[j, 1]) - x[None, "arm.q"][:, j]) / self.dt
+                if lo is not None or self.dry[j]:
+                    bounds.append((j, lo, hi, float(self.dry[j]) * self.dt))
+        for i, (momentum, mass, lo, hi, cap) in enumerate(groups, n):
+            inverse[:, i, i] = 1 / mass
+            velocity[:, i] = momentum / mass
+            bounds.append((i, lo, hi, cap))
+        for i, b in enumerate(self.world._bodies):
+            start = self.base + 6 * i
+            inertia = float(b.inertia[0])
+            inverse[:, start : start + 3, start : start + 3] = self.identity / b.mass
+            inverse[:, start + 3 : start + 6, start + 3 : start + 6] = self.identity / inertia
+            force = x[None, "forces"][:, i]
+            torque = x[None, "torques"][:, i]
+            velocity[:, start : start + 3] = x[b, "velocity"] + self.dt * (
+                self.gravity + force / b.mass
+            )
+            velocity[:, start + 3 : start + 6] = (
+                x[b, "angular_momentum"] + self.dt * torque
+            ) / inertia
+        rows = self._constraints(x, tree, velocity, inverse)
+        velocity = self._solve(velocity, inverse, rows, bounds)
+        if n:
+            y[None, "arm.v"] = velocity[:, :n]
+            q = x[None, "arm.q"] + self.dt * velocity[:, :n]
+            if self.limits is not None:
+                for j in range(n):
+                    self.batch._bad |= (q[:, j] < float(self.limits[j, 0]) - 1e-9) | (
+                        q[:, j] > float(self.limits[j, 1]) + 1e-9
+                    )
+            y[None, "arm.q"] = q
+        for i, b in enumerate(self.world._bodies):
+            start = self.base + 6 * i
+            v = velocity[:, start : start + 3]
+            spin = velocity[:, start + 3 : start + 6]
+            y[b, "velocity"] = v
+            y[b, "position"] = x[b, "position"] + self.dt * v
+            y[b, "angular_momentum"] = spin * float(b.inertia[0])
+            speed = xp.sqrt(dot(spin, spin))
+            axis = spin / xp.where(speed > 0, speed, 1.0)[:, None]
+            y[b, "rotation"] = rotation(xp, self.identity, axis, speed * self.dt) @ x[b, "rotation"]
+        return velocity[:, n : self.base]

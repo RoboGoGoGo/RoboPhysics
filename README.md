@@ -4,6 +4,21 @@ RoboPhysics simulates mechanisms, robots, rigid bodies, elastic solids, sheets a
 in Python using SI units. The core requires NumPy. The optional CPU backend
 compiles the same functions with Numba.
 
+## Run a robot with a powered tap and a scale
+
+A rotary robot pushes a tap handle, starting a battery-powered pump.
+The controller uses the measured spring displacement and velocity to
+close the tap. Run the same feedback loop with three target volumes on
+CPU or CUDA.
+
+```sh
+python -m robophysics.fill
+python -m robophysics.fill --device cuda
+```
+
+The [contact and feedback guide](docs/world.md#robot-contact-and-feedback)
+explains the physical model, commands, batch support and accuracy checks.
+
 ## Create and replay a world
 
 Use `robophysics.world.World` for fixed-step simulation with actions,

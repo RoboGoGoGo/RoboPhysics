@@ -63,8 +63,8 @@ identifier checks compatibility. It does not authenticate a snapshot.
 ## Batch functional worlds on CPU or CUDA
 
 A `WorldBatch` starts every lane at the supplied world's current state.
-All lanes share fixed parameters and topology. Each input can be a scalar
-or one value per lane. Outputs are independent float64 or boolean arrays
+All lanes share fixed parameters and topology. Pass a single action in the scalar world's
+shape to broadcast it, or add a leading dimension for per-world actions. Outputs are independent float64 or boolean arrays
 on CPU and tensors on CUDA. NumPy is sufficient for CPU. Install the
 package's `cuda` extra for GPU use.
 
@@ -99,14 +99,17 @@ A numerical failure rolls back the whole call, including controls and time.
 | Sensors, water tanks, mounted loads, valves and pumps | Yes | Yes |
 | DC circuits | General resistive networks | Independent series paths in parallel across each battery, up to one switch per path |
 | Heat | Includes stiff flux solve | Constant conductance matrix with diagonal at most 10,000 times capacity divided by timestep |
-| Arms, free bodies, collision probes and static scenes | Yes | Use the scalar API or specialized contact solvers |
+| Articulated arms and probe contacts | Yes | Hinge, slide and welded links with spherical probes, joint limits and dry friction |
+| Free bodies | Spheres, boxes, convex and compound shapes | Spheres with translation and spin |
+| Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres and oriented boxes |
+| Compliance, self-contact and slip regularization | Yes | Use the scalar solver |
 
 Unsupported configurations raise an error during batch construction.
 CUDA graph capture records a fixed step without advancing time. It is
 optional. Input values, resets and restored state still take effect after
 capture. Use the same CUDA device for graph capture and stepping.
 
-### Throughput measurements
+### Contact-free throughput measurements
 
 Run the following from the source checkout. Add `--worlds 65536 --repeats 3`
 for the larger run.
@@ -134,3 +137,106 @@ advances one dispenser by 2 ms. The largest CPU run varied from 3.56 to
 6.45 seconds. These measurements describe the contact-free dispenser
 with one control update per 500 steps. Different networks, control rates,
 hardware and system load can change throughput significantly.
+
+## Robot contact and feedback
+
+The same constructor works for a single station and independent batches.
+
+```python
+from robophysics.fill import dispense, make_station, scale_ml
+from robophysics.world_batch import WorldBatch
+
+world = make_station()
+batch = WorldBatch(world, 3)
+final = dispense(batch, [40, 80, 120])
+print(scale_ml(final))
+world.restore(batch.state_dict()[1])
+print(world.time, world.observe()["battery.0.charge"])
+```
+
+Use `WorldBatch(world, 3, device="cuda")` and `batch.capture()` before
+`dispense` for CUDA graph replay. Run `python -m robophysics.fill` for
+the complete example. Both paths use a 2 ms physics step.
+
+### What moves the valve
+
+The example uses one rotary robot joint and two spherical fingers.
+One finger pushes the lever to open the tap and the other pushes it
+back. Each joint torque comes from a position and velocity controller.
+The controller only sends `arm.effort`. It reads the robot encoders
+and the position and velocity of a spring scale every 10 ms.
+
+Lever travel sets the orifice opening and operates a switch. A DC motor
+accelerates the pump shaft and its winding heats up under load. Water
+flows uphill when the available pressure is sufficient. The increasing
+mass of the receiving tank compresses the 100 N/m scale. The controller
+subtracts the dry load and uses the measured rate of compression to
+anticipate another 150 ms of flow and sensor lag. It reserves the final
+0.5 s of the 2.8 s run for closing even if the target is unreachable.
+The target volume controls the stopping condition. The actual tank
+volume is only used for evaluation.
+
+The controller assumes a tared scale, water at 1 g/mL, ideal joint
+readings and this station's travel and response time. Different
+geometries, fluids and scale dynamics require retuning. Inspect the
+achieved fill after timeout. Removing the finger probes leaves the
+lever closed. With zero charge the lever moves and the pump stays off.
+An empty tank also gives zero delivery. These are simulated controls.
+
+### Batched dynamics and contact measurements
+
+For a robot with J joints and B free spheres, send `arm.effort` with
+shape (J,) or (worlds, J), and `forces` and `torques` with shape
+(B, 3) or (worlds, B, 3). An arm's gravity also acts on its fixtures
+and free bodies. Batched gravity and the water head model use Earth's
+gravity in this example. Joint inertia, gravity, Coriolis and centrifugal
+effects are recomputed each step. Gear groups share one velocity, so
+impulses reflect through the transmission to the other fixtures.
+
+`batch.contacts` contains fixed candidate pairs for the last step.
+Each record has `receiver` and `other` labels plus world-space
+`point`, `normal` and `impulse` arrays of shape (worlds, 3).
+For example, `probe.0` and `fixture.0.0` identify the first robot
+probe and the first primitive of the first fixture. The impulse acts on
+the receiver. Divide by `batch.dt` for the average contact force in N.
+Only nonzero impulses indicate loaded contacts. Reading these arrays
+returns detached copies. Restoring a checkpoint clears contact readings.
+
+This path uses dense matrices and a fixed set of candidate pairs. Work
+grows quadratically with free sphere count. Use small scenes and check
+convergence by decreasing the timestep and increasing solver iterations
+for tightly constrained contacts. The projected impulse iterations can
+leave residual penetration. Joint-limit failures outside tolerance
+or coincident sphere centers roll back the call. No continuous collision
+guarantee is provided. The liquid here uses lumped tank inventories and
+pressure-driven flow. There is no jet impact or particle fluid coupling
+in this batch path.
+
+### Feedback benchmark
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fill --worlds 128
+python -m benchmarks.fill --worlds 4096 --device cuda
+```
+
+The four input configurations repeat across the batch. The aperture
+multiplier represents a restriction in the line, independent of lever
+position. Each lane's final observations are checked against a separate
+scalar simulation for its inputs using absolute and relative tolerances
+of 1e-8. The benchmark requires delivery within 2 mL, a settled scale
+reading within 0.01 mL of the tank volume and a closed handle.
+
+| Target | Aperture multiplier | Delivered |
+| ---: | ---: | ---: |
+| 40 mL | 1 | 41.33 mL |
+| 80 mL | 1 | 80.41 mL |
+| 120 mL | 1 | 120.63 mL |
+| 80 mL | 0.65 | 81.01 mL |
+
+One run of 1,400 physics steps with 280 controller updates took
+2.34 s for 128 CPU worlds on an i9-12900K and 5.71 s for 4,096 CUDA
+worlds on an RTX A6000. The timer includes feedback and synchronized
+batch steps. It excludes setup, graph capture, one initial step for the
+aperture setting, and comparison with the scalar solver. These workloads
+use different batch sizes. The comparison tests consistency of simulated
+dynamics and gives no hardware calibration for the physical dispenser.

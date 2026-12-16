@@ -145,7 +145,7 @@ class BatchTests(unittest.TestCase):
 
     def test_reject_unsupported_models(self):
         for w in (
-            World(dt=0.001, bodies=[Body(1, [0, 0, 0], radius=1)]),
+            World(dt=0.001, bodies=[Body(1, [0, 0, 0], half_extents=[1, 1, 1])]),
             World(Machine(Circuit(Battery(1, 10, 1), Resistor("+", "a", 1))), dt=0.01),
         ):
             with self.assertRaises(ValueError):

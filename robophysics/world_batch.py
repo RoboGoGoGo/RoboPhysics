@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ._batch_contact import Contact, Contacts
 from .fixture import Fixture, _gear_groups
 from .functional import (
     Circuit,
@@ -73,15 +74,23 @@ def _heat_matrix(nodes, links, dt):
 class WorldBatch:
     """Batch of identical functional models with independent controls and state.
 
-    Arrays and tensors have shape (size,). CUDA computation stays on device.
+    Arrays and tensors have a leading world dimension. CUDA state stays on device.
     A failed multi-step call rolls back the entire batch.
     """
 
     def __init__(self, world, size, *, device="cpu"):
         if not isinstance(world, World) or type(size) is not int or size < 1:
             raise ValueError("Expected World and positive batch size")
-        if world._bodies or world._arm is not None or world._options.keys() - {"gravity"}:
-            raise ValueError("Use scalar World for contacts, arms or scene options")
+        if world._options.keys() - {
+            "gravity",
+            "floor",
+            "floor_friction",
+            "iterations",
+            "limits",
+            "frictionloss",
+            "scene",
+        }:
+            raise ValueError("Unsupported contact options for WorldBatch")
         self._world = world
         self.size = size
         self.dt = world.dt
@@ -101,10 +110,14 @@ class WorldBatch:
         self._initial = initial
         self._ticks = np.full(size, initial["tick"], dtype=np.int64)
         self._keys = world._fields.copy()
+        self._keys.update({key: (None, key) for key in world._extra})
         if not self._keys:
             raise ValueError("Expected at least one functional component")
         self._state = {
-            slot: self._array(np.full(size, initial["state"][k])) for k, slot in self._keys.items()
+            slot: self._array(
+                np.broadcast_to(initial["state"][k], (size, *np.shape(initial["state"][k]))).copy()
+            )
+            for k, slot in self._keys.items()
         }
         self._zero = self._array(np.zeros(size))
         self._bad = self._array(np.zeros(size, dtype=bool))
@@ -114,6 +127,8 @@ class WorldBatch:
         self._circuits = [(c.battery, _paths(c)) for c in self._parts(Circuit)]
         self._thermal = _heat_matrix(self._parts(ThermalMass), self._parts(Conductor), self.dt)
         gravity = np.asarray(world._options.get("gravity", (0, 0, -9.81)), dtype=float)
+        if world._arm is not None:
+            gravity = world._arm.gravity
         if gravity.shape != (3,) or not np.isfinite(gravity).all():
             raise ValueError("Expected finite gravity vector")
         fixtures = world._machine.fixtures
@@ -134,6 +149,35 @@ class WorldBatch:
                     float(cross @ gravity),
                     float(np.cross(f.axis, cross) @ gravity),
                 )
+
+        self._has_contacts = False
+        self._contact = (
+            Contacts(self, gravity) if (world._arm is not None or world._bodies) else None
+        )
+
+    @property
+    def contacts(self):
+        """Detached candidate records. Nonzero impulses identify active lanes."""
+        if self._contact is None or not self._has_contacts:
+            return ()
+        return tuple(
+            Contact(
+                r.receiver,
+                r.other,
+                self._copy(r.point),
+                self._copy(r.normal),
+                self._copy(r.impulse),
+            )
+            for r in self._contact.records
+        )
+
+    def _clear_contacts(self, selection):
+        if isinstance(selection, slice):
+            self._has_contacts = False
+        if self._contact is not None:
+            for record in self._contact.records:
+                for field in (record.point, record.normal, record.impulse):
+                    field[selection] = 0.0
 
     def _parts(self, cls):
         return self._by_type.get(cls, ())
@@ -180,6 +224,7 @@ class WorldBatch:
         for slot, value in changes.items():
             self._state[slot][:] = value
         self._ticks[:] = [s["tick"] for s in snapshots]
+        self._clear_contacts(slice(None))
         return self.observe()
 
     def reset(self, indices=None):
@@ -196,7 +241,11 @@ class WorldBatch:
             selection = index.astype(np.int64)
         self._ticks[selection] = self._initial["tick"]
         for k, slot in self._keys.items():
-            self._state[slot][selection] = self._initial["state"][k]
+            value = self._initial["state"][k]
+            if isinstance(value, list):
+                value = self._array(np.asarray(value, dtype=float))
+            self._state[slot][selection] = value
+        self._clear_contacts(selection)
         return self.observe()
 
     def _action(self, key, value):
@@ -211,7 +260,8 @@ class WorldBatch:
             if v.dtype.kind not in ("b" if flag else "iuf"):
                 raise ValueError(f"Invalid action type for {key}")
             x = self._array(v.astype(bool if flag else float))
-        if tuple(x.shape) not in ((), (self.size,)) or not xp.isfinite(x).all():
+        shape = tuple(self._state[self._keys[key]].shape)
+        if tuple(x.shape) not in (shape[1:], shape) or not xp.isfinite(x).all():
             raise ValueError(f"Invalid action shape or value for {key}")
         if key.endswith(".opening") and ((x < 0) | (x > 1)).any():
             raise ValueError("Expected valve opening in [0,1]")
@@ -227,7 +277,9 @@ class WorldBatch:
             stream.wait_stream(xp.cuda.current_stream())
             with xp.cuda.stream(stream):
                 backup = [x.clone() for x in self._state.values()]
+                previous = self.contacts
                 self._advance()
+                self._restore_contacts(previous)
                 for x, old in zip(self._state.values(), backup, strict=True):
                     x.copy_(old)
                 self._bad.zero_()
@@ -236,6 +288,14 @@ class WorldBatch:
             with xp.cuda.graph(graph, stream=stream):
                 self._advance()
             self._graph = graph
+
+    def _restore_contacts(self, previous):
+        if self._contact is not None:
+            if not previous:
+                self._clear_contacts(slice(None))
+            else:
+                for r, old in zip(self._contact.records, previous, strict=True):
+                    r.point[:], r.normal[:], r.impulse[:] = old.point, old.normal, old.impulse
 
     def step(self, actions=None, *, steps=1):
         actions = {} if actions is None else actions
@@ -248,6 +308,7 @@ class WorldBatch:
             raise ValueError("Invalid controls or step count")
         inputs = {self._keys[k]: self._action(k, v) for k, v in actions.items()}
         before = {slot: self._copy(x) for slot, x in self._state.items()}
+        previous = self.contacts
         try:
             for slot, value in inputs.items():
                 self._state[slot][:] = value
@@ -262,9 +323,11 @@ class WorldBatch:
                 bad = np.flatnonzero(self._host(self._bad))
                 raise FloatingPointError(f"Invalid batch response in lanes {bad[:10].tolist()}")
         except Exception:
+            self._restore_contacts(previous)
             for slot, old in before.items():
                 self._state[slot][:] = old
             raise
+        self._has_contacts = self._contact is not None
         self._ticks += steps
         return self.observe()
 
@@ -288,7 +351,12 @@ class WorldBatch:
             if v is not x[slot] and slot[1] not in ("closed", "engaged", "active")
         ]
         if values:
-            self._bad |= ~xp.isfinite(xp.stack(values)).all(0)
+            flat = [v for v in values if v.ndim == 1]
+            if flat:
+                self._bad |= ~xp.isfinite(xp.stack(flat)).all(0)
+            for v in values:
+                if v.ndim > 1:
+                    self._bad |= ~xp.isfinite(v.reshape(self.size, -1)).all(1)
         for slot, next_value in y.items():
             if x[slot] is not next_value:
                 x[slot][:] = next_value
@@ -467,6 +535,7 @@ class WorldBatch:
             locked[f] = engaged if f not in locked else locked[f] | engaged
         # Reduce each gear train to a common speed. Travel and friction
         # constraints must also be reflected to that coordinate.
+        parameters = []
         for group in self._groups:
             momentum = effective = z
             lower = upper = None
@@ -497,9 +566,16 @@ class WorldBatch:
                     low, high = high, low
                 lower = low if lower is None else xp.maximum(lower, low)
                 upper = high if upper is None else xp.minimum(upper, high)
-            if friction:
-                momentum = xp.sign(momentum) * xp.maximum(z, xp.abs(momentum) - self.dt * friction)
-            speed = xp.minimum(upper, xp.maximum(lower, momentum / effective))
+            parameters.append((momentum, effective, lower, upper, self.dt * friction))
+        solved = self._contact.advance(x, y, parameters) if self._contact is not None else None
+        for i, group in enumerate(self._groups):
+            if solved is not None:
+                speed = solved[:, i]
+            else:
+                momentum, effective, lower, upper, cap = parameters[i]
+                if cap:
+                    momentum = xp.sign(momentum) * xp.maximum(z, xp.abs(momentum) - cap)
+                speed = xp.minimum(upper, xp.maximum(lower, momentum / effective))
             for f, ratio in group:
                 v = speed if ratio == 1 else speed * ratio
                 lo, hi = map(float, f.limits)
