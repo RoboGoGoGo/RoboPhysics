@@ -75,3 +75,20 @@ plugins or remote assets.
 The scene digest hashes canonical JSON. Record it with the world model ID,
 control rate, seed, batch size, device and package versions. Exact replay
 assumes the same execution settings. Compare across devices with tolerances.
+
+## Load a complete task in Python
+
+RoboPhysics owns the task settings and the recording metadata used by both
+applications. A client can build the same environment with only RoboPhysics
+installed. The returned description includes the exact task, action units
+and bounds, sensor names, camera shapes, software versions and model hashes.
+
+```python
+from robophysics.task_config import TaskConfig
+from robophysics.tasks import example
+
+task = TaskConfig.from_dict(example("push"))
+batch, description = task.build(size=2, seed=7)
+state, reward, success = batch.step([[0.0], [2.0]])
+print(description["state_names"], state)
+```
