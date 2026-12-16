@@ -4,6 +4,13 @@ RoboPhysics simulates mechanisms, robots, rigid bodies, elastic solids, sheets a
 in Python using SI units. The core requires NumPy. The optional CPU backend
 compiles the same functions with Numba.
 
+## Assemble physical objects
+
+Build doors, drawers, grippers, screw presses, conveyors, heaters and
+powered fluid systems with [named, reusable objects](docs/objects.md).
+Use the same physical connections and action names in individual worlds
+and CPU or CUDA batches.
+
 ## Run a robot with a powered tap and a scale
 
 A rotary robot pushes a tap handle, starting a battery-powered pump.

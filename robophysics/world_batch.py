@@ -197,6 +197,13 @@ class WorldBatch:
     def time(self):
         return self._ticks * self.dt
 
+    @property
+    def aliases(self):
+        return self._world.aliases
+
+    def key(self, name, field):
+        return self._world.key(name, field)
+
     def observe(self):
         return {k: self._copy(self._state[slot]) for k, slot in self._keys.items()}
 

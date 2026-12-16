@@ -5,25 +5,9 @@ import json
 
 import numpy as np
 
+from . import objects
 from .arm import Arm
 from .contact import Sphere
-from .fixture import Fixture
-from .functional import (
-    Battery,
-    Circuit,
-    Conductor,
-    Machine,
-    Motor,
-    Pump,
-    Spring,
-    Switch,
-    Tank,
-    ThermalMass,
-    Trigger,
-    Valve,
-)
-from .scene import Fixed
-from .world import World
 from .world_batch import WorldBatch
 
 
@@ -51,45 +35,18 @@ def make_station(*, charge=40.0, supply=0.001, aperture=1.0, probes=True, dt=0.0
         if probes
         else []
     )
-    handle = Fixture(
-        [Fixed([0.085, 0, 0.4], radius=0.012)],
-        [0.15],
-        [0, 0, 1],
-        [0, 1],
-        pivot=[0, 0, 0.4],
-        damping=0.006,
-        frictionloss=0.003,
+    source = objects.reservoir(volume=supply, elevation=-0.2)
+    platform = objects.scale()
+    cup = objects.reservoir(
+        area=0.005, capacity=0.0003, volume=0.0, mount=platform["plate"], overflow=True
     )
-    scale = Fixture(
-        [Fixed([0, 0, 0], half_extents=[0.1, 0.1, 0.01])],
-        [0.1],
-        [0, 0, -1],
-        [0, 0.08],
-        q=0.1 * 9.81 / 100,
+    tap = objects.faucet(source["tank"], cup["tank"], pivot=(0, 0, 0.4), opening=aperture)
+    drive = objects.motor((-0.3, 0, 0.2), charge=charge, trigger=tap["opened"])
+    pump = objects.pump(drive["shaft"], tap["valve"])
+    station = objects.join(
+        tap=tap, platform=platform, drive=drive, source=source, cup=cup, line=pump
     )
-    shaft = Fixture(
-        [Fixed([-0.3, 0, 0.2], radius=0.05)],
-        [0.5],
-        [0, 0, 1],
-        [0, 1e6],
-        pivot=[-0.3, 0, 0.2],
-        damping=0.002,
-    )
-    reservoir = Tank(0.01, 0.002, supply, elevation=-0.2)
-    cup = Tank(0.005, 0.0003, mount=scale, overflow=True)
-    valve = Valve(reservoir, cup, 5e-5, opening=aperture, handle=handle, pump=Pump(shaft, 3, 0.6))
-    winding = ThermalMass(12, 293)
-    switch = Switch("+", "drive", 0.05, Trigger(handle, 0.08, 0.03))
-    motor = Motor("drive", "-", 1.0, shaft, 0.05, thermal=winding)
-    power = Circuit(Battery(6, 40, 0.1, charge), switch, motor)
-    machine = Machine(
-        Spring(scale, 100, damping=7),
-        valve,
-        power,
-        Conductor(winding, 293, 0.5),
-        fixtures=[handle, scale, shaft],
-    )
-    return World(machine, dt=dt, arm=arm, spheres=fingers, iterations=5)
+    return station.world(dt=dt, arm=arm, spheres=fingers, iterations=5)
 
 
 def scale_ml(state):

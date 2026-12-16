@@ -92,7 +92,17 @@ class World:
     """
 
     def __init__(
-        self, machine=None, *, dt, bodies=(), arm=None, q=None, v=None, spheres=(), **options
+        self,
+        machine=None,
+        *,
+        dt,
+        bodies=(),
+        arm=None,
+        q=None,
+        v=None,
+        spheres=(),
+        aliases=None,
+        **options,
     ):
         if not 0 < dt < np.inf:
             raise ValueError("Expected positive finite timestep")
@@ -114,8 +124,8 @@ class World:
         if options and not (arm is not None or bodies or machine.fixtures):
             raise ValueError("Rigid options require a rigid system")
         self._dt = float(dt)
-        self._machine, self._bodies, self._arm, self._spheres, self._options = deepcopy(
-            (machine, bodies, arm, spheres, options)
+        self._machine, self._bodies, self._arm, self._spheres, self._options, names = deepcopy(
+            (machine, bodies, arm, spheres, options, {} if aliases is None else aliases)
         )
         self._names = {}
         self._objects = {}
@@ -139,6 +149,18 @@ class World:
                 self._extra[key] = np.zeros((len(bodies), 3))
                 self._actions.add(key)
         model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
+        self._aliases = {}
+        for alias, obj in names.items():
+            if (
+                not isinstance(alias, str)
+                or not all(s.isidentifier() for s in alias.split("."))
+                or alias == "arm"
+                or obj not in self._names
+            ):
+                raise ValueError(f"Expected a named component in the world: {alias!r}")
+            self._aliases[alias] = self._names[obj]
+        if self._aliases:
+            model = (*model, self._aliases)
         blob = json.dumps(_encode(model), sort_keys=True, allow_nan=False)
         self._model = hashlib.sha256(blob.encode()).hexdigest()
         self._tick = 0
@@ -191,6 +213,18 @@ class World:
     @property
     def action_keys(self):
         return tuple(sorted(self._actions))
+
+    @property
+    def aliases(self):
+        """Object paths mapped to the underlying component identifiers."""
+        return self._aliases.copy()
+
+    def key(self, name, field):
+        """Resolve a named component and field to an observation or action key."""
+        key = f"{self._aliases.get(name, name)}.{field}"
+        if key not in self._fields and key not in self._extra:
+            raise KeyError(key)
+        return key
 
     def observe(self):
         """Return detached arrays and scalars, including persistent controls."""
