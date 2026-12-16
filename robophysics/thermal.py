@@ -68,11 +68,39 @@ def _solve_heat(step):
             system[j, i] -= k
         else:
             rhs[i] += k * link.b
-    temperature = np.linalg.solve(system, rhs)
+    if np.any(system.diagonal() > 1e4 * rate):
+        # In a stiff network the temperature difference can round to zero
+        # even at finite flux. Eliminate the temperatures and solve for
+        # flux divided by sqrt(conductance) instead.
+        incidence = np.zeros((len(masses), len(step.links)))
+        bath = np.zeros(len(step.links))
+        scale = np.sqrt([link.conductance for link in step.links])
+        for col, link in enumerate(step.links):
+            incidence[index[link.a], col] = scale[col]
+            if isinstance(link.b, ThermalMass):
+                incidence[index[link.b], col] = -scale[col]
+            else:
+                bath[col] = scale[col] * link.b
+        # Rebuild the unloaded temperature without subtracting large bath terms.
+        free = (
+            np.array([m.temperature for m in masses])
+            + np.array([m.power + step.powers[m] for m in masses]) / rate
+        )
+        response = incidence / rate[:, None]
+        flow = np.linalg.solve(
+            np.eye(len(step.links)) + incidence.T @ response, incidence.T @ free - bath
+        )
+        temperature = free - response @ flow
+        flux = flow * scale
+    else:
+        temperature = np.linalg.solve(system, rhs)
+        flux = []
+        for link in step.links:
+            b = temperature[index[link.b]] if isinstance(link.b, ThermalMass) else link.b
+            flux.append(link.conductance * (temperature[index[link.a]] - b))
     if not np.isfinite(temperature).all() or np.any(temperature < 0):
         raise FloatingPointError("Invalid absolute temperature")
     for m, t in zip(masses, temperature, strict=True):
         step.set(m, temperature=float(t))
-    for link in step.links:
-        b = temperature[index[link.b]] if isinstance(link.b, ThermalMass) else link.b
-        step.set(link, watts=float(link.conductance * (temperature[index[link.a]] - b)))
+    for link, watts in zip(step.links, flux, strict=True):
+        step.set(link, watts=float(watts))

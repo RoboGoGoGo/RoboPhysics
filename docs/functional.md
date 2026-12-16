@@ -9,7 +9,7 @@ classes below are available from `robophysics.functional`.
 
 Run `python -m robophysics.functional_examples` to print measurements as JSON.
 The examples change the input or an initial condition and repeat the same
-simulation. These numbers are simulation checks with illustrative parameters.
+simulation. These example numbers are simulation checks with illustrative parameters.
 They have no calibration against physical hardware.
 
 | Machine | Input and response | Control run |
@@ -110,3 +110,46 @@ examples use 2 ms. The solver rejects steps where the explicit drive damping
 bound times the timestep exceeds the joint inertia. This check alone cannot
 guarantee convergence. The component networks use dense CPU solves intended
 for small systems. CUDA kernels for other solvers are independent of this API.
+
+## Reliability checks
+
+From a checkout, run the analytical and 100,000-step regression checks
+offline with `python -m benchmarks.reliability`. To include measured
+temperatures, download the pinned file from the
+[APMonitor TCLab single-heater experiment](https://www.apmonitor.com/do/index.php/Main/TCLabA).
+
+```sh
+mkdir -p build
+curl -fsSL https://www.apmonitor.com/do/uploads/Main/tclab_dyn_data1.txt -o build/tclab_dyn_data1.txt
+python -m benchmarks.reliability --tclab build/tclab_dyn_data1.txt
+```
+
+The benchmark verifies the data SHA-256. It fits two thermal nodes to
+samples 0–199, including a step to 80% heater input. Heat capacities are
+normalized, so only rates and input gain are identified. The solver
+continues from its own state through the 20% and 50% inputs without
+temperature corrections. Across 401 held-out readings, RMS error was
+0.652 K and maximum absolute error was 1.462 K. Holding the last training
+temperature gave 6.506 K RMS. The regression limits are 1 K RMS and 2 K
+peak. This tests extrapolation in time on one device and one trace.
+The doors, motors and pumps still need device-specific measurements.
+
+One-second runs gave these absolute errors against analytical solutions.
+The check requires each timestep halving to reduce each error by at least
+44% and applies absolute limits at the finest step.
+
+| Timestep | Spring (m) | Linear drive (m/s) | Cooling (K) | Tank head (m) |
+| --- | ---: | ---: | ---: | ---: |
+| 20 ms | 0.01724 | 0.004574 | 0.07541 | 0.0003290 |
+| 10 ms | 0.00848 | 0.002281 | 0.03781 | 0.0001644 |
+| 5 ms | 0.00420 | 0.001139 | 0.01893 | 0.0000822 |
+| 2.5 ms | 0.00209 | 0.000569 | 0.00947 | 0.0000411 |
+
+Over 1,000 simulated seconds at 10 ms, peak battery-plus-heat drift
+was 1.85e-10 J or less, peak water mass drift was below 1.5e-14 kg,
+and damped spring energy never increased. These are separate inventories
+in one machine. External pressure drives water back and forth. The test
+does not assert total energy conservation across switches, impacts or
+external pressure sources. The solver switches to a heat flux formulation
+for very stiff conductors to retain finite heat transfer when temperatures
+round to the same value.

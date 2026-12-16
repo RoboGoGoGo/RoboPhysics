@@ -276,3 +276,35 @@ class HydraulicTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timestep"):
             Machine(v, fixtures=[f]).step(0.1)
         self.assertEqual((v.source.volume, v.destination.volume, f.v), (1, 0, 10))
+
+
+class ExtremeParameters(unittest.TestCase):
+    def test_stiff_thermal_limit(self):
+        a, b = ThermalMass(1, 300), ThermalMass(3, 400)
+        link = Conductor(a, b, 1e18)
+        Machine(link).step(1)
+        self.assertAlmostEqual(link.watts, -75)
+        self.assertAlmostEqual(a.temperature, 375)
+        self.assertAlmostEqual(b.temperature, 375)
+        bath = Conductor(a, 300, 1e20)
+        Machine(bath).step(0.5)
+        self.assertAlmostEqual(a.temperature, 300)
+        self.assertAlmostEqual(bath.watts, 150)
+
+    def test_stiff_spring_does_not_add_energy(self):
+        for stiffness in (1e-12, 1e4, 1e16):
+            f = slider(q=0.1)
+            spring = Spring(f, stiffness)
+            start = spring.energy
+            m = Machine(spring, fixtures=[f])
+            for _ in range(100):
+                m.step(0.05)
+                self.assertLessEqual(0.5 * f.mass * f.v**2 + spring.energy, start * (1 + 1e-12))
+
+    def test_parallel_paths_cannot_overdraw(self):
+        a, b = Tank(1, 1, 0.01, pressure=1e9), Tank(1, 1)
+        valves = [Valve(a, b, 1) for _ in range(100)]
+        Machine(*valves).step(1)
+        self.assertAlmostEqual(a.volume, 0)
+        self.assertAlmostEqual(b.volume, 0.01)
+        self.assertAlmostEqual(sum(x.flow for x in valves), 0.01)
