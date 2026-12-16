@@ -1,5 +1,10 @@
 # RoboPhysics documentation
 
+The [video gallery](../README.md#video-gallery) shows ten simulations,
+from a robot grasp through three camera channels to the collapse of a
+water column. [Render the clips locally](../README.md#render-the-videos)
+to see how changing the model affects the motion.
+
 Start with the [two-world push example](../README.md#compare-two-actions-in-python)
 to see how actions affect the same scene. For a feedback controller, run
 [the filling station](examples.md#run-a-robot-with-a-powered-tap-and-a-scale).

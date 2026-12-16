@@ -13,7 +13,39 @@ to the blue square. At 0.5 N the block stays on the table. The solver computes
 the contact and friction forces at each step. The block remains a free body
 throughout both trials. [Reproduce the comparison](#grasping-and-contact).
 
-[Install](#install-and-run) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
+[Videos](#video-gallery) · [Install](#install-and-run) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
+
+## Video gallery
+
+[**Watch all ten simulations in 45 seconds**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/robophysics.mp4) · [Render them locally](#render-the-videos)
+
+Select a preview for the full-size MP4. Each clip shows a RoboPhysics run.
+Some play in slow motion to make fast contacts and deformations easier to see.
+
+| [**Object selection**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/choice.mp4) | [**Camera channels**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/sensors.mp4) |
+| --- | --- |
+| [![Two grippers lift different blocks from identical starting layouts](docs/videos/choice.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/choice.mp4) | [![A gripper lifts a block in synchronized color, depth and instance views](docs/videos/sensors.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/sensors.mp4) |
+| Two scripted trials start from one snapshot. Watch the unselected block stay put. | The same grasp in RGB, depth and instance IDs. Brighter depth pixels are closer to the camera. |
+
+| [**Domino cascade**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/dominoes.mp4) | [**Sliding friction**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/friction.mp4) |
+| --- | --- |
+| [![Eleven blocks tip in sequence and change from teal to red](docs/videos/dominoes.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/dominoes.mp4) | [![Three blocks leave trails of different lengths as they slide to a stop](docs/videos/friction.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/friction.mp4) |
+| Only the first block gets a push. Each block turns red when it tips past 30°. | All three blocks start at 1.4 m/s. Increasing friction cuts the stopping distance from 50 cm to 15 cm. |
+
+| [**Cloth in a gust**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/cloth.mp4) | [**Elastic cantilever**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/beam.mp4) |
+| --- | --- |
+| [![A checked sheet pinned at four points billows and falls back](docs/videos/cloth.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/cloth.mp4) | [![The free end of a clamped beam oscillates above and below its starting height](docs/videos/beam.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/beam.mp4) |
+| A 4.5 m/s gust lifts the sheet. Follow the gold hem after the wind stops. | The beam starts with a downward velocity. The readout tracks the gold tip’s deflection in millimeters. |
+
+| [**Water column**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/wave.mp4) | [**Scale feedback**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/fill.mp4) |
+| --- | --- |
+| [![A column collapses and a wave travels to the opposite wall](docs/videos/wave.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/wave.mp4) | [![Three pumps shut off at different times as their tanks fill](docs/videos/fill.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/fill.mp4) |
+| Follow 5,120 liquid particles over 360 ms. Faster particles appear lighter. | The blue level shows actual volume. The teal scale reading lags behind as the controller fills each tank to the gold mark. |
+
+| [**Gear reversal**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/gears.mp4) | [**Double pendulum**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/pendulum.mp4) |
+| --- | --- |
+| [![Three coupled gears slow down and reverse together](docs/videos/gears.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/gears.mp4) | [![Two nearly identical pendulums trace diverging paths](docs/videos/pendulum.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/pendulum.mp4) |
+| The middle gear turns twice as fast as the input in the opposite direction. The solver couples the hinge angles. The teeth illustrate the ratios. | Start the elbows just 1° apart. After 4.5 seconds of free motion, the tips are 46.7 cm apart. |
 
 ## What can I simulate?
 
@@ -583,6 +615,30 @@ completed zero. Both passed all eight keep-still checks.
 The policy uses fixed color segmentation, five exact instructions and
 joint feedback. It cannot replan after a slip. These results cover a
 specific simulated package family and camera setup.
+
+## Render the videos
+
+From the [repository checkout](#installation-options), use Python 3.12 and
+run the [gallery scripts](scripts/gallery) on the CPU. Pillow and
+`imageio-ffmpeg` are only needed to produce the media.
+
+```sh
+python -m pip install -e '.[panda]' 'Pillow>=10.1' imageio-ffmpeg
+python -m scripts.gallery
+```
+
+This writes the reel, ten 1152 × 648 MP4s and looping WebP previews to
+`build/gallery/`. To render individual experiments, pass their names.
+
+```sh
+python -m scripts.gallery friction dominoes --out build/contact
+python -m scripts.gallery --help
+```
+
+Try changing the three friction coefficients in
+[`friction()`](scripts/gallery/mechanics.py). The script compares each
+stopping distance with `v² / (2 μ g)` to within 2 mm. Keep the coefficients
+high enough for the blocks to stop during the 0.8 s simulation.
 
 ## Contributing
 
