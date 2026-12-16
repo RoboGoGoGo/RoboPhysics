@@ -4,6 +4,27 @@ RoboPhysics simulates mechanisms, robots, rigid bodies, elastic solids, sheets a
 in Python using SI units. The core requires NumPy. The optional CPU backend
 compiles the same functions with Numba.
 
+## Create and replay a world
+
+Use `robophysics.world.World` for fixed-step simulation with actions,
+observations and JSON checkpoints. This example operates the same dispenser
+twice from a saved state. See the [environment guide](docs/world.md) for
+custom models, robots, contacts and the replay contract.
+
+```python
+import json
+from robophysics.functional_examples import make_dispenser
+from robophysics.world import World
+
+world = World(make_dispenser(), dt=0.002)
+world.step({"fixture.0.effort": 1.0}, steps=150)
+checkpoint = json.dumps(world.state_dict(), allow_nan=False)
+result = world.step(steps=350)
+print(result["tank.1.volume"] * 1e6, "mL")
+world.restore(json.loads(checkpoint))
+assert world.step(steps=350) == result
+```
+
 ## Functional physics
 
 Build machines that respond to contact, force, power, temperature and pressure.

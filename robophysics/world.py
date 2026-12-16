@@ -1,0 +1,332 @@
+"""Fixed-step environments and portable, model-bound simulation checkpoints."""
+
+import hashlib
+import json
+from collections import Counter
+from copy import deepcopy
+
+import numpy as np
+
+from .arm import _array
+from .fixture import Fixture
+from .functional import (
+    Battery,
+    Circuit,
+    Conductor,
+    Latch,
+    Machine,
+    Motor,
+    Pump,
+    Resistor,
+    Spring,
+    Switch,
+    Tank,
+    ThermalMass,
+    Trigger,
+    Valve,
+)
+from .rigid import Body
+
+# Exact types keep new stateful component classes from silently losing state.
+_BRANCH = "current voltage heat_w"
+_FIELDS = {
+    Fixture: "q v effort",
+    Body: "position rotation velocity angular_momentum",
+    Trigger: "active",
+    Spring: "rest",
+    Latch: "locked engaged",
+    Circuit: "",
+    Battery: "charge current terminal_voltage heat_w",
+    Resistor: _BRANCH,
+    Motor: _BRANCH + " effort",
+    Switch: _BRANCH + " closed",
+    ThermalMass: "temperature power",
+    Conductor: "watts",
+    Tank: "volume temperature pressure spilled",
+    Valve: "opening flow",
+    Pump: "pressure power torque",
+}
+_CONTROLS = {
+    Fixture: "effort",
+    Spring: "rest",
+    Latch: "locked",
+    ThermalMass: "power",
+    Tank: "pressure",
+    Valve: "opening",
+}
+_FLAGS = {"closed", "locked", "engaged", "active"}
+_VERSION = "robophysics.world/1"
+
+
+def _encode(value):
+    if isinstance(value, np.ndarray):
+        return [value.dtype.str, value.shape, hashlib.sha256(value.tobytes()).hexdigest()]
+    if isinstance(value, np.generic):
+        return _encode(value.item())
+    if isinstance(value, float) and not np.isfinite(value):
+        return {"float": str(value)}
+    if isinstance(value, (tuple, list)):
+        return [_encode(x) for x in value]
+    if isinstance(value, dict):
+        return {k: _encode(v) for k, v in value.items()}
+    if hasattr(value, "__dict__"):
+        return [type(value).__name__, _encode(vars(value))]
+    return value
+
+
+def _check(key, value, shape=(), flag=False):
+    x = np.asarray(value)
+    if x.shape != shape or x.dtype.kind not in ("b" if flag else "fiu") or not np.isfinite(x).all():
+        raise ValueError(f"Invalid shape, type or nonfinite value for {key}")
+    if shape:
+        return x.astype(float, copy=True)
+    return bool(x) if flag else float(x)
+
+
+class World:
+    """Own a copy of a machine, optional rigid bodies and an optional arm.
+
+    Observations use stable type.index.field names. Actions persist until
+    changed. Use state_dict/restore for JSON-compatible exact continuation
+    in a separately constructed world with the same physical model.
+    """
+
+    def __init__(
+        self, machine=None, *, dt, bodies=(), arm=None, q=None, v=None, spheres=(), **options
+    ):
+        if not 0 < dt < np.inf:
+            raise ValueError("Expected positive finite timestep")
+        machine = Machine() if machine is None else machine
+        bodies, spheres = tuple(bodies), tuple(spheres)
+        if not isinstance(machine, Machine) or not all(type(b) is Body for b in bodies):
+            raise ValueError("Expected a machine and rigid bodies")
+        if machine.time or len(set(bodies)) != len(bodies):
+            raise ValueError("Use a fresh machine and distinct rigid bodies")
+        allowed = {"floor", "floor_friction", "iterations", "scene"}
+        if arm is None:
+            if q is not None or v is not None or spheres:
+                raise ValueError("Robot state and probes require an arm")
+            allowed.add("gravity")
+        else:
+            allowed.update(("limits", "frictionloss", "slip_speed", "pad_compliance", "link_pairs"))
+        if options.keys() - allowed:
+            raise ValueError(f"Unsupported world options: {options.keys() - allowed}")
+        if options and not (arm is not None or bodies or machine.fixtures):
+            raise ValueError("Rigid options require a rigid system")
+        self._dt = float(dt)
+        self._machine, self._bodies, self._arm, self._spheres, self._options = deepcopy(
+            (machine, bodies, arm, spheres, options)
+        )
+        self._names = {}
+        self._objects = {}
+        self._fields = {}
+        self._extra = {}
+        self._actions = set()
+        self._counts = Counter()
+        self._config = {}
+        roots = [
+            self._register(p)
+            for p in (*self._machine.fixtures, *self._bodies, *self._machine.parts)
+        ]
+        if arm is not None:
+            shape = (len(arm.armature),)
+            self._extra["arm.q"] = np.zeros(shape) if q is None else _array(q, shape).copy()
+            self._extra["arm.v"] = np.zeros(shape) if v is None else _array(v, shape).copy()
+            self._extra["arm.effort"] = np.zeros(shape)
+            self._actions.add("arm.effort")
+        if bodies:
+            for key in ("forces", "torques"):
+                self._extra[key] = np.zeros((len(bodies), 3))
+                self._actions.add(key)
+        model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
+        blob = json.dumps(_encode(model), sort_keys=True, allow_nan=False)
+        self._model = hashlib.sha256(blob.encode()).hexdigest()
+        self._tick = 0
+        self.contacts = ()
+        self._initial = self.state_dict()
+        self._validate(self._initial["state"])
+        self._machine._prepare(self.dt)
+
+    def _register(self, obj):
+        if type(obj) not in _FIELDS:
+            raise ValueError(f"Unsupported world component {type(obj).__name__}")
+        if obj in self._names:
+            return self._names[obj]
+        kind = type(obj).__name__.lower()
+        name = f"{kind}.{self._counts[kind]}"
+        self._counts[kind] += 1
+        self._names[obj] = name
+        self._objects[name] = obj
+        dynamic = _FIELDS[type(obj)].split()
+        for field in dynamic:
+            key = f"{name}.{field}"
+            self._fields[key] = (obj, field)
+            if field == _CONTROLS.get(type(obj)) or (
+                isinstance(obj, Switch) and field == "closed" and obj.trigger is None
+            ):
+                self._actions.add(key)
+
+        def reference(value):
+            if type(value) in _FIELDS:
+                return {"ref": self._register(value)}
+            if isinstance(value, tuple):
+                return [reference(x) for x in value]
+            return value
+
+        self._config[name] = {k: reference(v) for k, v in vars(obj).items() if k not in dynamic}
+        return name
+
+    @property
+    def dt(self):
+        return self._dt
+
+    @property
+    def time(self):
+        return self._tick * self.dt
+
+    @property
+    def model_id(self):
+        return self._model
+
+    @property
+    def action_keys(self):
+        return tuple(sorted(self._actions))
+
+    def observe(self):
+        """Return detached arrays and scalars, including persistent controls."""
+        state = {key: value.copy() for key, value in self._extra.items()}
+        for key, (obj, field) in self._fields.items():
+            value = getattr(obj, field)
+            if isinstance(value, np.ndarray):
+                value = value.copy()
+            else:
+                value = bool(value) if field in _FLAGS else float(value)
+            state[key] = value
+        return state
+
+    def state_dict(self):
+        state = {
+            k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in self.observe().items()
+        }
+        return {"format": _VERSION, "model": self.model_id, "tick": self._tick, "state": state}
+
+    def _validated_field(self, key, value):
+        if key in self._extra:
+            return _check(key, value, self._extra[key].shape)
+        obj, field = self._fields[key]
+        shape = np.shape(getattr(obj, field))
+        value = _check(key, value, shape, field in _FLAGS)
+        if field == "rotation" and (
+            not np.allclose(value.T @ value, np.eye(3), atol=1e-8, rtol=0)
+            or np.linalg.det(value) < 0
+        ):
+            raise ValueError("Invalid orientation")
+        if (
+            field == "q"
+            and not obj.limits[0] <= value <= obj.limits[1]
+            or field in ("charge", "volume")
+            and not 0 <= value <= obj.capacity
+            or field in ("spilled", "temperature", "heat_w")
+            and value < 0
+            or field == "opening"
+            and not 0 <= value <= 1
+        ):
+            raise ValueError(f"Out of range: {key}")
+        return value
+
+    def _validate(self, state):
+        if not isinstance(state, dict) or state.keys() != self._fields.keys() | self._extra.keys():
+            raise ValueError("Unexpected state fields")
+        values = {key: self._validated_field(key, value) for key, value in state.items()}
+        if self._options.get("limits") is not None:
+            q = values["arm.q"]
+            bounds = np.asarray(self._options["limits"])
+            if (
+                bounds.shape != (len(q), 2)
+                or not np.all(bounds[:, 0] <= q + 1e-9)
+                or not np.all(bounds[:, 1] >= q - 1e-9)
+            ):
+                raise ValueError("Arm state outside joint limits")
+        for gear in self._machine.gears:
+            if max(gear.driver, gear.driven) >= len(self._machine.fixtures):
+                raise ValueError("Unknown gear endpoint")
+            a = values[f"fixture.{gear.driver}.q"]
+            b = values[f"fixture.{gear.driven}.q"]
+            if abs(b - gear.ratio * a - gear.offset) > 1e-9:
+                raise ValueError("Invalid gear phase")
+        return values
+
+    def _apply(self, values):
+        for key, value in values.items():
+            if key in self._extra:
+                self._extra[key] = value
+            else:
+                obj, field = self._fields[key]
+                setattr(obj, field, value)
+
+    def _rewind(self, values, tick, contacts=()):
+        self._apply(values)
+        self._tick = tick
+        self._machine.time = self.time
+        self.contacts = contacts
+
+    def restore(self, checkpoint):
+        """Validate the entire snapshot before replacing live simulation state."""
+        if (
+            not isinstance(checkpoint, dict)
+            or checkpoint.keys() != self._initial.keys()
+            or checkpoint["format"] != _VERSION
+            or checkpoint["model"] != self.model_id
+            or type(checkpoint["tick"]) is not int
+            or not 0 <= checkpoint["tick"] < 2**53
+        ):
+            raise ValueError("Invalid checkpoint format, model or tick")
+        self._rewind(self._validate(checkpoint["state"]), checkpoint["tick"])
+        return self.observe()
+
+    def reset(self):
+        return self.restore(self._initial)
+
+    def step(self, actions=None, *, steps=1):
+        """Apply controls and advance atomically. Contacts describe the final step."""
+        actions = {} if actions is None else actions
+        if (
+            type(steps) is not int
+            or steps < 1
+            or not isinstance(actions, dict)
+            or actions.keys() - self._actions
+            or self._tick + steps >= 2**53
+        ):
+            raise ValueError("Invalid step count or action keys")
+        changes = {k: self._validated_field(k, v) for k, v in actions.items()}
+        before = self.observe()
+        tick, contacts = self._tick, self.contacts
+        try:
+            self._apply(changes)
+            opts = self._options.copy()
+            if self._bodies:
+                opts.update(forces=self._extra["forces"], torques=self._extra["torques"])
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                for _ in range(steps):
+                    if self._arm is None:
+                        hits = self._machine.step(self.dt, bodies=self._bodies, **opts)
+                    else:
+                        q, v, hits = self._machine.step_scene(
+                            self._arm,
+                            self._extra["arm.q"],
+                            self._extra["arm.v"],
+                            self._extra["arm.effort"],
+                            self.dt,
+                            self._bodies,
+                            self._spheres,
+                            **opts,
+                        )
+                        self._extra.update({"arm.q": q, "arm.v": v})
+                    self._tick += 1
+            self.contacts = tuple(hits)
+            result = self.observe()
+            self._validate(result)
+            return result
+        except Exception:
+            self._rewind(before, tick, contacts)
+            raise

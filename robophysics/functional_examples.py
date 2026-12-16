@@ -20,6 +20,7 @@ from robophysics.functional import (
     Valve,
 )
 from robophysics.scene import Fixed
+from robophysics.world import World
 
 
 def button():
@@ -38,7 +39,7 @@ def shaft(**kwargs):
     )
 
 
-def door(force, locked=False):
+def make_door():
     handle = button()
     panel = Fixture(
         [Fixed([0.2, 0, 0], half_extents=[0.2, 0.01, 0.3])],
@@ -47,24 +48,30 @@ def door(force, locked=False):
         [0, 1.5],
         pivot=[0, 0, 0],
     )
-    latch = Latch(panel, Trigger(handle, 0.006, 0.002), locked)
+    latch = Latch(panel, Trigger(handle, 0.006, 0.002))
     machine = Machine(
         Spring(handle, 100, damping=4),
         Spring(panel, 1, damping=0.25),
         latch,
         fixtures=[handle, panel],
     )
-    handle.effort, panel.effort = force, 1
-    for _ in range(250):
-        machine.step(0.002)
-    opened = panel.q
-    handle.effort = panel.effort = 0
-    for _ in range(600):
-        machine.step(0.002)
-    return {"open_rad": opened, "returned_rad": panel.q, "latched": latch.engaged}
+    return machine
 
 
-def dispenser(force, charge=30, opening=1):
+def door(force, locked=False):
+    w = World(make_door(), dt=0.002)
+    opened = w.step(
+        {"fixture.0.effort": force, "fixture.1.effort": 1, "latch.0.locked": locked}, steps=250
+    )
+    closed = w.step({"fixture.0.effort": 0, "fixture.1.effort": 0}, steps=600)
+    return {
+        "open_rad": opened["fixture.1.q"],
+        "returned_rad": closed["fixture.1.q"],
+        "latched": closed["latch.0.engaged"],
+    }
+
+
+def make_dispenser(charge=30):
     key, rotor = button(), shaft()
     source = Battery(6, 30, 0.1, charge)
     switch = Switch("+", "drive", 0.05, Trigger(key, 0.006, 0.002))
@@ -72,22 +79,25 @@ def dispenser(force, charge=30, opening=1):
     lower = Tank(0.01, 0.002, 0.001)
     upper = Tank(0.01, 0.002, elevation=0.4)
     pump = Pump(rotor, 3, efficiency=0.6)
-    line = Valve(lower, upper, 5e-5, pump=pump, opening=opening)
+    line = Valve(lower, upper, 5e-5, pump=pump)
     machine = Machine(
         Circuit(source, switch, motor), Spring(key, 100, damping=4), line, fixtures=[key, rotor]
     )
-    key.effort = force
-    for _ in range(500):
-        machine.step(0.002)
+    return machine
+
+
+def dispenser(force, charge=30, opening=1):
+    w = World(make_dispenser(charge), dt=0.002)
+    state = w.step({"fixture.0.effort": force, "valve.0.opening": opening}, steps=500)
     return {
-        "delivered_ml": upper.volume * 1e6,
-        "speed_rad_s": rotor.v,
-        "charge_used_c": charge - source.charge,
-        "hydraulic_w": pump.pressure * line.flow,
+        "delivered_ml": state["tank.1.volume"] * 1e6,
+        "speed_rad_s": state["fixture.1.v"],
+        "charge_used_c": charge - state["battery.0.charge"],
+        "hydraulic_w": state["pump.0.pressure"] * state["valve.0.flow"],
     }
 
 
-def faucet(torque, supply=0.0005):
+def make_faucet(supply=0.0005):
     tap = Fixture(
         [Fixed([0, 0, 1], radius=0.03)],
         [0.2],
@@ -102,35 +112,45 @@ def faucet(torque, supply=0.0005):
     cup = Tank(0.005, 0.0003, mount=scale, overflow=True)
     line = Valve(tank, cup, 0.0001, handle=tap, one_way=True)
     machine = Machine(line, Spring(scale, 100, damping=10), fixtures=[tap, scale])
-    tap.effort = torque
-    for _ in range(500):
-        machine.step(0.002)
-    # Shut the supply and let the scale settle.
-    line.opening = 0
-    for _ in range(300):
-        machine.step(0.002)
-    return {"tap_rad": tap.q, "filled_ml": cup.volume * 1e6, "scale_mm": scale.q * 1000}
+    return machine
 
 
-def heater(charge):
+def faucet(torque, supply=0.0005):
+    w = World(make_faucet(supply), dt=0.002)
+    w.step({"fixture.0.effort": torque}, steps=500)
+    state = w.step({"valve.0.opening": 0}, steps=300)
+    return {
+        "tap_rad": state["fixture.0.q"],
+        "filled_ml": state["tank.1.volume"] * 1e6,
+        "scale_mm": state["fixture.1.q"] * 1000,
+    }
+
+
+def make_heater(charge=100):
     block = ThermalMass(10, 293)
     hot = Trigger(block, 310, 300)
     source = Battery(12, 100, 0.2, charge)
     switch = Switch("+", "element", 0.1, hot, inverted=True)
     element = Resistor("element", "-", 3, thermal=block)
     machine = Machine(Circuit(source, switch, element), Conductor(block, 293, 1))
-    peak = block.temperature
+    return machine
+
+
+def heater(charge):
+    w = World(make_heater(charge), dt=0.05)
+    state = w.observe()
+    peak = state["thermalmass.0.temperature"]
     cutoffs = 0
     for _ in range(800):
-        was_hot = hot.active
-        machine.step(0.05)
-        cutoffs += int(hot.active and not was_hot)
-        peak = max(peak, block.temperature)
+        was_hot = state["trigger.0.active"]
+        state = w.step()
+        cutoffs += int(state["trigger.0.active"] and not was_hot)
+        peak = max(peak, state["thermalmass.0.temperature"])
     return {
         "peak_k": peak,
-        "final_k": block.temperature,
+        "final_k": state["thermalmass.0.temperature"],
         "cutoffs": cutoffs,
-        "charge_c": source.charge,
+        "charge_c": state["battery.0.charge"],
     }
 
 
