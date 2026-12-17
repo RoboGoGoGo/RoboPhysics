@@ -138,7 +138,7 @@ def export(path, task="door", actions=None, *, seed=0):
         stream.write(page)
 
 
-def _server(task, actions, seed, port):
+def _server(task, actions, seed, port, *, identity=None):
     initial = record(task, actions, seed=seed)
     choices = {name: name for name in EXAMPLES} if isinstance(task, str) else {"custom": task}
     page = _page(initial, list(choices)).encode()
@@ -155,17 +155,30 @@ def _server(task, actions, seed, port):
             self.end_headers()
             self.wfile.write(body)
 
+        def _host(self):
+            hosts = self.headers.get_all("Host", [])
+            if len(hosts) == 1 and hosts[0].lower() in addresses:
+                return hosts[0].lower()
+            return None
+
         def do_GET(self):
-            if self.path != "/" or self.headers.get("Host") != address:
+            if not self._host():
+                return self.send_error(404)
+            if self.path == "/api/app" and identity is not None:
+                return self._send(_json(identity).encode(), "application/json")
+            if self.path != "/":
                 return self.send_error(404)
             self._send(page, "text/html")
 
         def do_POST(self):
+            host = self._host()
             if (
                 self.path != "/run"
-                or self.headers.get("Host") != address
-                or self.headers.get("Origin") != "http://" + address
+                or not host
+                or self.headers.get_all("Origin", []) != ["http://" + host]
                 or self.headers.get_content_type() != "application/json"
+                or len(self.headers.get_all("Content-Length", [])) != 1
+                or "Transfer-Encoding" in self.headers
             ):
                 return self.send_error(403)
             try:
@@ -182,7 +195,7 @@ def _server(task, actions, seed, port):
             self._send(body, "application/json")
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    address = f"127.0.0.1:{server.server_port}"
+    addresses = {f"127.0.0.1:{server.server_port}", f"localhost:{server.server_port}"}
     return server
 
 

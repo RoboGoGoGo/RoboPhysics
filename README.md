@@ -143,6 +143,14 @@ RoboPhysics runs independently without loading graphics resources.
 
 ## Interactive 3D viewer
 
+**RoboPhysics Studio** runs independently from a source checkout. Run
+`make run` and open [localhost:8767](http://localhost:8767/). Use
+`make run ARGS=--no-browser` on a headless host, `make foreground` for
+terminal logs and `make stop` to stop the managed server. To use a
+different port, set `PORT=8770` on each command. The launcher uses NumPy
+from your local Python or prepares it in `runs/studio-env` if missing.
+Run `make check` to verify a gripper contact without opening a browser.
+
 [Download five offline 3D replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open any extracted HTML file in a WebGL 2 browser. You can orbit, zoom,
 pause, step through contact and click a sensor to plot it over time.
