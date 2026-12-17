@@ -40,6 +40,64 @@ class Trigger:
 
 
 @dataclass(eq=False)
+class HeatPump:
+    """Use a dedicated resistive circuit load to move heat between two nodes.
+
+    The hot side receives electrical work plus heat extracted from the cold side.
+    A numeric hot endpoint represents an external bath.
+    """
+
+    load: Resistor
+    cold: ThermalMass
+    hot: ThermalMass | float
+    cop: float
+    watts: float = field(default=0.0, init=False)
+
+    def _prepare(self, step):
+        if (
+            type(self.load) is not Resistor
+            or self.load.thermal is not None
+            or not 0 < self.cop < np.inf
+            or self.hot is self.cold
+            or self.load in step.compressors
+        ):
+            raise ValueError("Expected a dedicated heat pump load and positive COP")
+        step.compressors[self.load] = self
+
+    def _transfer(self, step):
+        if self.load not in step.electric:
+            raise ValueError("Heat pump needs a powered circuit branch")
+        work = step.updates[self.load]["heat_w"]
+        watts = work * self.cop
+        step.heat(self.cold, -watts)
+        if isinstance(self.hot, ThermalMass):
+            step.heat(self.hot, work + watts)
+        elif not 0 <= self.hot < np.inf:
+            raise ValueError("Invalid hot reservoir")
+        step.set(self, watts=watts)
+
+
+@dataclass(eq=False)
+class Vent:
+    """Interpolate conductance in W/K over a joint's travel."""
+
+    joint: Fixture
+    node: ThermalMass
+    ambient: float
+    closed: float
+    opened: float
+
+    def _prepare(self, step):
+        f = step.joint(self.joint)
+        lo, hi = self.joint.limits
+        if not (0 <= self.closed < np.inf and 0 <= self.opened < np.inf):
+            raise ValueError("Invalid vent conductance")
+        fraction = np.clip((f.q - lo) / (hi - lo), 0.0, 1.0)
+        k = self.closed * (1 - fraction) + self.opened * fraction
+        Conductor(self.node, self.ambient, k)._prepare(step)
+
+
+@dataclass(eq=False)
 class Spring:
     """Restoring force or torque. Stiffness in N/m or N m/rad."""
 
@@ -95,6 +153,7 @@ class _Step:
         self.feedback = dict.fromkeys(self.joints.values(), 0.0)
         self.updates = {}
         self.electric = set()
+        self.compressors = {}
         self.powers = {}
         self.links = []
         self.flows = []
@@ -151,6 +210,8 @@ class Machine:
         step = _Step(self.fixtures, dt)
         for part in self.parts:
             part._prepare(step)
+        for pump in step.compressors.values():
+            pump._transfer(step)
         _solve_fluid(step)
         for joint, damping in step.feedback.items():
             if dt * damping > joint.inertia:
@@ -205,6 +266,8 @@ __all__ = [
     "Spring",
     "Latch",
     "lead_screw",
+    "HeatPump",
+    "Vent",
     "Conductor",
     "ThermalMass",
 ]

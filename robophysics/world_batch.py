@@ -7,6 +7,7 @@ from .fixture import Fixture, _gear_groups
 from .functional import (
     Circuit,
     Conductor,
+    HeatPump,
     Latch,
     Motor,
     Spring,
@@ -15,6 +16,7 @@ from .functional import (
     ThermalMass,
     Trigger,
     Valve,
+    Vent,
 )
 from .hydraulic import _DENSITY, _SPECIFIC_WEIGHT
 from .world import _VERSION, World
@@ -125,6 +127,14 @@ class WorldBatch:
         self._by_type = {}
         for obj in world._objects.values():
             self._by_type.setdefault(type(obj), []).append(obj)
+        self._vents = {}
+        for vent in self._parts(Vent):
+            if any(
+                isinstance(link.b, ThermalMass) and vent.node in (link.a, link.b)
+                for link in self._parts(Conductor)
+            ):
+                raise ValueError("Use scalar World for interconnected vented thermal nodes")
+            self._vents.setdefault(vent.node, []).append(vent)
         self._circuits = [(c.battery, _paths(c)) for c in self._parts(Circuit)]
         self._thermal = _heat_matrix(self._parts(ThermalMass), self._parts(Conductor), self.dt)
         gravity = np.asarray(world._options.get("gravity", (0, 0, -9.81)), dtype=float)
@@ -350,6 +360,13 @@ class WorldBatch:
         feedback = dict.fromkeys(loads, self._zero)
         heat = {m: x[m, "power"] for m in self._parts(ThermalMass)}
         self._electric(x, y, heat, loads, feedback)
+        for pump in self._parts(HeatPump):
+            power = y[pump.load, "heat_w"]
+            removed = power * pump.cop
+            y[pump, "watts"] = removed
+            heat[pump.cold] = heat[pump.cold] - removed
+            if isinstance(pump.hot, ThermalMass):
+                heat[pump.hot] = heat[pump.hot] + removed + power
         self._water(x, y, loads, feedback)
         self._mechanics(x, y, loads, feedback)
         self._heat(x, y, heat)
@@ -436,8 +453,18 @@ class WorldBatch:
         inv, rates, bath = self._thermal
         nodes = self._parts(ThermalMass)
         rhs = [rates[i] * x[m, "temperature"] + heat[m] + bath[i] for i, m in enumerate(nodes)]
-        for m, row in zip(nodes, inv, strict=True):
+        for i, (m, row) in enumerate(zip(nodes, inv, strict=True)):
             value = sum(c * r for c, r in zip(row, rhs, strict=True) if c)
+            if m in self._vents:
+                # Independent vented nodes require just a diagonal update per lane.
+                denom = 1.0
+                for vent in self._vents[m]:
+                    lo, hi = vent.joint.limits
+                    fraction = (x[vent.joint, "q"] - lo) / (hi - lo)
+                    weight = row[i] * (vent.closed * (1 - fraction) + vent.opened * fraction)
+                    value = value + weight * vent.ambient
+                    denom = denom + weight
+                value = value / denom
             self._bad |= value < 0
             y[m, "temperature"] = value
         for link in self._parts(Conductor):

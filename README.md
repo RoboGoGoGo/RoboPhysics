@@ -471,6 +471,34 @@ The [demo source](scripts/grip_demo.py) uses the trajectory in the
 [grasp regression test](tests/test_panda.py). For compliant pads, gears,
 moving fixtures, self-contact and static scenes, see [rigid manipulation](docs/rigid-manipulation.md).
 
+### Interacting doors and temperature control
+
+Enable `fixture_contacts=True` in a scalar `World` to let a sliding drawer
+push a hinged door. Contacts report both fixture indices. This option
+defaults to off and excludes static walls and liquid.
+
+A `HeatPump` draws electrical work from a dedicated resistor in a `Circuit`.
+Its `watts` field measures heat extracted per second from the cold node.
+The hot node receives the extracted heat and electrical work. A fixed
+temperature bath can replace that node. `Vent` interpolates heat conductance
+between the two joint stops. This example uses kelvin, watts and joules.
+
+```python
+from robophysics.functional import Battery, Circuit, HeatPump, Machine, Resistor, ThermalMass
+from robophysics.world import World
+
+cold = ThermalMass(1500, temperature=285)
+load = Resistor("+", "-", 6)
+pump = HeatPump(load, cold, 295.15, cop=2)
+circuit = Circuit(Battery(24, 36000, 0.02), load)
+world = World(Machine(circuit, pump), dt=0.1, aliases={"inside": cold})
+print(world.step(steps=10)[world.key("inside", "temperature")])
+```
+
+`WorldBatch` supports heat pumps and independent vented nodes. Use scalar
+`World` when a vented node also conducts to another dynamic thermal mass.
+These models use fixed coefficients and a lumped temperature per node.
+
 ## Sensors and cameras
 
 A `SensorSuite` steps the simulation at a fixed sampling interval. Combine

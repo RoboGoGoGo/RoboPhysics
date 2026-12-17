@@ -207,6 +207,7 @@ class Impact:
     fixed: int | None = None  # Index in StaticScene.shapes for a world fixture
     other_sphere: int | None = None  # Opposite robot probe for a self contact
     fixture: int | None = None  # Moving fixture receiving the opposite impulse
+    other_fixture: int | None = None  # Fixture receiving impulse for a moving pair
 
 
 @njit(cache=True)
@@ -272,10 +273,18 @@ def _warm_start(previous, rows, velocity, response, columns):
     for hit in previous:
         if not isinstance(hit, Impact):
             raise ValueError("Expected prior Impact records")
-        key = (hit.sphere, hit.body, hit.other, hit.fixed, hit.other_sphere, hit.fixture)
+        key = (
+            hit.sphere,
+            hit.body,
+            hit.other,
+            hit.fixed,
+            hit.other_sphere,
+            hit.fixture,
+            hit.other_fixture,
+        )
         groups.setdefault(key, []).append(hit)
     for i, row in enumerate(rows):
-        key = (row[0], row[7], row[8], row[10], row[11], row[12])
+        key = (row[0], row[7], row[8], row[10], row[11], row[12], row[13])
         candidates = groups.get(key)
         if not candidates:
             continue
@@ -411,6 +420,7 @@ def step(
     fixtures=(),
     gears=(),
     previous_contacts=(),
+    fixture_contacts=False,
 ):
     """Advance an arm and one dynamic body. Return new q, v and active impacts."""
     return step_scene(
@@ -437,6 +447,7 @@ def step(
         fixtures=fixtures,
         gears=gears,
         previous_contacts=previous_contacts,
+        fixture_contacts=fixture_contacts,
     )
 
 
@@ -465,6 +476,7 @@ def step_scene(
     fixtures=(),
     gears=(),
     previous_contacts=(),
+    fixture_contacts=False,
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -493,6 +505,7 @@ def step_scene(
         fixtures,
         gears,
         previous_contacts,
+        fixture_contacts,
     )
 
 
@@ -512,6 +525,7 @@ def step_bodies(
     fixtures=(),
     gears=(),
     previous_contacts=(),
+    fixture_contacts=False,
 ):
     """Advance free bodies and return dry impacts.
 
@@ -539,6 +553,7 @@ def step_bodies(
         fixtures=fixtures,
         gears=gears,
         previous_contacts=previous_contacts,
+        fixture_contacts=fixture_contacts,
     )
     return contacts
 
@@ -575,6 +590,7 @@ def _integrate(
     fixtures=(),
     gears=(),
     previous_contacts=(),
+    fixture_contacts=False,
 ):
     if scene is not None and not isinstance(scene, StaticScene):
         raise ValueError("Expected a StaticScene")
@@ -584,6 +600,8 @@ def _integrate(
     count = len(bodies)
     fixtures = tuple(fixtures)
     gears = tuple(gears)
+    if type(fixture_contacts) is not bool:
+        raise ValueError("Expected a boolean fixture_contacts")
     if gears and not fixtures:
         raise ValueError("Gears require fixtures")
     if len(set(map(id, fixtures))) != len(fixtures) or not all(
@@ -691,6 +709,7 @@ def _integrate(
         other_sphere=None,
         fixture=None,
         fixture_material=None,
+        other_fixture=None,
     ):
         J = np.zeros((3, row_width))
         pad_table = receiver is None
@@ -701,6 +720,8 @@ def _integrate(
             J[:, robot_n + fixture] = (1 if pad_table else -1) * fixtures[fixture].jacobian(point)
         if pad_table:
             J *= -1.0
+            if other_fixture is not None:
+                J[:, robot_n + other_fixture] = fixtures[other_fixture].jacobian(point)
             if other_sphere is not None:
                 J[:, :robot_n] -= _jacobian(
                     arm, c.origins, c.rotations, spheres[other_sphere].body, point
@@ -765,6 +786,7 @@ def _integrate(
                 fixed,
                 other_sphere,
                 fixture,
+                other_fixture,
             )
         )
 
@@ -881,12 +903,18 @@ def _integrate(
             [b.radius if b.radius is not None else np.linalg.norm(b.half) for b in bodies]
         )
         reach_body = radii_body + np.asarray(padding) + 1e-7
+    moving_parts = []
     for fidx, fixture in enumerate(fixtures):
         travel = velocity[robot_n + fidx] * dt
         for part in fixture.shapes():
             shift = fixture.jacobian(part.position) * travel
             bound = part.radius if part.radius is not None else np.linalg.norm(part.half)
             pad = 0.0 if fixture.pivot is None else bound * abs(travel)
+            if fixture_contacts:
+                extent = part.radius if part.radius is not None else abs(part.rotation) @ part.half
+                lo = part.position + np.minimum(shift, 0) - extent - pad - 1e-7
+                hi = part.position + np.maximum(shift, 0) + extent + pad
+                moving_parts.append((lo, hi, fidx, part, shift, pad))
             if spheres:
                 delta = points - part.position
                 reach = bound + radii + np.linalg.norm(speeds * dt - shift, axis=1) + pad + 1e-7
@@ -914,6 +942,33 @@ def _integrate(
                     part, bodies[j], travel_body[j], padding[j] + pad
                 ):
                     add(None, point, normal, gap, part.friction, j, fixture=fidx)
+    if moving_parts:
+        # Sweep on X, prune on Y and Z. Preserve fixture order in impact IDs
+        # even when the sweep order changes between consecutive steps.
+        active_parts = []
+        for entry in sorted(moving_parts, key=lambda item: item[0][0]):
+            lo, hi, idx, *_ = entry
+            active_parts = [a for a in active_parts if a[1][0] >= lo[0]]
+            for prev in active_parts:
+                low, high, other_idx, *_ = prev
+                if idx == other_idx or np.any(low > hi) or np.any(high < lo):
+                    continue
+                a, b = (prev, entry) if other_idx < idx else (entry, prev)
+                _, _, i, first, u, p = a
+                _, _, j, second, v, qpad = b
+                for point, normal, gap in manifold(first, second, v - u, p + qpad):
+                    add(
+                        None,
+                        point,
+                        normal,
+                        gap,
+                        first.friction,
+                        None,
+                        fixture=i,
+                        fixture_material=second.friction,
+                        other_fixture=j,
+                    )
+            active_parts.append(entry)
     if scene is not None:
         for j, b in enumerate(bodies):
             extent = (
@@ -1051,6 +1106,7 @@ def _integrate(
             row[10],
             row[11],
             row[12],
+            row[13],
         )
         for row, p, moment in zip(rows, impulses, spin, strict=True)
         if row[2] @ p > 0

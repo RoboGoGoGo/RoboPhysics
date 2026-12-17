@@ -13,6 +13,7 @@ from .functional import (
     Battery,
     Circuit,
     Conductor,
+    HeatPump,
     Latch,
     Machine,
     Motor,
@@ -24,6 +25,7 @@ from .functional import (
     ThermalMass,
     Trigger,
     Valve,
+    Vent,
 )
 from .rigid import Body
 
@@ -42,6 +44,8 @@ _FIELDS = {
     Switch: _BRANCH + " closed",
     ThermalMass: "temperature power",
     Conductor: "watts",
+    HeatPump: "watts",
+    Vent: "",
     Tank: "volume temperature pressure spilled",
     Valve: "opening flow",
     Pump: "pressure power torque",
@@ -112,7 +116,7 @@ class World:
             raise ValueError("Expected a machine and rigid bodies")
         if machine.time or len(set(bodies)) != len(bodies):
             raise ValueError("Use a fresh machine and distinct rigid bodies")
-        allowed = {"floor", "floor_friction", "iterations", "scene"}
+        allowed = {"floor", "floor_friction", "iterations", "scene", "fixture_contacts"}
         if arm is None:
             if q is not None or v is not None or spheres:
                 raise ValueError("Robot state and probes require an arm")

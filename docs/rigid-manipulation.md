@@ -140,10 +140,17 @@ hits = step_bodies(payloads, 0.001, fixtures=[drawer, door])
 The solver updates `q` and `v` with joint stops, gravity, viscous damping,
 dry friction and contact impulses from free bodies and robot probes.
 `effort` applies a persistent force or torque, initially zero.
-`Impact.fixture` identifies the moving fixture. Place fixtures so that
-their permitted travel clears fixed geometry and other fixtures. The
-solver omits fixture-to-fixture, fixture-to-scene and fixture-to-liquid
-contact. A fixture has one independent joint.
+`Impact.fixture` identifies the moving fixture. A fixture has one independent joint.
+
+Pass `fixture_contacts=True` to `step_bodies`, `step_scene` or scalar `World`
+to solve contacts between moving fixtures. A sweep over expanded bounds
+filters out distant pairs and parts on the same joint. Both joint Jacobians
+enter the impulse solve. `Impact.other_fixture` receives the impulse and
+`Impact.fixture` receives its opposite. Leave this off for ideal transmissions
+with intentionally overlapping geometry. This is a discrete solver with
+first-order prediction, so reduce the time step for rapid hinge motion.
+Check travel against static geometry and liquid separately. These contacts
+are outside the moving-pair solver. `WorldBatch` rejects this option.
 
 `Panda(fixtures=[drawer])` copies the starting fixture state on reset.
 Use `env.fixtures` for live access. Camera IDs start at 200. State
