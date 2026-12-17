@@ -151,46 +151,56 @@ different port, set `PORT=8770` on each command. The launcher uses NumPy
 from your local Python or prepares it in `runs/studio-env` if missing.
 Run `make check` to verify a gripper contact without opening a browser.
 
-[Download five offline 3D replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
-and open any extracted HTML file in a WebGL 2 browser. You can orbit, zoom,
-pause, step through contact and click a sensor to plot it over time.
+![Six interactive experiments in the RoboPhysics simulation library](docs/studio-library.png)
 
-![Door replay with the probe contact, sensor history and torque control](docs/viewer.png)
+Search by name or sensor, filter by category and bookmark simulations in
+your browser. Open [Parallel gripper](http://localhost:8767/scene/gripper)
+and press **Play**. Select a sensor to plot it over time, then click the
+chart to inspect a frame. The green band marks the goal tolerance. Use
+**Space** to play or pause and the arrow keys to step when the page has focus.
 
-To change the commands and simulate a new run, [install RoboPhysics](#install-and-run)
-and launch the viewer locally.
+![Parallel gripper with recorded contact forces and the left pad sensor](docs/viewer.png)
+
+- **Controls** shows the recorded input at the selected frame. Set the
+  gripper effort to zero and choose **Run simulation** to try a constant
+  input for the same number of steps. **Original** restores the initial run.
+- **Contacts** lists the forces. Choose **First contact** to jump to the
+  first sample with a nonzero impulse. Red arrows show the direction on the
+  first listed body. Values are the impulse from the last physics step
+  divided by its duration. Touch sensors report the normal component. A
+  short impact between control samples can be missed.
+- **Collisions** shows meshes of the physical primitives. Use the body
+  checkboxes in **Contacts** to hide or show individual shapes. The **Model**
+  view adds illustrative housings and details to the recorded poses. These
+  details do not affect simulation, camera observations or scores.
+
+In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
+2.3 N. Both close the switch, but only 1.2 N reaches the 12 mm goal.
+The default ball pusher overshoots its goal. Replay records the miss.
+
+[Download all six offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+and open an extracted HTML file without a server. The file includes the
+recorded frames and inputs. A browser with WebGL 2 gives the smoothest
+playback. The viewer falls back to canvas rendering when needed.
+
+**Export actions** downloads one JSON array of control vectors. To run
+those controls again, use **Controls → Import actions** in the same live
+simulation. The local server computes the trajectory before playback.
+You can also [install RoboPhysics](#install-and-run) and use the CLI to
+open a scene or export a self-contained replay. Use the same task and seed
+as the original run. Studio uses seed 42. Specify a fresh file for each export.
 
 ```sh
-python -m robophysics.viewer door
-```
-
-Choose **Gripper**, press **Play** and watch the finger loads rise. Move
-the control slider to zero and select **Run constant input**. The simulator
-restarts the scene with that input for every step. **Original** restores
-the first trajectory for the selected scene. Use **Space** to play or pause
-and the arrow keys to step when the page has focus.
-
-Red dots mark active contacts. Arrows show force direction on the first
-listed body. The table reports the magnitude of the last physics step’s
-impulse divided by its duration. Touch sensors report the normal component.
-A short impact between control samples can be missed. The viewer draws
-collision geometry, including spherical probes, and a reference grid.
-
-**Save actions** downloads a JSON array with one control vector per step.
-Replay it with the same task and seed, or export a portable HTML file.
-Specify a fresh output path for each export.
-
-```sh
-python -m robophysics.viewer gripper --actions actions.json --output grasp.html
-python -m robophysics.viewer drawer --output drawer.html
+python -m robophysics.viewer door --seed 42
+python -m robophysics.viewer gripper --seed 42 --actions actions.json --output grasp.html
+python -m robophysics.viewer drawer --seed 42 --output drawer.html
 ```
 
 You can pass a [task JSON file](docs/tasks.md) in place of the example name.
-Custom tasks start with neutral controls clipped to the allowed range unless
-you provide actions. For remote work, use `--output` to create an offline
-replay or `--no-browser --port 8765` to start a loopback server for port forwarding.
-The server computes a trajectory before playback. The exported file contains
-the resulting frames and controls and works without Python.
+Custom tasks use their own collision meshes and start with neutral controls
+clipped to the allowed range unless you provide actions. For remote work,
+use `--output` for an offline replay or `--no-browser --port 8767` for a
+loopback server and forward that port.
 
 ## Run a manipulation episode
 
