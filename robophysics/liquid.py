@@ -318,9 +318,55 @@ class Liquid:
         self.gradient = np.zeros((len(self.x), 3, 3))
         self.ratio = np.ones(len(self.x))
         self._buffers = tuple(np.empty_like(a) for a in self._state())
+        self._storage = None
         self.body_impulses = np.zeros((0, 6))
         self.boundary_impulses = np.zeros((0, 3))
         self._validate()
+
+    def emit(self, points, velocity=(0.0, 0.0, 0.0)):
+        """Add equal-volume particles between CPU steps. Return the new index slice.
+
+        Points are local to the tank. Supply one velocity or one per point.
+        Reacquire array views after emission. The emitter supplies the added
+        mass and momentum. Fluid already in the tank is left unchanged.
+        """
+        self._validate()
+        points = np.asarray(points, dtype=float)
+        velocity = np.asarray(velocity, dtype=float)
+        if (
+            points.ndim != 2
+            or points.shape[1] != 3
+            or not len(points)
+            or velocity.shape not in ((3,), points.shape)
+            or not np.isfinite(points).all()
+            or not np.isfinite(velocity).all()
+            or (points < 0).any()
+            or (points > self.extent).any()
+        ):
+            raise ValueError("Expected finite positions in the tank and matching velocities")
+        start = len(self.x)
+        end = start + len(points)
+        if (
+            self._storage is None
+            or len(self._storage[0][0]) < end
+            or any(
+                a.base is not buf for a, buf in zip(self._state(), self._storage[0], strict=True)
+            )
+        ):
+            capacity = max(32, 2 * start, end)
+            arrays = tuple(np.empty((capacity, *a.shape[1:])) for a in self._state())
+            for dest, src in zip(arrays, self._state(), strict=True):
+                dest[:start] = src
+            self._storage = (arrays, tuple(np.empty_like(a) for a in arrays))
+        arrays, buffers = self._storage
+        self.x, self.v, self.gradient, self.ratio = (a[:end] for a in arrays)
+        self._buffers = tuple(a[:end] for a in buffers)
+        added = slice(start, end)
+        self.x[added] = points
+        self.v[added] = velocity
+        self.gradient[added] = 0
+        self.ratio[added] = 1
+        return added
 
     def _state(self):
         return self.x, self.v, self.gradient, self.ratio

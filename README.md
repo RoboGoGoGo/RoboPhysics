@@ -628,6 +628,8 @@ This is a momentum check. For a material prediction, refine both the mesh
 and timestep and compare with measurements. The [solid and sheet](docs/deformable-materials.md)
 and [fluid](docs/fluids.md) guides include convergence studies and material parameters.
 
+For a continuous inlet, call `water.emit([[0.04, 0.04, 0.1]], velocity=(0, 0, -0.8))` between CPU steps. Supply tank-local coordinates in metres and velocity in m/s, either shared or per new particle. The returned slice indexes the new rows. Each particle adds `water.density * water.volume` kg and carries the specified momentum. Keep fractional volume at the source until it can emit another particle. Reacquire array views after emission. The tank grid stays fixed.
+
 ## Performance
 
 The amount of simulated work per step varies with the model. These

@@ -11,6 +11,40 @@ def block():
 
 
 class LiquidTests(unittest.TestCase):
+    def test_repeated_emission(self):
+        water = block()
+        water.v[:, 0] = 0.3
+        water.gradient[:, 0, 1] = 0.2
+        water.ratio[:] = 1.01
+        for _ in range(45):
+            previous = [a.copy() for a in (water.x, water.v, water.gradient, water.ratio)]
+            added = water.emit([[0.08, 0.06, 0.09]], [0, 0, -0.5])
+            for old, a in zip(
+                previous, (water.x, water.v, water.gradient, water.ratio), strict=True
+            ):
+                np.testing.assert_array_equal(a[:-1], old)
+            np.testing.assert_equal(water.gradient[added], 0)
+            np.testing.assert_equal(water.ratio[added], 1)
+            np.testing.assert_equal(water.v[added], [[0, 0, -0.5]])
+        self.assertAlmostEqual(water.mass, 72 * water.volume * water.density)
+        water.step(0.0001)
+        self.assertTrue(np.isfinite(water.x).all())
+
+    def test_emission_validation(self):
+        water = block()
+        for points, velocity in (
+            ([], [0, 0, 0]),
+            ([[0, 0, 0.2]], [0, 0, 0]),
+            ([[0, 0, 0]], [0, np.nan, 0]),
+            ([[0, 0, 0]], [1, 2]),
+        ):
+            with self.assertRaises(ValueError):
+                water.emit(points, velocity)
+        self.assertEqual(len(water.x), 27)
+        points = [[0.03, 0.02, 0.04], [0.07, 0.08, 0.09]]
+        water.emit(points, points)
+        np.testing.assert_equal(water.v[-2:], points)
+
     def test_freefall_translation(self):
         water = block()
         initial = water.x.copy()
