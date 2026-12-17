@@ -258,7 +258,7 @@ class TaskBatch:
         return state, -error, error <= self.goal["tolerance"]
 
 
-EXAMPLES = ("push", "drawer", "door", "gripper", "station")
+EXAMPLES = ("push", "drawer", "door", "gripper", "station", "button")
 
 
 def example(name):

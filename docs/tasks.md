@@ -7,6 +7,14 @@ You can also [open a door, push a drawer or squeeze a ball](../README.md#run-a-m
 Each JSON file contains a complete task, including a physical model in
 `kwargs.scene`. You can run any of them directly in Python.
 
+The [spring button](../robophysics/tasks_data/button.json) puts a spherical
+probe against an 18 mm plunger. Compare `record("button")` from
+`robophysics.viewer` with `record("button", [[0.4]] * 40)` and
+`record("button", [[2.3]] * 40)`. The default 1.2 N input reaches 12 mm.
+The lighter input stops near 4 mm. The heavier one closes the switch but
+bottoms out at 18 mm and fails the 12 ± 0.5 mm target. Inspect travel,
+switch state and touch force separately.
+
 ## Load a task and render a camera
 
 Write the built-in task to `push.json`, then load it as you would a custom

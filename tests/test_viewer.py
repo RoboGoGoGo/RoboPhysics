@@ -53,6 +53,18 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("webgl2", page)
         self.assertNotIn("<script src=", page)
 
+    def test_button_displacement_contact_and_switch_are_distinct(self):
+        run = record("button")
+        self.assertEqual(run["names"][-3:], ("travel_mm", "pressed", "contact_N"))
+        self.assertTrue(run["frames"][-1]["success"])
+        np.testing.assert_allclose(run["frames"][-1]["state"][-3:], [12, 1, 1.2], atol=1e-4)
+        for effort, travel, pressed in ((0.4, 4, 0), (2.3, 18, 1)):
+            last = record("button", [[effort]] * 40)["frames"][-1]
+            self.assertFalse(last["success"])
+            np.testing.assert_allclose(last["state"][-3:], [travel, pressed, effort], atol=1e-4)
+        released = record("button", [[1.2]] * 24 + [[-1]] * 16)["frames"][-1]
+        np.testing.assert_allclose(released["state"][-3:], 0, atol=1e-8)
+
     def test_invalid_trajectory(self):
         for bad in ([], [1], [[-5]], [[True]], [[float("nan")]], [[0]] * 26):
             with self.subTest(bad=bad), self.assertRaises(ValueError):

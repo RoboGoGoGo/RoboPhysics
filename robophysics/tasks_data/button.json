@@ -1,0 +1,36 @@
+{
+  "backend": "robophysics",
+  "task": "button",
+  "instruction": "Press the spring button to 12 mm of travel.",
+  "control_hz": 25,
+  "max_steps": 40,
+  "cameras": ["front"],
+  "camera_size": [120, 160],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 500,
+      "model": {
+        "type": "assembly",
+        "iterations": 10,
+        "robot": {
+          "urdf": "<robot name='plunger'><link name='base'/><link name='tip'><inertial><mass value='0.18'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><geometry><sphere radius='.012'/></geometry></collision></link><joint name='slide' type='prismatic'><parent link='base'/><child link='tip'/><origin xyz='0 0 .045'/><axis xyz='1 0 0'/><limit lower='0' upper='.056' effort='3' velocity='.14'/><dynamics damping='1.2'/></joint></robot>"
+        },
+        "objects": [
+          {"name": "switch", "type": "button",
+           "params": {"position": [0.066, 0, 0.045], "radius": 0.017,
+                      "travel": 0.018, "stiffness": 100.0, "damping": 4.0}}
+        ]
+      },
+      "sensors": [
+        {"name": "slide_m", "source": "arm.q"},
+        {"name": "speed", "source": "arm.v"},
+        {"name": "travel_mm", "source": "switch.key.q", "gain": 1000},
+        {"name": "pressed", "source": "switch.pressed.active"},
+        {"name": "contact_N", "source": "probe.0", "kind": "touch"}
+      ],
+      "goal": {"field": "travel_mm", "target": 12, "tolerance": 0.5},
+      "cameras": {"front": {"eye": [-0.05, -0.28, 0.16], "target": [0.05, 0, 0.045]}}
+    }
+  }
+}

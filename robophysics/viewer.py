@@ -61,6 +61,8 @@ def _sample(camera, state, reward, info, action):
 
 
 def _demo(name, batch, steps):
+    if name == "button":
+        return [[1.2]] * steps
     if name == "station":
         return [[0.6] if i < 8 else [-0.6] for i in range(steps)]
     if name == "gripper":
