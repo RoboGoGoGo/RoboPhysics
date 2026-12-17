@@ -70,6 +70,24 @@ class Switch(Resistor):
 
 
 @dataclass(eq=False)
+class Rheostat(Resistor):
+    """Series control. Resistance falls from resistance + span to resistance over travel."""
+
+    handle: Fixture
+    span: float
+    ohms: float = field(init=False)
+
+    def __post_init__(self):
+        if not isinstance(self.handle, Fixture) or not 0 <= self.span < np.inf:
+            raise ValueError("Expected a control joint and finite nonnegative span")
+        self.ohms = self.resistance + self.extra(self.handle.q)
+
+    def extra(self, q):
+        lo, hi = map(float, self.handle.limits)
+        return self.span * ((hi - q) / (hi - lo))
+
+
+@dataclass(eq=False)
 class Motor(Resistor):
     """Permanent-magnet motor on a hinge or voice coil on a slider.
 
@@ -127,7 +145,11 @@ class Circuit:
                 # Multiple drives on one shaft share a timestep bound.
                 step.feedback[joint] += b.constant**2 / b.resistance
                 emf[i] = joint.v * b.constant
-            conductance[i] = 1 / b.resistance
+            resistance = b.resistance
+            if isinstance(b, Rheostat):
+                resistance += b.extra(step.joint(b.handle).q)
+                step.set(b, ohms=resistance)
+            conductance[i] = 1 / resistance
 
         # Ground the negative terminal. Least squares fixes the arbitrary
         # reference of floating islands created by open switches.
@@ -176,7 +198,8 @@ class Circuit:
         if source.thermal is not None:
             step.heat(source.thermal, heating)
         for b, u, i in zip(self.branches, voltage, currents, strict=True):
-            watts = float(i * i * b.resistance)
+            resistance = step.updates[b]["ohms"] if isinstance(b, Rheostat) else b.resistance
+            watts = float(i * i * resistance)
             step.set(b, current=float(i), voltage=float(u), heat_w=watts)
             if b.thermal is not None:
                 step.heat(b.thermal, watts)

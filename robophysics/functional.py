@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .electric import Battery, Circuit, Motor, Resistor, Switch
+from .electric import Battery, Circuit, Motor, Resistor, Rheostat, Switch
 from .fixture import Fixture, Gear
 from .hydraulic import Pump, Tank, Valve, _solve_fluid
 from .rigid import step_bodies, step_scene
@@ -75,6 +75,87 @@ class HeatPump:
         elif not 0 <= self.hot < np.inf:
             raise ValueError("Invalid hot reservoir")
         step.set(self, watts=watts)
+
+
+@dataclass(eq=False)
+class Fan:
+    """Shaft-driven forced convection with a quadratic drag torque.
+
+    gain is m³/rad, drag is N m per (rad/s)² and exchange is J/(m³ K).
+    A fixed bath receives the heat from the target and the mechanical work.
+    """
+
+    joint: Fixture
+    node: ThermalMass
+    ambient: float
+    gain: float
+    drag: float
+    exchange: float
+    flow: float = field(default=0.0, init=False)
+
+    def _prepare(self, step):
+        f = step.joint(self.joint)
+        if f.pivot is None or not all(
+            0 < x < np.inf for x in (self.gain, self.drag, self.exchange)
+        ):
+            raise ValueError("Expected a rotor and positive fan parameters")
+        speed = abs(f.v)
+        flow = speed * self.gain
+        f.damping += self.drag * speed
+        Conductor(self.node, self.ambient, self.exchange * flow)._prepare(step)
+        step.set(self, flow=flow)
+
+
+@dataclass(eq=False)
+class Burner:
+    """Electrically enabled heat source with a metering joint and finite fuel in J."""
+
+    enable: Resistor
+    handle: Fixture
+    node: ThermalMass
+    capacity: float
+    rating: float
+    efficiency: float
+    fuel: float = field(init=False)
+    watts: float = field(default=0.0, init=False)
+
+    def __post_init__(self):
+        self.fuel = self.capacity
+
+    def _prepare(self, step):
+        if (
+            type(self.enable) is not Resistor
+            or not 0 <= self.fuel <= self.capacity < np.inf
+            or not 0 < self.rating < np.inf
+            or not 0 < self.efficiency <= 1
+        ):
+            raise ValueError("Expected a dedicated enable resistor and valid fuel and power")
+        step.joint(self.handle)
+        step.burners.append(self)
+
+    def _transfer(self, step):
+        if self.enable not in step.electric:
+            raise ValueError("Burner requires an electrical enable circuit")
+        lo, hi = self.handle.limits
+        fraction = (step.joint(self.handle).q - lo) / (hi - lo)
+        enabled = step.updates[self.enable]["heat_w"] > 0
+        used = min(self.fuel, self.rating * step.dt * fraction) if enabled else 0.0
+        watts = self.efficiency * used / step.dt
+        step.heat(self.node, watts)
+        step.set(self, fuel=self.fuel - used, watts=watts)
+
+
+@dataclass(eq=False)
+class Rotor:
+    """Rebase the phase of an independent forward shaft after each full revolution."""
+
+    joint: Fixture
+
+    def _prepare(self, step):
+        f = step.joint(self.joint)
+        if f.pivot is None or f.limits[0] != 0 or f.limits[1] < 4 * np.pi:
+            raise ValueError("Expected a forward hinge with at least two turns of travel")
+        step.rotors.add(f)
 
 
 @dataclass(eq=False)
@@ -154,6 +235,8 @@ class _Step:
         self.updates = {}
         self.electric = set()
         self.compressors = {}
+        self.burners = []
+        self.rotors = set()
         self.powers = {}
         self.links = []
         self.flows = []
@@ -177,6 +260,8 @@ class _Step:
 
     def commit(self):
         for original, shadow in self.joints.items():
+            if shadow in self.rotors:
+                shadow.q %= 2 * np.pi
             original.q, original.v = shadow.q, shadow.v
         for obj, values in self.updates.items():
             for name, value in values.items():
@@ -212,6 +297,14 @@ class Machine:
             part._prepare(step)
         for pump in step.compressors.values():
             pump._transfer(step)
+        for burner in step.burners:
+            burner._transfer(step)
+        if step.rotors:
+            for gear in self.gears:
+                if any(
+                    step.joint(self.fixtures[i]) in step.rotors for i in (gear.driver, gear.driven)
+                ):
+                    raise ValueError("A wrapped rotor cannot drive a positional gear")
         _solve_fluid(step)
         for joint, damping in step.feedback.items():
             if dt * damping > joint.inertia:
@@ -259,6 +352,10 @@ __all__ = [
     "Battery",
     "Circuit",
     "Motor",
+    "Rheostat",
+    "Fan",
+    "Burner",
+    "Rotor",
     "Resistor",
     "Switch",
     "Machine",

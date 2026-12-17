@@ -372,6 +372,24 @@ Run `python -m robophysics.functional_examples` for a door, dispenser,
 faucet and thermostat with control cases. See the [object constructors](docs/objects.md)
 and [component equations and limits](docs/functional.md) for more ways to connect them.
 
+### Dial controls, airflow and cooking heat
+
+`robophysics.functional` supports these components in `World` and in compatible
+`WorldBatch` networks. Press a physical switch or drive a hinge with torque to
+change the circuit. Observe the results by component alias.
+
+| Component | Coupling and observations |
+| --- | --- |
+| `Rheostat(a, b, resistance, handle, span)` | The series resistance `ohms` falls linearly from `resistance + span` to `resistance` as the handle travels. Current and dissipated heat use this resistance. |
+| `Rotor(joint)` | An independent forward shaft wraps its angle at each revolution. Use limits starting at zero with at least two turns of headroom. Keep each step under one turn and use a separate bounded joint for a lead screw. |
+| `Fan(joint, node, ambient, gain, drag, exchange)` | `flow` in m³/s follows absolute shaft speed. Shaft drag scales with speed squared. The target exchanges heat with a fixed bath at `flow × exchange` W/K. |
+| `Burner(enable, handle, node, capacity, rating, efficiency)` | An energized resistor enables heating. Valve travel meters a finite energy store in joules. Read `fuel` remaining and `watts` delivered to the thermal mass. |
+
+These are lumped models. Airflow applies to a selected thermal node. Burner power
+is an energy balance without combustion chemistry or flame spread. The [control
+tests](tests/test_power_controls.py) compare scalar and batched dynamics, check
+fuel exhaustion and replay a checkpoint.
+
 ## Bring your own robot
 
 The URDF reader supports fixed-base trees with fixed, revolute, continuous

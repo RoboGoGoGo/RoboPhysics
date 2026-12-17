@@ -11,14 +11,18 @@ from .arm import _array
 from .fixture import Fixture
 from .functional import (
     Battery,
+    Burner,
     Circuit,
     Conductor,
+    Fan,
     HeatPump,
     Latch,
     Machine,
     Motor,
     Pump,
     Resistor,
+    Rheostat,
+    Rotor,
     Spring,
     Switch,
     Tank,
@@ -40,6 +44,10 @@ _FIELDS = {
     Circuit: "",
     Battery: "charge current terminal_voltage heat_w",
     Resistor: _BRANCH,
+    Fan: "flow",
+    Rotor: "",
+    Burner: "fuel watts",
+    Rheostat: _BRANCH + " ohms",
     Motor: _BRANCH + " effort",
     Switch: _BRANCH + " closed",
     ThermalMass: "temperature power",
@@ -276,9 +284,9 @@ class World:
         if (
             field == "q"
             and not obj.limits[0] <= value <= obj.limits[1]
-            or field in ("charge", "volume")
+            or field in ("charge", "volume", "fuel")
             and not 0 <= value <= obj.capacity
-            or field in ("spilled", "temperature", "heat_w")
+            or field in ("spilled", "temperature", "heat_w", "ohms")
             and value < 0
             or field == "opening"
             and not 0 <= value <= 1

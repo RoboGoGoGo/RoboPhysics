@@ -5,11 +5,15 @@ import numpy as np
 from ._batch_contact import Contact, Contacts
 from .fixture import Fixture, _gear_groups
 from .functional import (
+    Burner,
     Circuit,
     Conductor,
+    Fan,
     HeatPump,
     Latch,
     Motor,
+    Rheostat,
+    Rotor,
     Spring,
     Switch,
     Tank,
@@ -128,7 +132,7 @@ class WorldBatch:
         for obj in world._objects.values():
             self._by_type.setdefault(type(obj), []).append(obj)
         self._vents = {}
-        for vent in self._parts(Vent):
+        for vent in (*self._parts(Vent), *self._parts(Fan)):
             if any(
                 isinstance(link.b, ThermalMass) and vent.node in (link.a, link.b)
                 for link in self._parts(Conductor)
@@ -367,8 +371,19 @@ class WorldBatch:
             heat[pump.cold] = heat[pump.cold] - removed
             if isinstance(pump.hot, ThermalMass):
                 heat[pump.hot] = heat[pump.hot] + removed + power
+        for burner in self._parts(Burner):
+            lo, hi = map(float, burner.handle.limits)
+            fraction = (x[burner.handle, "q"] - lo) / (hi - lo)
+            used = xp.minimum(x[burner, "fuel"], burner.rating * self.dt * fraction)
+            used = xp.where(y[burner.enable, "heat_w"] > 0, used, self._zero)
+            y[burner, "fuel"] = x[burner, "fuel"] - used
+            y[burner, "watts"] = burner.efficiency * used / self.dt
+            heat[burner.node] = heat[burner.node] + y[burner, "watts"]
         self._water(x, y, loads, feedback)
         self._mechanics(x, y, loads, feedback)
+        for rotor in self._parts(Rotor):
+            slot = (rotor.joint, "q")
+            y[slot] = y[slot] % (2 * np.pi)
         self._heat(x, y, heat)
         values = [
             v
@@ -396,6 +411,10 @@ class WorldBatch:
                 emf = z
                 closed = None
                 for branch, sign in path:
+                    if isinstance(branch, Rheostat):
+                        extra = branch.extra(x[branch.handle, "q"])
+                        r = r + extra
+                        y[branch, "ohms"] = branch.resistance + extra
                     if isinstance(branch, Switch):
                         closed = (
                             x[branch, "closed"]
@@ -436,7 +455,8 @@ class WorldBatch:
                 amps = (voltage - emf) * g
                 for b, sign in path:
                     i = sign * amps
-                    drop = i * b.resistance
+                    resistance = y[b, "ohms"] if isinstance(b, Rheostat) else b.resistance
+                    drop = i * resistance
                     if isinstance(b, Motor):
                         drop = drop + b.constant * x[b.joint, "v"]
                         y[b, "effort"] = b.constant * i
@@ -445,7 +465,7 @@ class WorldBatch:
                         drop = xp.where(y[b, "closed"], drop, sign * (voltage - emf))
                     y[b, "current"] = i
                     y[b, "voltage"] = drop
-                    y[b, "heat_w"] = i * i * b.resistance
+                    y[b, "heat_w"] = i * i * resistance
                     if b.thermal is not None:
                         heat[b.thermal] = heat[b.thermal] + y[b, "heat_w"]
 
@@ -459,9 +479,14 @@ class WorldBatch:
                 # Independent vented nodes require just a diagonal update per lane.
                 denom = 1.0
                 for vent in self._vents[m]:
-                    lo, hi = vent.joint.limits
-                    fraction = (x[vent.joint, "q"] - lo) / (hi - lo)
-                    weight = row[i] * (vent.closed * (1 - fraction) + vent.opened * fraction)
+                    if isinstance(vent, Fan):
+                        flow = self._xp.abs(x[vent.joint, "v"]) * vent.gain
+                        y[vent, "flow"] = flow
+                        weight = row[i] * vent.exchange * flow
+                    else:
+                        lo, hi = vent.joint.limits
+                        fraction = (x[vent.joint, "q"] - lo) / (hi - lo)
+                        weight = row[i] * (vent.closed * (1 - fraction) + vent.opened * fraction)
                     value = value + weight * vent.ambient
                     denom = denom + weight
                 value = value / denom
@@ -553,6 +578,8 @@ class WorldBatch:
         z = self._zero
         inertia = {f: z + f.inertia for f in loads}
         damping = {f: f.damping for f in loads}
+        for fan in self._parts(Fan):
+            damping[fan.joint] = damping[fan.joint] + fan.drag * xp.abs(x[fan.joint, "v"])
         locked = {}
         for t in self._parts(Tank):
             if t.mount is not None:
@@ -560,7 +587,7 @@ class WorldBatch:
         for s in self._parts(Spring):
             f = s.joint
             loads[f] = loads[f] + s.stiffness * (x[s, "rest"] - x[f, "q"])
-            damping[f] += s.damping + self.dt * s.stiffness
+            damping[f] = damping[f] + s.damping + self.dt * s.stiffness
         for latch in self._parts(Latch):
             f = latch.joint
             engaged = (x[f, "q"] <= f.limits[0] + 1e-10) & (
