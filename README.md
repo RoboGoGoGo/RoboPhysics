@@ -413,6 +413,20 @@ and the supported subset of MJCF.
 
 ## Grasping and contact
 
+For low iteration budgets, pass the previous step's impacts back into `step_bodies`, `step_scene` or `step`. The solver matches nearby points on the same pair, damps the previous impulses and projects them into the current friction cone. The default starts each step from zero. Clear the history on resets, teleports, changes in ordering, time step or contact model. Keep history with your caller state for reproducible continuation.
+
+```python
+from robophysics.rigid import Body, step_bodies
+
+stack = [Body(0.2, [0, 0, 0.025 + i*0.05], half_extents=[0.04, 0.04, 0.025])
+         for i in range(4)]
+hits = ()
+for _ in range(180):
+    hits = step_bodies(stack, 0.002, floor=0, iterations=6, previous_contacts=hits)
+```
+
+In [this four-box test](tests/test_persistent.py) mean absolute top height error over the last 100 steps fell from 0.265 mm to 0.107 mm with history. Summed mean body speed fell from 13.52 to 7.79 mm/s. These results depend on load, time step and solver settings. This option reuses impulses and recomputes contact geometry each step.
+
 The rigid solver handles spheres, boxes, convex solids and compound bodies.
 It applies contact impulses for impact and Coulomb friction. Grasping
 depends on the jaw geometry, grip force, friction and load. The default
@@ -501,6 +515,8 @@ surfaces. A tank inventory has no visible water surface. See
 [sensors and cameras](docs/sensors.md) for calibration and 3D unprojection.
 
 ## Batch simulation and CUDA
+
+`CudaBoxes.transforms()` packs world-space poses into a contiguous CUDA tensor of shape `(N, 4, 4)`. Use `boxes.transforms(out=poses)` to reuse output storage with matching dtype, shape and device. The first three rows contain the rotation and translation, and the final row is `[0, 0, 0, 1]`.
 
 Use `World` for one scene, `WorldBatch` to branch that world into many
 lanes, and `TaskConfig.build` when you already have a JSON task with actions,

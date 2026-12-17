@@ -18,6 +18,19 @@ class CudaRigidTests(unittest.TestCase):
 
         cls.batch = CudaBoxes
 
+    def test_device_pose_export(self):
+        import torch
+
+        boxes = self.batch([1.0, 2.0], [0.1, 0.2, 0.3])
+        boxes.position[:, 2] = 0.6
+        poses = boxes.transforms()
+        self.assertTrue(poses.is_cuda and poses.is_contiguous())
+        torch.testing.assert_close(poses[:, :3, :3], boxes.rotation)
+        torch.testing.assert_close(poses[:, :3, 3], boxes.position)
+        self.assertIs(boxes.transforms(out=poses), poses)
+        with self.assertRaises(ValueError):
+            boxes.transforms(poses[:1])
+
     def test_corner_order_and_torque_response_match_cpu(self):
         for precision, tol in (("float64", 1e-10), ("float32", 5e-5)):
             boxes = self.batch(

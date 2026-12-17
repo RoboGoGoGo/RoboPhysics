@@ -265,6 +265,45 @@ def _project_patch(slide, spin, kt, ks, limit):
     return scale * correction, turn * correction
 
 
+def _warm_start(previous, rows, velocity, response, columns):
+    """Match each old patch point once and project into the current friction cone."""
+    impulses = np.zeros((len(rows), 3))
+    groups = {}
+    for hit in previous:
+        if not isinstance(hit, Impact):
+            raise ValueError("Expected prior Impact records")
+        key = (hit.sphere, hit.body, hit.other, hit.fixed, hit.other_sphere, hit.fixture)
+        groups.setdefault(key, []).append(hit)
+    for i, row in enumerate(rows):
+        key = (row[0], row[7], row[8], row[10], row[11], row[12])
+        candidates = groups.get(key)
+        if not candidates:
+            continue
+        normal = row[2]
+        best = None
+        closest = 0.002**2
+        for j, hit in enumerate(candidates):
+            delta = hit.point - row[1]
+            dist = delta @ delta
+            if dist < closest and hit.normal @ normal > 0.995:
+                closest, best = dist, j
+        if best is None:
+            continue
+        prior = candidates.pop(best).impulse * 0.65
+        load = prior @ normal
+        if load <= 0:
+            continue
+        tangent = prior - load * normal
+        tangent *= min(1.0, row[4] * load / max(np.linalg.norm(tangent), 1e-20))
+        impulses[i] = load * normal + tangent
+        dv = response[i] @ impulses[i]
+        if len(columns):
+            velocity[columns[i]] += dv
+        else:
+            velocity += dv
+    return impulses
+
+
 @njit(cache=True)
 def _solve(
     v,
@@ -286,9 +325,9 @@ def _solve(
     twist,
     twist_response,
     twist_k,
+    impulses,
 ):
     """Projected Gauss-Seidel with a circular Coulomb bound per contact."""
-    impulses = np.zeros((len(J), 3))
     spin = np.zeros(len(J))
     dry = np.zeros(len(dry_cap))
     stops = np.zeros(len(dry_cap))
@@ -371,6 +410,7 @@ def step(
     link_pairs=None,
     fixtures=(),
     gears=(),
+    previous_contacts=(),
 ):
     """Advance an arm and one dynamic body. Return new q, v and active impacts."""
     return step_scene(
@@ -396,6 +436,7 @@ def step(
         link_pairs=link_pairs,
         fixtures=fixtures,
         gears=gears,
+        previous_contacts=previous_contacts,
     )
 
 
@@ -423,6 +464,7 @@ def step_scene(
     link_pairs=None,
     fixtures=(),
     gears=(),
+    previous_contacts=(),
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -450,6 +492,7 @@ def step_scene(
         link_pairs,
         fixtures,
         gears,
+        previous_contacts,
     )
 
 
@@ -468,8 +511,13 @@ def step_bodies(
     scene=None,
     fixtures=(),
     gears=(),
+    previous_contacts=(),
 ):
-    """Advance free bodies, optionally with liquid. Return the dry contact impulses."""
+    """Advance free bodies and return dry impacts.
+
+    Pass the previous result as previous_contacts only when continuing the
+    same system with unchanged ordering and time step. Discard it after reset.
+    """
     if not np.isfinite(dt) or dt <= 0:
         raise ValueError("Expected a positive finite timestep")
     _, _, contacts = _integrate(
@@ -490,6 +538,7 @@ def step_bodies(
         scene=scene,
         fixtures=fixtures,
         gears=gears,
+        previous_contacts=previous_contacts,
     )
     return contacts
 
@@ -525,6 +574,7 @@ def _integrate(
     link_pairs=None,
     fixtures=(),
     gears=(),
+    previous_contacts=(),
 ):
     if scene is not None and not isinstance(scene, StaticScene):
         raise ValueError("Expected a StaticScene")
@@ -824,6 +874,13 @@ def _integrate(
             0.0 if b.radius is not None else np.linalg.norm(b.half) * np.linalg.norm(d[3:])
             for b, d in zip(bodies, delta, strict=True)
         ]
+    # Reuse the bodies' swept bounds across all moving fixture parts.
+    if fixtures and count:
+        centers = np.stack([b.position for b in bodies])
+        radii_body = np.array(
+            [b.radius if b.radius is not None else np.linalg.norm(b.half) for b in bodies]
+        )
+        reach_body = radii_body + np.asarray(padding) + 1e-7
     for fidx, fixture in enumerate(fixtures):
         travel = velocity[robot_n + fidx] * dt
         for part in fixture.shapes():
@@ -846,15 +903,16 @@ def _integrate(
                         fixture=fidx,
                         fixture_material=part.friction,
                     )
-            for j, b in enumerate(bodies):
-                limit = b.radius if b.radius is not None else np.linalg.norm(b.half)
-                rel = motion[j] - shift
-                if (
-                    np.linalg.norm(b.position - part.position)
-                    > bound + limit + np.linalg.norm(rel) + 1e-7
+            if not count:
+                continue
+            delta = centers - part.position
+            travel_body = motion - shift
+            reach = reach_body + bound + pad + np.linalg.norm(travel_body, axis=1)
+            active = np.flatnonzero(np.einsum("ij,ij->i", delta, delta) <= reach**2)
+            for j in active.tolist():
+                for point, normal, gap in manifold(
+                    part, bodies[j], travel_body[j], padding[j] + pad
                 ):
-                    continue
-                for point, normal, gap in manifold(part, b, rel, padding[j] + pad):
                     add(None, point, normal, gap, part.friction, j, fixture=fidx)
     if scene is not None:
         for j, b in enumerate(bodies):
@@ -959,6 +1017,9 @@ def _integrate(
         twist,
         twist_response,
         np.einsum("ij,ij->i", twist, twist_response),
+        _warm_start(previous_contacts, rows, velocity, response, columns)
+        if previous_contacts
+        else np.zeros((len(rows), 3)),
     )
     if not np.isfinite(velocity).all():
         raise FloatingPointError("Invalid contact response")

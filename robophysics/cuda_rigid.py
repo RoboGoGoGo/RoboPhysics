@@ -179,6 +179,23 @@ class CudaBoxes:
         self.invalid = torch.zeros(n, dtype=torch.bool, device=device)
         self._graph = None
 
+    def transforms(self, out=None):
+        """Pack live device poses as (N, 4, 4) matrices for a renderer or controller."""
+        if out is None:
+            out = self.position.new_empty((self.n, 4, 4))
+        if (
+            out.shape != (self.n, 4, 4)
+            or out.device != self.position.device
+            or out.dtype != self.position.dtype
+            or not out.is_contiguous()
+        ):
+            raise ValueError("Expected contiguous pose storage matching the body batch")
+        out[:, :3, :3].copy_(self.rotation)
+        out[:, :3, 3].copy_(self.position)
+        out[:, 3, :] = 0
+        out[:, 3, 3] = 1
+        return out
+
     def _contacts(self, v, w):
         R = self.rotation
         n = self.n
