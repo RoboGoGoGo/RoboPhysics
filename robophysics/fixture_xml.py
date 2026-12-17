@@ -16,13 +16,7 @@ def _pose(element):
     return _numbers(element, "pos", 3, "0 0 0"), _rotation(element)
 
 
-def load_fixture(source, joint_name, *, origin=(0.0, 0.0, 0.0), yaw=0.0, q=0.0, v=0.0):
-    """Read one bounded slide or hinge and its local box and sphere colliders.
-
-    Ancestor transforms must be fixed. Units are m, kg and radians. Visual
-    geometry with both collision masks disabled is ignored. Other joints
-    and the fixed cabinet structure are not part of the returned fixture.
-    """
+def _world(source, yaw):
     root = source if isinstance(source, ET.Element) else ET.parse(source).getroot()
     if root.tag != "mujoco" or not np.isfinite(yaw):
         raise ValueError("Expected a fixture XML and finite yaw")
@@ -30,6 +24,79 @@ def load_fixture(source, joint_name, *, origin=(0.0, 0.0, 0.0), yaw=0.0, q=0.0, 
     if world is None:
         raise ValueError("Missing world body")
     parents = {child: parent for parent in world.iter() for child in parent}
+    return world, parents
+
+
+def _frame(world, parents, body, origin, yaw, *, moving):
+    chain = []
+    node = body
+    while node is not world:
+        if (
+            node.tag != "body"
+            or node.find("freejoint") is not None
+            or ((not moving or node is not body) and node.find("joint") is not None)
+            or node.get("childclass") is not None
+        ):
+            raise ValueError("Unsupported fixture hierarchy")
+        chain.append(node)
+        node = parents[node]
+    c, s = np.cos(yaw), np.sin(yaw)
+    R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
+    p = _array(origin, (3,))
+    for node in reversed(chain):
+        t, r = _pose(node)
+        p, R = p + R @ t, R @ r
+    return p, R
+
+
+def _colliders(body, p, R):
+    for g in body.findall("geom"):
+        if g.get("contype") == g.get("conaffinity") == "0":
+            continue
+        if g.get("class") is not None or g.get("type") not in ("sphere", "box"):
+            raise ValueError("Expected explicit sphere or box geometry")
+        t, r = _pose(g)
+        sphere = g.get("type") == "sphere"
+        size = _numbers(g, "size", 1 if sphere else 3)
+        yield (
+            g,
+            Fixed(
+                p + R @ t,
+                rotation=R @ r,
+                half_extents=None if sphere else size,
+                radius=size[0] if sphere else None,
+                friction=float(g.get("friction", "0.5").split()[0]),
+                name=g.get("name", ""),
+            ),
+        )
+
+
+def load_fixed_body(source, body_name, *, origin=(0.0, 0.0, 0.0), yaw=0.0):
+    """Return the named body's own box and sphere colliders for a StaticScene.
+
+    Use the same origin and yaw as load_fixture. The body and its ancestors
+    must be fixed. Child bodies, including moving drawers, are excluded.
+    """
+    world, parents = _world(source, yaw)
+    bodies = [node for node in world.iter("body") if node.get("name") == body_name]
+    if not body_name or len(bodies) != 1:
+        raise ValueError("Expected a unique named fixed body")
+    body = bodies[0]
+    p, R = _frame(world, parents, body, origin, yaw, moving=False)
+    parts = tuple(part for _, part in _colliders(body, p, R))
+    if not parts:
+        raise ValueError("Missing fixed body collision geometry")
+    return parts
+
+
+def load_fixture(source, joint_name, *, origin=(0.0, 0.0, 0.0), yaw=0.0, q=0.0, v=0.0):
+    """Read one bounded slide or hinge and its local box and sphere colliders.
+
+    Ancestor transforms must be fixed. Units are m, kg and radians. Visual
+    geometry with both collision masks disabled is ignored. Other joints
+    and the fixed cabinet structure are not part of the returned fixture.
+    """
+    world, parents = _world(source, yaw)
     joints = [j for j in world.iter("joint") if j.get("name") == joint_name]
     if len(joints) != 1 or not joint_name:
         raise ValueError("Expected a unique named joint")
@@ -49,34 +116,12 @@ def load_fixture(source, joint_name, *, origin=(0.0, 0.0, 0.0), yaw=0.0, q=0.0, 
     ):
         raise ValueError("Expected one standalone moving body")
     inertial = body.find("inertial")
-    chain = []
-    node = body
-    while node is not world:
-        if (
-            node.tag != "body"
-            or node.find("freejoint") is not None
-            or (node is not body and node.find("joint") is not None)
-            or node.get("childclass") is not None
-        ):
-            raise ValueError("Unsupported fixture hierarchy")
-        chain.append(node)
-        node = parents[node]
-    c, s = np.cos(yaw), np.sin(yaw)
-    R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
-    p = _array(origin, (3,))
-    for node in reversed(chain):
-        t, r = _pose(node)
-        p, R = p + R @ t, R @ r
+    p, R = _frame(world, parents, body, origin, yaw, moving=True)
     parts, masses = [], []
-    for g in body.findall("geom"):
-        if g.get("contype") == g.get("conaffinity") == "0":
-            continue
-        if g.get("class") is not None or g.get("type") not in ("sphere", "box"):
-            raise ValueError("Expected explicit sphere or box geometry")
-        t, r = _pose(g)
-        sphere = g.get("type") == "sphere"
-        size = _numbers(g, "size", 1 if sphere else 3)
-        volume = 4 * np.pi * size[0] ** 3 / 3 if sphere else 8 * np.prod(size)
+    for g, part in _colliders(body, p, R):
+        volume = (
+            4 * np.pi * part.radius**3 / 3 if part.radius is not None else 8 * np.prod(part.half)
+        )
         if inertial is not None:
             mass = volume
         elif "mass" in g.attrib:
@@ -85,16 +130,7 @@ def load_fixture(source, joint_name, *, origin=(0.0, 0.0, 0.0), yaw=0.0, q=0.0, 
             mass = float(g.get("density")) * volume
         else:
             raise ValueError("Missing collision mass or density")
-        parts.append(
-            Fixed(
-                p + R @ t,
-                rotation=R @ r,
-                half_extents=None if sphere else size,
-                radius=size[0] if sphere else None,
-                friction=float(g.get("friction", "0.5").split()[0]),
-                name=g.get("name", ""),
-            )
-        )
+        parts.append(part)
         masses.append(mass)
     pivot = p + R @ _numbers(joint, "pos", 3, "0 0 0") if kind == "hinge" else None
     result = Fixture(

@@ -165,6 +165,25 @@ on the primitives. Angles are in radians. This imports only the moving
 part. Surrounding cabinet walls and neighboring drawers are separate
 geometry. Use `sensor.configure(None)` for a scene without goal markers.
 
+To include a cabinet shell in both the contact model and the camera, load
+its named fixed body in the same coordinate frame as the moving drawer.
+
+```python
+from robophysics.fixture_xml import load_fixed_body, load_fixture
+from robophysics.panda import Panda
+from robophysics.scene import StaticScene
+
+pose = dict(origin=(0.53, 0.0, 0.29), yaw=-1.5707963267948966)
+shell = load_fixed_body(path, "base", **pose)
+drawer = load_fixture(path, "top_level", q=-0.07, **pose)
+arm = Panda(scene=StaticScene(shell), fixtures=[drawer], link_collisions=True)
+```
+
+The fixed loader reads only direct box and sphere colliders on the named
+body. It skips visual-only meshes and leaves all child bodies out, so a
+drawer nested inside the base appears once. The selected body and its
+ancestors must be stationary.
+
 ## Gear trains, belts and racks
 
 Pass `gears` to `step_bodies`, `step_scene` or `step`. Each ideal gear

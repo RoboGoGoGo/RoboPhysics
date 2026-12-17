@@ -20,6 +20,50 @@ def slide(**kwargs):
 
 
 class FixtureTests(unittest.TestCase):
+    def test_fixed_body_shares_fixture_frame_without_duplicating_the_slider(self):
+        from xml.etree import ElementTree as ET
+
+        from robophysics.fixture_xml import load_fixed_body, load_fixture
+        from robophysics.scene import StaticScene
+
+        root = ET.fromstring("""<mujoco><worldbody><body pos="1 0 0"><body name="base" pos="0 2 0">
+        <geom type="mesh" contype="0" conaffinity="0"/>
+        <geom type="box" name="shelf" size=".5 .1 .02" pos=".2 0 0" friction=".9 .1 .1"/>
+        <geom type="sphere" size=".025"/>
+        <body name="slider">
+          <joint name="open" type="slide" axis="1 0 0" range="0 .2"/>
+          <geom type="box" pos=".2 0 .2" size=".4 .1 .04" mass="1"/>
+        </body></body></body></worldbody></mujoco>""")
+        pose = {"yaw": np.pi / 2, "origin": [2.0, 0.0, 1.0]}
+        fixed = load_fixed_body(root, "base", **pose)
+        drawer = load_fixture(root, "open", **pose)
+        self.assertEqual(len(StaticScene(fixed).shapes), 2)
+        self.assertEqual(fixed[0].name, "shelf")
+        self.assertEqual(fixed[0].friction, 0.9)
+        self.assertAlmostEqual(fixed[1].radius, 0.025)
+        np.testing.assert_allclose(fixed[0].position, [0, 1.2, 1], atol=1e-12)
+        np.testing.assert_allclose(fixed[0].rotation[:, 0], drawer.axis, atol=1e-12)
+        np.testing.assert_allclose(drawer.parts[0].position - fixed[0].position, [0, 0, 0.2])
+        with self.assertRaisesRegex(ValueError, "hierarchy"):
+            load_fixed_body(root, "slider")
+        with self.assertRaisesRegex(ValueError, "unique"):
+            load_fixed_body(root, "absent")
+        ET.SubElement(root.find(".//body"), "freejoint")
+        with self.assertRaisesRegex(ValueError, "hierarchy"):
+            load_fixed_body(root, "base")
+
+    def test_fixed_body_rejects_ambiguous_or_empty_geometry(self):
+        from xml.etree import ElementTree as ET
+
+        from robophysics.fixture_xml import load_fixed_body
+
+        root = ET.fromstring('<mujoco><worldbody><body name="base"/></worldbody></mujoco>')
+        with self.assertRaisesRegex(ValueError, "geometry"):
+            load_fixed_body(root, "base")
+        ET.SubElement(root.find("worldbody"), "body", name="base")
+        with self.assertRaisesRegex(ValueError, "unique"):
+            load_fixed_body(root, "base")
+
     def test_import_joint_axis_and_inertial_frame(self):
         from xml.etree import ElementTree as ET
 
