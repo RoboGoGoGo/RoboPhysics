@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from robophysics.studio import _launch, _live, _stop
+from robophysics.tasks import EXAMPLES, example
 from robophysics.viewer import _server
 
 
@@ -50,6 +51,73 @@ class LocalViewerTests(unittest.TestCase):
                 self.assertEqual(fetch(f"localhost:{port + 1}")[0], 404)
                 self.assertEqual(fetch(f"attacker.invalid:{port}")[0], 404)
                 self.assertEqual(fetch(f"localhost:{port}", f"http://127.0.0.1:{port}")[0], 403)
+            finally:
+                server.shutdown()
+                thread.join(timeout=5)
+
+    def test_studio_serves_real_previews_and_independent_replays(self):
+        identity = {"product": "robophysics"}
+        with _server("gripper", None, 42, 0, identity=identity) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+
+            def page(path, expected=200):
+                conn = HTTPConnection("127.0.0.1", server.server_port, timeout=15)
+                try:
+                    conn.request("GET", path)
+                    res = conn.getresponse()
+                    self.assertEqual(res.status, expected)
+                    body = res.read()
+                    if expected == 200:
+                        payload = body.split(b'type="application/json">')[1].split(b"</script>")[0]
+                        return json.loads(payload)
+                finally:
+                    conn.close()
+
+            try:
+                gallery = page("/")
+                self.assertEqual(gallery, page("/library"))
+                self.assertEqual([row["example"] for row in gallery], list(EXAMPLES))
+                for item in gallery:
+                    self.assertEqual(len(item["frames"]), 1)
+                    self.assertEqual(item["seed"], 42)
+                    self.assertEqual(item["frames"][0]["step"], 0)
+                for name in ["gripper", "button"]:
+                    data = page("/scene/" + name)
+                    self.assertEqual(data["scenes"], list(EXAMPLES))
+                    run = data["run"]
+                    self.assertEqual(run["example"], name)
+                    self.assertEqual(run["frames"][0], gallery[EXAMPLES.index(name)]["frames"][0])
+                    self.assertEqual(len(run["frames"]), run["steps"] + 1)
+                    self.assertTrue(run["frames"][-1]["success"])
+                for path in ["/scene/", "/scene/custom", "/scene/../door", "/scene/unknown"]:
+                    page(path, 404)
+            finally:
+                server.shutdown()
+                thread.join(timeout=5)
+
+    def test_custom_scene_does_not_inherit_builtin_illustration(self):
+        config = example("gripper")
+        config["max_steps"] = 2
+        with _server(config, None, 1, 0) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for path in ["/", "/library", "/scene/gripper"]:
+                    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+                    try:
+                        conn.request("GET", path)
+                        res = conn.getresponse()
+                        self.assertEqual(res.status, 200 if path == "/" else 404)
+                        if path == "/":
+                            body = res.read()
+                            data = json.loads(
+                                body.split(b'type="application/json">')[1].split(b"</script>")[0]
+                            )
+                            self.assertEqual(data["scenes"], ["custom"])
+                            self.assertIsNone(data["run"]["example"])
+                    finally:
+                        conn.close()
             finally:
                 server.shutdown()
                 thread.join(timeout=5)

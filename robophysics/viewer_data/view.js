@@ -1,325 +1,263 @@
-"use strict";
 const $ = (id) => document.getElementById(id);
+const text = (id, value) => {
+  $(id).textContent = value;
+};
+const node = (tag, content, cls = "") =>
+  Object.assign(document.createElement(tag), { textContent: content, className: cls });
 const { run: original, scenes } = JSON.parse($("data").textContent);
-const live = scenes.length > 0;
-const palette = ["#46d6ba", "#ffae52", "#70adff", "#e384ae", "#b294ff", "#fae17a"];
-const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
-const fmt = (x) => (Math.abs(x) < 0.00005 ? "0" : Number(x.toFixed(4)).toString());
-const text = (id, s) => ($(id).textContent = s);
-const node = (tag, s) => Object.assign(document.createElement(tag), { textContent: s });
-let baseline,
-  run,
-  key,
-  frame,
-  selected,
+const { clamp, dot, mul, catalog } = Studio;
+const { saved, icon } = UI;
+const key = original.example || "custom",
+  live = scenes.length > 0,
+  library = scenes.length > 1;
+const display = new Studio.View($("model"), $("base"));
+const overlay = $("overlay");
+let run = original,
+  frame = 0,
+  selected = 0,
   playing = false,
-  previous,
+  animation,
   busy = false;
-let meshes = [],
-  center,
-  radius,
-  floor,
-  azimuth,
-  elevation,
-  zoom,
-  xaxis,
-  yaxis,
-  zaxis,
-  scale;
-const gl = $("model").getContext("webgl2", { antialias: true });
-if (!gl) {
-  $("message").hidden = false;
-  text("message", "Enable WebGL 2 in your browser for the 3D view.");
-  throw new Error("WebGL 2 required");
+let mode = catalog[original.example] ? "illustrated" : "collision",
+  focus = null;
+const muted = new Set();
+const pressed = (id) => $(id).getAttribute("aria-pressed") === "true";
+const press = (id, on) => $(id).setAttribute("aria-pressed", String(on));
+const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : name);
+const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
+const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+const sensorNames = {
+  left_N: "Left pad",
+  right_N: "Right pad",
+  contact_N: "Contact force",
+  closure_m: "Closure",
+  angle_rad: "Door angle",
+  joint_rad: "Arm angle",
+  travel_m: "Travel",
+  travel_mm: "Travel",
+  current_A: "Motor current",
+  temperature_K: "Temperature",
+  volume_ml: "Volume",
+  slide_m: "Slide",
+  "ball.0": "Ball X",
+  "ball.1": "Ball Y",
+  "ball.2": "Ball Z",
+};
+const signal = (name) => (run.example ? sensorNames[name] || label(name) : name);
+function unit(name) {
+  if (!run.example) return "";
+  if (name.startsWith("ball.") || name === "slide") return " m";
+  if (name === "speed") return ["station", "door"].includes(key) ? " rad/s" : " m/s";
+  if (name === "angle") return " rad";
+  if (name === "volume_ml") return " mL";
+  return name.includes("_") ? " " + name.split("_").at(-1) : "";
 }
-
-// Rigid model matrices come from the same pose sample as the camera and contact data.
-const program = gl.createProgram();
-function shader(type, source) {
-  const s = gl.createShader(type);
-  gl.shaderSource(s, source);
-  gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
-  gl.attachShader(program, s);
-}
-shader(
-  gl.VERTEX_SHADER,
-  `#version 300 es
-layout(location=0) in vec3 xyz;
-uniform mat3 rotation, projection;
-uniform vec3 offset;
-out vec3 point;
-void main(){
-  point=rotation*xyz+offset;
-  gl_Position=vec4(projection*point,1.);
-}`,
-);
-shader(
-  gl.FRAGMENT_SHADER,
-  `#version 300 es
-precision highp float;
-in vec3 point;
-uniform vec3 color,eye;
-out vec4 pixel;
-void main(){
-  vec3 n=normalize(cross(dFdx(point),dFdy(point)));
-  vec3 light=normalize(vec3(-0.4,-0.55,1.));
-  float diffuse=0.61+0.40*max(dot(n,light),0.)+0.09*n.z;
-  float shine=pow(max(dot(n,normalize(light+eye)),0.),24.);
-  float rim=1.-abs(dot(eye,n));
-  pixel=vec4(color*diffuse+0.26*shine+0.12*rim*rim,1.);
-}`,
-);
-gl.linkProgram(program);
-if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
-gl.useProgram(program);
-gl.enable(gl.DEPTH_TEST);
-const uniform = (name) => gl.getUniformLocation(program, name);
-const matrix = (a, b, c) => [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]];
-const mul = (v, s) => v.map((x) => x * s);
-const sub = (a, b) => a.map((x, i) => x - b[i]);
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-function buffer(target, data) {
-  const b = gl.createBuffer();
-  gl.bindBuffer(target, b);
-  gl.bufferData(target, data, gl.STATIC_DRAW);
-  return b;
-}
-function setup() {
-  for (const m of meshes) {
-    gl.deleteBuffer(m.vertices);
-    gl.deleteBuffer(m.indices);
-  }
-  $("legend").replaceChildren();
-  const lo = [Infinity, Infinity, Infinity],
-    hi = lo.map((x) => -x);
-  meshes = run.mesh.map(({ name, xyz, faces }, i) => {
-    const color = palette[i % palette.length];
-    const item = node("span", run.aliases[name] || name);
-    item.style.setProperty("--color", color);
-    $("legend").append(item);
-    // Fit the orbit to the swept bounding boxes over the whole trajectory.
-    const bounds = [0, 1, 2].map((j) => {
-      const v = xyz.filter((_, k) => k % 3 === j);
-      return [Math.min(...v), Math.max(...v)];
-    });
-    const midpoint = bounds.map(([l, h]) => (l + h) / 2),
-      half = bounds.map(([l, h]) => (h - l) / 2);
-    for (const f of run.frames) {
-      const pose = f.poses[i];
-      for (let j = 0; j < 3; j++) {
-        const axis = pose.slice(3 + 3 * j, 6 + 3 * j);
-        const c = pose[j] + dot(axis, midpoint),
-          r = dot(axis.map(Math.abs), half);
-        lo[j] = Math.min(lo[j], c - r);
-        hi[j] = Math.max(hi[j], c + r);
-      }
-    }
-    return {
-      vertices: buffer(gl.ARRAY_BUFFER, new Float32Array(xyz)),
-      indices: buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(faces)),
-      count: faces.length,
-      rgb: color
-        .slice(1)
-        .match(/../g)
-        .map((x) => parseInt(x, 16) / 255),
-      midpoint,
-      half,
-    };
-  });
-  center = hi.map((x, i) => (x + lo[i]) / 2);
-  floor = run.floor ?? lo[2];
-  radius = Math.hypot(...sub(hi, lo)) / 2;
-  home();
-}
-function home() {
-  azimuth = run.task === "drawer" ? -2.25 : -1.08;
-  elevation = 0.53;
-  zoom = 1;
+function measured(i, v) {
+  if (run.example && run.names[i] === "pressed") return v ? "Closed" : "Open";
+  return fmt(v) + unit(run.names[i]);
 }
 function fit(canvas) {
-  const d = Math.min(2, devicePixelRatio);
-  const w = Math.round(canvas.clientWidth * d),
-    h = Math.round(canvas.clientHeight * d);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
+  const d = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(canvas.clientWidth * d)),
+    h = Math.max(1, Math.round(canvas.clientHeight * d));
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
   return d;
 }
-function project(p) {
-  const v = sub(p, center);
-  return [$("model").width / 2 + scale * dot(xaxis, v), $("model").height / 2 - scale * dot(yaxis, v)];
-}
-function drawScene() {
-  const d = fit($("model"));
+function draw() {
   fit($("base"));
-  fit($("overlay"));
-  const w = $("model").width,
-    h = $("model").height;
-  scale = (zoom * Math.min(w, h) * 0.45) / radius;
-  const a = Math.cos(azimuth),
-    b = Math.sin(azimuth),
-    c = Math.cos(elevation),
-    s = Math.sin(elevation);
-  xaxis = [-b, a, 0];
-  yaxis = [-a * s, -b * s, c];
-  zaxis = [c * a, c * b, s];
-  const base = $("base").getContext("2d"),
-    ctx = $("overlay").getContext("2d");
-  base.clearRect(0, 0, w, h);
-  ctx.clearRect(0, 0, w, h);
-
-  const grid = 10 ** Math.floor(Math.log10(radius)) * 0.5;
-  const gap = grid * Math.max(1, Math.round(radius / grid / 4));
-  base.lineWidth = d;
-  for (let i = -36; i <= 36; i++) {
-    base.strokeStyle = i % 5 ? "#779abe25" : "#97b9d741";
-    base.beginPath();
-    for (const j of [0, 1]) {
-      const p = [center[0], center[1], floor];
-      p[j] += i * gap;
-      p[1 - j] -= 36 * gap;
-      base.moveTo(...project(p));
-      p[1 - j] += 72 * gap;
-      base.lineTo(...project(p));
-    }
-    base.stroke();
-  }
-  const f = run.frames[frame];
-  gl.viewport(0, 0, w, h);
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.uniformMatrix3fv(
-    uniform("projection"),
-    false,
-    matrix(mul(xaxis, (2 * scale) / w), mul(yaxis, (2 * scale) / h), mul(zaxis, -0.5 / radius)),
-  );
-  gl.uniform3fv(uniform("eye"), zaxis);
-  meshes.forEach((m, i) => {
-    const pose = f.poses[i],
-      rot = [3, 6, 9].map((k) => pose.slice(k, k + 3));
-    const p = rot.map((axis, k) => pose[k] + dot(axis, m.midpoint));
-    p[2] = floor;
-    const [x, y] = project(p),
-      r = scale * Math.max(...m.half) * 1.6;
-    base.save();
-    base.translate(x, y);
-    base.scale(1, Math.max(0.15, s));
-    const shade = base.createRadialGradient(0, 0, 0, 0, 0, r);
-    shade.addColorStop(0, "#0308168c");
-    shade.addColorStop(1, "#03081600");
-    base.fillStyle = shade;
-    base.fillRect(-r, -r, 2 * r, 2 * r);
-    base.restore();
-    gl.bindBuffer(gl.ARRAY_BUFFER, m.vertices);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.enableVertexAttribArray(0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.indices);
-    gl.uniformMatrix3fv(uniform("rotation"), false, matrix(...rot));
-    gl.uniform3fv(uniform("offset"), sub(pose.slice(0, 3), center));
-    gl.uniform3fv(uniform("color"), m.rgb);
-    gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+  fit($("model"));
+  const d = fit(overlay),
+    ctx = overlay.getContext("2d"),
+    f = run.frames[frame];
+  const collision = mode === "collision";
+  display.draw(f, {
+    grid: pressed("grid"),
+    muted: collision ? muted : null,
+    focus: collision ? focus : null,
   });
-  if ($("contacts").ariaPressed === "true")
-    for (const hit of f.contacts) {
-      const [x, y] = project(hit.point),
-        len = Math.hypot(...hit.force);
-      const v = mul(hit.force, (50 * d) / len);
-      const u = dot(v, xaxis),
-        t = -dot(v, yaxis);
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  if (!pressed("contacts")) return;
+  for (const hit of f.contacts) {
+    const [x, y] = display.project(hit.point),
+      length = Math.hypot(...hit.force);
+    if (!length) continue;
+    const v = mul(hit.force, (51 * d) / length),
+      u = dot(v, display.right),
+      t = -dot(v, display.up);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(t, u));
+    ctx.scale(d, d);
+    const end = Math.hypot(u, t) / d;
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "white";
+    ctx.fillStyle = "#de4334";
+    if (end > 12) {
       ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + u, y + t);
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 2 * d;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(x, y, 5 * d, 0, Math.PI * 2);
-      ctx.fillStyle = "#ff674a";
+      ctx.moveTo(0, 2);
+      ctx.lineTo(end - 9, 2);
+      ctx.lineTo(end - 9, 6);
+      ctx.lineTo(end, 0);
+      ctx.lineTo(end - 9, -6);
+      ctx.lineTo(end - 9, -2);
+      ctx.lineTo(0, -2);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      if (Math.hypot(u, t) > 10 * d) {
-        ctx.save();
-        ctx.translate(x + u, y + t);
-        ctx.rotate(Math.atan2(t, u));
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(-9 * d, -5 * d);
-        ctx.lineTo(-9 * d, 5 * d);
-        ctx.fillStyle = "#fff";
-        ctx.fill();
-        ctx.restore();
-      }
     }
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 }
-
+function model(next = mode) {
+  mode = next;
+  display.model(run, mode);
+  $("view").value = "orbit";
+  press("illustrated", mode === "illustrated");
+  press("collision", mode === "collision");
+  text(
+    "caption",
+    mode === "illustrated"
+      ? "Illustrated hardware follows the recorded poses. Switch to Collisions to see only the simulated shapes."
+      : "Collision shapes from the physics model. Select Contacts to inspect individual bodies and forces.",
+  );
+  draw();
+}
 function chart() {
+  if ($("signals").hidden) return;
   const el = $("chart"),
     d = fit(el),
-    ctx = el.getContext("2d"),
-    w = el.width,
-    h = el.height;
-  const values = run.frames.map((f) => f.state[selected]);
-  const goal = run.goal?.field === run.names[selected] ? run.goal : null;
-  const low = Math.min(...values, goal ? goal.target - goal.tolerance : Infinity);
-  const high = Math.max(...values, goal ? goal.target + goal.tolerance : -Infinity);
-  const y = (v) => (high === low ? h / 2 : h - 6 * d - ((h - 12 * d) * (v - low)) / (high - low));
-  const x = (i) => 5 * d + ((w - 10 * d) * i) / (values.length - 1);
+    ctx = el.getContext("2d");
+  const w = el.width / d,
+    h = el.height / d;
+  const name = run.names[selected],
+    goal = run.goal?.field === name ? run.goal : null;
+  let lo = goal ? goal.target - goal.tolerance : Infinity,
+    hi = goal ? goal.target + goal.tolerance : -Infinity;
+  const values = run.frames.map((f) => {
+    const v = f.state[selected];
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+    return v;
+  });
+  const y = (v) => (hi === lo ? h / 2 : h - 8 - ((h - 16) * (v - lo)) / (hi - lo));
+  const x = (i) => 5 + ((w - 10) * i) / (values.length - 1);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = "#dfe6ef";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 4; i++) {
+    const line = 8 + ((h - 16) * i) / 3;
+    ctx.beginPath();
+    ctx.moveTo(0, line);
+    ctx.lineTo(w, line);
+    ctx.stroke();
+  }
   if (goal) {
     const top = y(goal.target + goal.tolerance);
-    ctx.fillStyle = "#ffc07540";
-    ctx.fillRect(0, top, w, Math.max(2 * d, y(goal.target - goal.tolerance) - top));
+    ctx.fillStyle = "#1fa97430";
+    ctx.fillRect(0, top, w, Math.max(2, y(goal.target - goal.tolerance) - top));
   }
-  ctx.strokeStyle = "#65e1c2";
-  ctx.lineWidth = 1.6 * d;
   ctx.beginPath();
+  ctx.lineJoin = "round";
   values.forEach((v, i) => ctx.lineTo(x(i), y(v)));
+  ctx.strokeStyle = "#2460da";
+  ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(x(frame), 0, d, h);
+  const px = x(frame);
+  ctx.fillStyle = "#2561da";
+  ctx.fillRect(px - 0.55, 1, 1.1, h - 2);
+  ctx.beginPath();
+  ctx.arc(px, y(values[frame]), 4.5, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  text("metric", signal(name));
+  text("reading", measured(selected, values[frame]));
   text(
     "target",
-    goal ? "Target " + goal.target + " ± " + goal.tolerance : "Range " + fmt(low) + " to " + fmt(high),
+    goal
+      ? `Target ${goal.target} ± ${goal.tolerance}${unit(name)}`
+      : `${fmt(lo)} to ${fmt(hi)}${unit(name)}`,
   );
+  $("target").classList.toggle("target", !!goal);
 }
-function show(i) {
-  frame = clamp(i, 0, run.frames.length - 1);
-  const f = run.frames[frame];
-  $("timeline").value = frame;
-  $("prev").disabled = frame === 0;
-  $("next").disabled = frame === run.frames.length - 1;
-  text("clock", f.time.toFixed(3) + " s");
-  text("step", "Frame " + frame + " / " + (run.frames.length - 1));
-  text("reward", f.reward == null ? "" : "Reward " + fmt(f.reward));
-  text("status", !run.goal ? "Unscored" : f.success ? "On target" : frame ? "Off target" : "Initial");
-  $("status").classList.toggle("ok", Boolean(f.success));
-  [...$("sensors").children].forEach((button, j) => {
-    button.ariaPressed = String(selected === j);
-    button.lastChild.textContent = fmt(f.state[j]);
-  });
+function contactList() {
+  const hits = run.frames[frame].contacts;
   $("forces").replaceChildren();
-  if (!f.contacts.length) text("forces", "No active contacts at this sample");
-  const alias = (k) => run.aliases[k] || k;
-  for (const hit of f.contacts) {
-    const row = node("div", "");
-    row.className = "row";
+  if (!hits.length) text("forces", "No active contacts at this frame.");
+  for (const hit of hits) {
+    const row = node("div", "", "reading");
     row.append(
       node("span", alias(hit.a) + " ← " + alias(hit.b)),
-      node("b", fmt(Math.hypot(...hit.force)) + " N"),
+      node("strong", fmt(Math.hypot(...hit.force)) + " N"),
     );
     $("forces").append(row);
   }
-  run.actions.forEach((_, j) =>
-    text("actual" + j, f.action ? fmt(f.action[j]) + " " + run.units[j] : "—"),
-  );
-  drawScene();
+}
+function bodies() {
+  for (const [i, m] of run.mesh.entries()) {
+    const entry = node("label", ""),
+      box = node("input", ""),
+      color = node("span", "", "swatch");
+    box.type = "checkbox";
+    box.checked = true;
+    color.style.background = Studio.palette[i % Studio.palette.length];
+    box.onchange = () => {
+      if (box.checked) muted.delete(i);
+      else muted.add(i);
+      if (mode !== "collision") model("collision");
+      else draw();
+    };
+    entry.onpointerenter = () => {
+      focus = i;
+      if (mode === "collision") draw();
+    };
+    entry.onpointerleave = () => {
+      focus = null;
+      if (mode === "collision") draw();
+    };
+    entry.append(color, node("span", alias(m.name)), box);
+    $("bodies").append(entry);
+  }
+}
+function show(i) {
+  const last = run.frames.length - 1;
+  frame = clamp(i, 0, last);
+  const f = run.frames[frame];
+  $("timeline").value = frame;
+  $("timeline").style.setProperty("--progress", (100 * frame) / last + "%");
+  $("prev").disabled = frame === 0;
+  $("next").disabled = frame === last;
+  text("clock", f.time.toFixed(2) + " s");
+  text("step", `Frame ${frame} / ${last}`);
+  text("reward", f.reward == null ? "" : "Reward " + fmt(f.reward));
+  text("status", !run.goal ? "Unscored" : f.success ? "On target" : frame ? "Off target" : "Initial");
+  $("status").className = f.success ? "ok" : frame && run.goal ? "miss" : "";
+  [...$("sensors").children].forEach((btn, j) => {
+    btn.setAttribute("aria-pressed", String(selected === j));
+    btn.lastChild.textContent = measured(j, f.state[j]);
+  });
+  run.actions.forEach((_, j) => text("actual" + j, f.action ? fmt(f.action[j]) + " " + run.units[j] : "—"));
+  if (!$("contact").hidden) contactList();
+  draw();
   chart();
+}
+function playLabel() {
+  const name = playing ? "Pause" : frame === run.frames.length - 1 ? "Replay" : "Play";
+  $("play").replaceChildren(icon(playing ? "pause" : "play"));
+  $("play").setAttribute("aria-label", name);
+  $("play").title = name + " (Space)";
 }
 function stop() {
   playing = false;
-  text("play", frame === run.frames.length - 1 ? "Replay" : "Play");
-  cancelAnimationFrame(previous);
+  cancelAnimationFrame(animation);
+  playLabel();
 }
 function seek(i) {
   show(i);
@@ -332,7 +270,7 @@ function play() {
   }
   if (frame === run.frames.length - 1) show(0);
   playing = true;
-  text("play", "Pause");
+  playLabel();
   let time = performance.now();
   const tick = (now) => {
     const period = 1000 / (run.hz * Number($("speed").value));
@@ -342,139 +280,246 @@ function play() {
       time += n * period;
     }
     if (frame === run.frames.length - 1) stop();
-    else previous = requestAnimationFrame(tick);
+    else animation = requestAnimationFrame(tick);
   };
-  previous = requestAnimationFrame(tick);
+  animation = requestAnimationFrame(tick);
 }
-const sliders = [];
-function load(data, name) {
-  if (name !== key) baseline = data;
-  run = data;
-  key = name;
-  $("scene").value = key;
-  text("instruction", run.instruction);
-  text("task", run.task);
-  text("meta", run.device.toUpperCase() + "  ·  " + run.hz + " Hz  ·  Seed " + run.seed);
-  $("timeline").max = run.frames.length - 1;
-  selected = Math.max(0, run.names.indexOf(run.goal?.field));
-  $("sensors").replaceChildren();
-  run.names.forEach((name, i) => {
-    const b = node("button", "");
-    b.append(node("span", name), node("b", ""));
-    b.onclick = () => {
-      selected = i;
-      show(frame);
-    };
-    $("sensors").append(b);
-  });
-  $("controls").replaceChildren();
-  sliders.length = 0;
-  run.actions.forEach((name, j) => {
-    const row = node("div", "");
-    row.className = "row control";
-    const actual = node("output", "");
-    actual.id = "actual" + j;
+function controls() {
+  $("actual").replaceChildren();
+  $("fields").replaceChildren();
+  text("next-run", `Apply the same input for ${run.frames.length - 1} steps from the initial state.`);
+  return run.actions.map((name, i) => {
+    const row = node("div", "", "reading"),
+      actual = node("strong", "");
+    actual.id = "actual" + i;
     row.append(node("span", name), actual);
-    $("controls").append(row);
+    $("actual").append(row);
     if (!live) return;
-    const input = document.createElement("input");
-    Object.assign(input, {
-      type: "range",
-      min: run.low[j],
-      max: run.high[j],
-      step: "any",
-      value: run.frames[1].action[j],
-    });
-    input.ariaLabel = "Constant " + name;
-    const label = node("div", "");
-    label.className = "control";
-    input.oninput = () => (label.textContent = "Next run   " + fmt(+input.value) + " " + run.units[j]);
-    input.oninput();
-    sliders.push(input);
-    $("controls").append(label, input);
+    const input = node("input", ""),
+      value = node("input", "");
+    const range = { min: run.low[i], max: run.high[i], step: "any", value: run.frames[1].action[i] };
+    Object.assign(input, { type: "range", ...range });
+    Object.assign(value, { type: "number", ...range, required: true });
+    input.setAttribute("aria-label", "Set " + name);
+    value.setAttribute("aria-label", "Constant " + name + " in " + run.units[i]);
+    input.oninput = () => {
+      value.value = clamp(Number(Number(input.value).toPrecision(5)), run.low[i], run.high[i]);
+    };
+    value.oninput = () => {
+      input.value = value.value;
+    };
+    const line = node("div", "", "row field");
+    line.append(node("span", name), value, node("span", run.units[i]));
+    $("fields").append(line, input);
+    return value;
   });
-  setup();
+}
+let values;
+function load(data) {
+  stop();
+  run = data;
+  frame = 0;
+  $("error").hidden = true;
+  $("timeline").max = run.frames.length - 1;
+  text("duration", "/ " + run.frames.at(-1).time.toFixed(2) + " s");
+  const first = run.frames.findIndex((f) => f.contacts.length > 0);
+  $("jump").disabled = first < 0;
+  $("jump").onclick = () => seek(first);
+  values = controls();
+  model();
   seek(0);
 }
-async function simulate(name, actions) {
+function error(msg) {
+  $("error").hidden = false;
+  text("error", msg);
+}
+async function simulate(actions) {
   if (busy) return;
+  if (
+    !Array.isArray(actions) ||
+    actions.length < 1 ||
+    actions.length > run.steps ||
+    actions.some(
+      (row) =>
+        !Array.isArray(row) ||
+        row.length !== run.actions.length ||
+        row.some((v, i) => !Number.isFinite(v) || v < run.low[i] || v > run.high[i]),
+    )
+  ) {
+    return error(`Expected 1–${run.steps} rows of ${run.actions.length} bounded numeric input(s).`);
+  }
   stop();
   busy = true;
-  $("buttons").inert = $("scene").disabled = true;
+  $("editor").inert = $("transport").inert = $("scene").disabled = true;
   $("message").hidden = false;
   text("message", "Running simulation…");
   try {
     const response = await fetch("/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, actions }),
+      body: JSON.stringify({ name: key, actions }),
     });
-    if (!response.ok) throw Error("Simulation rejected. Check the controls.");
-    const data = await response.json();
-    if (!actions) baseline = data;
-    load(data, name);
-    $("message").hidden = true;
+    if (!response.ok) throw Error("Simulation failed. Check the input ranges.");
+    load(await response.json());
     play();
   } catch (e) {
-    text("message", e.message);
-    $("scene").value = key;
+    error(e.message);
   } finally {
     busy = false;
-    $("buttons").inert = $("scene").disabled = false;
+    $("editor").inert = $("transport").inert = $("scene").disabled = false;
+    $("message").hidden = true;
   }
 }
-$("apply").onclick = () =>
-  simulate(
-    key,
-    Array.from({ length: run.frames.length - 1 }, () => sliders.map((i) => Number(i.value))),
-  );
+
+function savedState() {
+  press("bookmark", saved.has(key));
+  $("bookmark").lastElementChild.textContent = saved.has(key) ? "Saved" : "Save";
+  text("n-saved", saved.size || "");
+}
+if (library) {
+  $("nav").hidden = $("bookmark").hidden = $("picker").hidden = $("back").hidden = false;
+  $("kind").hidden = true;
+  $("brand").href = "/library";
+  $("bookmark").onclick = () => {
+    UI.bookmark(key);
+    savedState();
+  };
+  savedState();
+  for (const s of scenes) $("scene").add(new Option(catalog[s]?.[0] || s, s));
+  $("scene").value = key;
+  $("scene").onchange = () => {
+    location.href = "/scene/" + encodeURIComponent($("scene").value);
+  };
+} else {
+  text("kind", live ? "Local simulation" : "Offline replay");
+  if (!live) $("local").hidden = true;
+}
+$("editor").hidden = !live;
+$("models").hidden = !catalog[run.example];
+if (!catalog[run.example]) text("geometry", "Check a body to show its collision shapes.");
+const [title, category] = catalog[run.example] || [run.task, "Custom task"];
+text("task", title);
+text("category", category);
+document.title = title + " · RoboPhysics";
+text("instruction", run.instruction);
+text("meta", `${run.hz} Hz    ·    Seed ${run.seed}    ·    ${run.device.toUpperCase()}`);
+selected = Math.max(0, run.names.indexOf(run.goal?.field));
+run.names.forEach((name, i) => {
+  const b = node("button", "", "reading");
+  b.title = name;
+  b.append(node("span", signal(name)), node("strong", ""));
+  b.onclick = () => {
+    selected = i;
+    show(frame);
+  };
+  $("sensors").append(b);
+});
+bodies();
+load(original);
+
+for (const tab of $("tabs").children) {
+  tab.onclick = () => {
+    for (const b of $("tabs").children) {
+      press(b.id, b === tab);
+      $(b.getAttribute("aria-controls")).hidden = b !== tab;
+    }
+    if (!$("contact").hidden) contactList();
+    chart();
+  };
+}
+$("illustrated").onclick = () => model("illustrated");
+$("collision").onclick = () => model("collision");
+$("controls").onsubmit = (e) => {
+  e.preventDefault();
+  simulate(Array.from({ length: run.frames.length - 1 }, () => values.map((input) => Number(input.value))));
+};
 $("reset").onclick = () => {
-  load(baseline, key);
+  load(original);
   play();
-};
-$("scene").onchange = (e) => simulate(e.target.value);
-$("picker").hidden = scenes.length <= 1;
-$("buttons").hidden = !live;
-$("play").onclick = play;
-$("timeline").oninput = (e) => seek(+e.target.value);
-$("prev").onclick = () => seek(frame - 1);
-$("next").onclick = () => seek(frame + 1);
-$("home").onclick = () => {
-  home();
-  drawScene();
-};
-$("contacts").onclick = () => {
-  const b = $("contacts");
-  b.ariaPressed = String(b.ariaPressed !== "true");
-  drawScene();
 };
 $("save").onclick = () => {
   const json = JSON.stringify(run.frames.slice(1).map((f) => f.action));
-  const link = document.createElement("a");
+  const link = node("a", "");
   link.download = "actions.json";
   link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
-const overlay = $("overlay");
+$("import").onclick = () => {
+  $("file").value = "";
+  $("file").click();
+};
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  if (file.size > 4000000) return error("Choose an actions file smaller than 4 MB.");
+  try {
+    await simulate(JSON.parse(await file.text()));
+  } catch {
+    error("Choose a valid JSON array of action vectors.");
+  }
+};
+$("play").onclick = play;
+$("timeline").oninput = (e) => seek(+e.target.value);
+$("prev").onclick = () => seek(frame - 1);
+$("next").onclick = () => seek(frame + 1);
+$("chart").onclick = (e) =>
+  seek(Math.round(((e.offsetX - 5) / ($("chart").clientWidth - 10)) * (run.frames.length - 1)));
+for (const id of ["grid", "contacts"])
+  $(id).onclick = () => {
+    press(id, !pressed(id));
+    draw();
+  };
+$("home").onclick = () => {
+  display.home();
+  $("view").value = "orbit";
+  draw();
+};
+$("view").onchange = () => {
+  display.home();
+  if ($("view").value === "top") {
+    display.yaw = -Math.PI / 2;
+    display.pitch = Math.PI / 2;
+  }
+  if ($("view").value === "front") {
+    display.yaw = -Math.PI / 2;
+    display.pitch = 0;
+  }
+  if ($("view").value === "side") {
+    display.yaw = 0;
+    display.pitch = 0;
+  }
+  draw();
+};
+$("full").hidden = !document.fullscreenEnabled;
+$("full").onclick = async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else await $("stage").requestFullscreen();
+};
+function zoom(factor) {
+  display.zoom = clamp(display.zoom * factor, 0.3, 5);
+  draw();
+}
+$("in").onclick = () => zoom(1.14);
+$("out").onclick = () => zoom(1 / 1.14);
 let drag;
 overlay.onpointerdown = (e) => {
   overlay.setPointerCapture(e.pointerId);
-  drag = [e.clientX, e.clientY, azimuth, elevation];
+  drag = [e.clientX, e.clientY, display.yaw, display.pitch];
 };
 overlay.onpointermove = (e) => {
   if (!overlay.hasPointerCapture(e.pointerId)) return;
-  azimuth = drag[2] - (e.clientX - drag[0]) * 0.009;
-  elevation = clamp(drag[3] + (e.clientY - drag[1]) * 0.009, 0.04, 1.56);
-  drawScene();
+  display.yaw = drag[2] - (e.clientX - drag[0]) * 0.009;
+  display.pitch = clamp(drag[3] + (e.clientY - drag[1]) * 0.009, -1.56, 1.56);
+  $("view").value = "orbit";
+  draw();
 };
 overlay.onwheel = (e) => {
   e.preventDefault();
-  zoom = clamp(zoom * Math.exp(-e.deltaY * 0.001), 0.3, 5);
-  drawScene();
+  zoom(Math.exp(-e.deltaY * 0.001));
 };
 document.addEventListener("keydown", (e) => {
-  if (e.target !== document.body) return;
+  if (busy || e.target.closest("button,input,select,a") || e.metaKey || e.altKey || e.ctrlKey) return;
   if (e.code === "Space") {
     e.preventDefault();
     play();
@@ -482,13 +527,5 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "ArrowLeft") seek(frame - 1);
   if (e.code === "ArrowRight") seek(frame + 1);
 });
-const initial =
-  scenes.length === 1
-    ? "custom"
-    : { "powered-tap": "station", "slide-push": "push" }[original.task] || original.task;
-for (const s of scenes) $("scene").add(new Option(s[0].toUpperCase() + s.slice(1), s));
-load(original, initial);
-new ResizeObserver(() => {
-  drawScene();
-  chart();
-}).observe($("viewport"));
+new ResizeObserver(draw).observe($("viewport"));
+new ResizeObserver(chart).observe($("chart"));

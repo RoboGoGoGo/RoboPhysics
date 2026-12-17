@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulation library · RoboPhysics</title>
+  <link rel="icon" href="data:,">
+  <style>/* STYLE */</style>
+</head>
+<body class="library">
+  <header class="header">
+    <div class="wrap">
+      <a href="/" aria-label="RoboPhysics home"><span class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#658efa" d="M18 1 33 9l-15 8-15-8z"/><path fill="#2962df" d="m3 12 13.6 7.3V35L3 27.5z"/><path fill="#123eac" d="m33 12-13.6 7.3V35L33 27.5z"/><circle cx="18" cy="9" r="3.6" fill="white"/><path d="m4.5 17 4.5 2.5m-4.5 2.1 7.3 4" fill="none" stroke="white" stroke-width="1.7"/></svg>RoboPhysics</span></a>
+      <nav>
+        <button id="all" aria-pressed="true">Simulations</button>
+        <button id="saved" aria-pressed="false"><span data-icon="save"></span>Saved <small id="n-saved"></small></button>
+      </nav>
+      <div class="local"><i></i>Local · CPU</div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="headline">
+      <h1 id="title">Simulation library</h1>
+      <label class="search"><span data-icon="search"></span><input type="search" aria-label="Search simulations" placeholder="Search simulations or sensors" id="search"><kbd>/</kbd></label>
+    </div>
+    <div class="layout">
+      <aside aria-label="Simulation filters">
+        <h2>Categories</h2>
+        <div id="categories"></div>
+        <section class="signals">
+          <h2>Sensor signals</h2>
+          <div id="channels"></div>
+        </section>
+        <button id="reset-filters" hidden>Clear filters</button>
+      </aside>
+      <section aria-label="Simulations">
+        <div class="sortbar">
+          <p id="count" aria-live="polite"></p>
+          <label class="sort"><span data-icon="sort"></span>
+            <select id="order" aria-label="Sort simulations">
+              <option value="featured">Featured</option>
+              <option value="name">Name A–Z</option>
+              <option value="duration">Duration</option>
+            </select><span data-icon="chevron"></span>
+          </label>
+          <div class="modes">
+            <button id="grid-view" data-icon="grid" aria-pressed="true" aria-label="Grid view" title="Grid view"></button>
+            <button id="list-view" data-icon="list" aria-pressed="false" aria-label="List view" title="List view"></button>
+          </div>
+        </div>
+        <div id="cards"></div>
+        <div id="empty" hidden><span data-icon="cube"></span><h2>No matching simulations</h2><p></p><button id="show-all">Show all simulations</button></div>
+      </section>
+    </div>
+  </main>
+  <noscript>Enable JavaScript to browse the simulation library.</noscript>
+  <script id="data" type="application/json">/* DATA */</script>
+  <script>/* VIEWER */</script>
+</body>
+</html>

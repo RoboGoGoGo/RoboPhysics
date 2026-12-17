@@ -1,63 +1,127 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RoboPhysics · 3D viewer</title>
-<link rel="icon" href="data:,">
-<style>/* STYLE */</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulation · RoboPhysics</title>
+  <link rel="icon" href="data:,">
+  <style>/* STYLE */</style>
 </head>
-<body>
-<header>
-  <svg viewBox="0 0 36 38" width="34" aria-hidden="true" fill="none" stroke="#65e1c2" stroke-width="2.4" stroke-linejoin="round"><path d="M18 2 34 11 18 20 2 11Z M2 11V28L18 36 34 28V11 M18 20V36 M10 15.5 26 6.5"/></svg>
-  <strong>RoboPhysics</strong><span>3D viewer</span>
-  <label id="picker">Scene <select id="scene"></select></label>
-</header>
-<main>
-  <section id="stage">
-    <div id="viewport">
-      <canvas id="base"></canvas><canvas id="model"></canvas><canvas id="overlay"></canvas>
-      <div id="tools"><button id="contacts" aria-pressed="true">Contacts</button><button id="home">Reset view</button></div>
-      <div id="legend"></div>
-      <div id="hint">Drag to orbit · Scroll to zoom</div>
-      <div id="message" role="status" hidden></div>
+<body class="detail">
+  <header class="header">
+    <div class="wrap">
+      <a id="brand"><span class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#658efa" d="M18 1 33 9l-15 8-15-8z"/><path fill="#2962df" d="m3 12 13.6 7.3V35L3 27.5z"/><path fill="#123eac" d="m33 12-13.6 7.3V35L33 27.5z"/><circle cx="18" cy="9" r="3.6" fill="white"/><path d="m4.5 17 4.5 2.5m-4.5 2.1 7.3 4" fill="none" stroke="white" stroke-width="1.7"/></svg>RoboPhysics</span></a>
+      <nav id="nav" hidden>
+        <a href="/library" aria-current="page">Simulations</a>
+        <a href="/library#saved" data-icon="save">Saved <small id="n-saved"></small></a>
+      </nav>
+      <div class="local" id="local"><i></i>Local · CPU</div>
     </div>
-    <div id="transport">
-      <div class="row"><b id="clock"></b><span id="step"></span></div>
-      <input type="range" id="timeline" aria-label="Frame" min="0" value="0">
-      <div class="row">
-        <button id="prev" aria-label="Previous frame">│◀︎</button>
-        <button id="play">Play</button>
-        <button id="next" aria-label="Next frame">▶︎│</button>
-        <select id="speed" aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option><option value="2">2×</option></select>
-        <button id="save">Save actions</button>
-      </div>
+  </header>
+  <main class="wrap">
+    <div class="toolbar row">
+      <a id="back" href="/library" data-icon="back" hidden>Library</a>
+      <label id="picker" hidden><select id="scene" aria-label="Change simulation"></select><span data-icon="chevron"></span></label>
+      <span id="kind"></span>
+      <button class="outline" id="bookmark" data-icon="save" hidden><span>Save</span></button>
+      <button class="outline" id="save" data-icon="download">Export actions</button>
     </div>
-  </section>
-  <aside>
-    <div class="block">
-      <div class="row"><div class="tag" id="task"></div><span id="status"></span></div>
-      <h1 id="instruction"></h1>
-      <div id="meta"></div>
+    <div class="experiment">
+      <section id="stage" aria-label="Simulation replay">
+        <div id="viewport">
+          <canvas id="base" aria-hidden="true"></canvas>
+          <canvas id="model" aria-label="3D simulation"></canvas>
+          <canvas id="overlay" aria-label="Drag to orbit. Scroll to zoom."></canvas>
+          <div id="tools">
+            <div class="modes" id="models">
+              <button id="illustrated" aria-pressed="true" data-icon="cube" title="Illustrated hardware follows recorded motion">Model</button>
+              <button id="collision" aria-pressed="false" data-icon="layers" title="Show the physical shapes used for simulation">Collisions</button>
+            </div>
+            <button id="full" data-icon="full" title="Toggle fullscreen" aria-label="Toggle fullscreen"></button>
+          </div>
+          <div id="camera">
+            <button id="home" data-icon="focus" aria-label="Reset view" title="Reset view"></button>
+            <button id="in" data-icon="plus" aria-label="Zoom in" title="Zoom in"></button>
+            <button id="out" data-icon="minus" aria-label="Zoom out" title="Zoom out"></button>
+            <button id="grid" aria-pressed="true" aria-label="Plane grid" data-icon="grid" title="Plane grid"></button>
+          </div>
+          <div id="hud">
+            <label class="view-select"><select id="view" aria-label="Camera view">
+              <option value="orbit">Orbit</option><option value="top">Top</option>
+              <option value="front">Front</option><option value="side">Side</option>
+            </select><span data-icon="chevron"></span></label>
+            <button id="contacts" aria-pressed="true" data-icon="force" title="Show force directions at contact points">Forces</button>
+            <span id="hint">Drag to orbit · Scroll to zoom</span>
+          </div>
+          <div id="message" role="status" hidden></div>
+        </div>
+        <div id="transport">
+          <input type="range" id="timeline" aria-label="Frame" min="0" value="0">
+          <div class="row">
+            <button id="prev" data-icon="prev" aria-label="Previous frame" title="Previous frame (←)"></button>
+            <button id="play" aria-label="Play" title="Play (Space)"></button>
+            <button id="next" data-icon="next" aria-label="Next frame" title="Next frame (→)"></button>
+            <span id="clock"></span><span id="duration"></span>
+            <span id="step"></span>
+            <select id="speed" aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option><option value="2">2×</option></select>
+          </div>
+        </div>
+      </section>
+      <aside id="inspector">
+        <div class="intro">
+          <div class="row"><span id="category"></span><span id="status"></span></div>
+          <h1 id="task"></h1>
+          <p id="instruction"></p>
+          <div id="meta"></div>
+        </div>
+        <div id="tabs" class="modes" aria-label="Inspect recording">
+          <button id="signals-tab" aria-controls="signals" aria-pressed="true" data-icon="pulse">Signals</button>
+          <button id="contact-tab" aria-controls="contact" aria-pressed="false" data-icon="force">Contacts</button>
+          <button id="inputs-tab" aria-controls="inputs" aria-pressed="false" data-icon="settings">Controls</button>
+        </div>
+        <section id="signals">
+          <div id="plot">
+            <div class="row"><h2 id="metric"></h2><strong id="reading"></strong></div>
+            <canvas id="chart" aria-label="Sensor over time. Select a point to seek."></canvas>
+            <div class="row"><span id="target"></span><span id="reward"></span></div>
+          </div>
+          <div id="sensors" aria-label="Sensor readings"></div>
+        </section>
+        <section id="contact" hidden>
+          <h2>Contact forces</h2>
+          <p>Arrows show direction. Values are the impulse on the receiving body divided by the physics time step.</p>
+          <div id="forces"></div>
+          <button class="outline" id="jump" data-icon="next">First contact</button>
+          <hr>
+          <h2>Physical geometry</h2>
+          <p id="geometry">Model details are illustrative. Switch to Collisions to isolate the shapes used in the simulation.</p>
+          <div id="bodies"></div>
+        </section>
+        <section id="inputs" hidden>
+          <h2>Recorded input</h2>
+          <div id="actual"></div>
+          <div id="editor" hidden>
+            <hr>
+            <h2>Constant input</h2>
+            <p id="next-run"></p>
+            <form id="controls">
+              <div id="fields"></div>
+              <div class="row">
+                <button type="submit" id="apply" class="primary" data-icon="play">Run simulation</button>
+                <button type="button" id="reset" class="outline" data-icon="reset">Original</button>
+              </div>
+            </form>
+            <button id="import" data-icon="upload">Import actions</button>
+            <input id="file" type="file" accept=".json,application/json" hidden>
+            <p id="error" role="alert" hidden></p>
+          </div>
+        </section>
+      </aside>
     </div>
-    <div class="block">
-      <div class="row"><h2>Sensors</h2><span id="reward"></span></div>
-      <div id="sensors"></div>
-      <canvas id="chart" aria-label="Selected sensor over time"></canvas>
-      <div id="target"></div>
-    </div>
-    <div class="block">
-      <h2>Contact forces</h2>
-      <div id="forces"></div>
-    </div>
-    <div class="block">
-      <h2>Controls</h2>
-      <div id="controls"></div>
-      <div class="row" id="buttons"><button id="apply">Run constant input</button><button id="reset">Original</button></div>
-    </div>
-  </aside>
-</main>
-<script id="data" type="application/json">/* DATA */</script>
-<script>/* VIEWER */</script>
+    <p class="caption" id="caption"></p>
+  </main>
+  <noscript>Enable JavaScript to inspect this simulation.</noscript>
+  <script id="data" type="application/json">/* DATA */</script>
+  <script>/* VIEWER */</script>
 </body>
 </html>

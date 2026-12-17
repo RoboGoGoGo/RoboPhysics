@@ -1,0 +1,588 @@
+"use strict";
+
+// All preview geometry is local. The illustrated housings provide context only.
+// The collision mode uses exclusively the meshes sampled by WorldCamera.
+const Studio = (() => {
+  const catalog = {
+    gripper: ["Parallel gripper", "Manipulation", -1.0, 0.52],
+    door: ["Spring door", "Mechanisms", -1.06, 0.41],
+    station: ["Filling station", "Fluid systems", -1.04, 0.42],
+    drawer: ["Sliding drawer", "Mechanisms", -2.3, 0.52],
+    button: ["Spring button", "Mechanisms", -1.96, 0.47],
+    push: ["Ball pusher", "Manipulation", -0.98, 0.47],
+  };
+  const palette = ["#3281db", "#ed9750", "#26a89b", "#926fe2", "#d76e88", "#526882"];
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const sub = (a, b) => a.map((v, i) => v - b[i]);
+  const mul = (a, s) => a.map((v) => v * s);
+  const add = (a, b) => a.map((v, i) => v + b[i]);
+  const unit = (a) => mul(a, 1 / (Math.hypot(...a) || 1));
+  const cross = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b * d];
+  const fixed = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const translate = (p, pose) => [3, 6, 9].map((i, k) => pose[k] + dot(pose.slice(i, i + 3), p));
+  const rgb = (hex) => hex.match(/[a-f0-9]{2}/gi).map((n) => parseInt(n, 16) / 255);
+
+  // Dimensions below are millimetres in each recorded link's neutral frame.
+  function housing(example) {
+    const parts = [];
+    const dark = "#27384a",
+      trim = "#415569",
+      pad = "#162834",
+      rail = "#aebdcb",
+      white = "#e0e8ee";
+    const blue = "#2972c7",
+      teal = "#2f9c9c",
+      orange = "#f39936",
+      yellow = "#ffc551";
+    const f = "fixture.0",
+      g = "fixture.1",
+      tip = "probe.0";
+    function box(color, x, y, z, w, d, h, r = 1, link = null) {
+      parts.push({ color, position: [x, y, z], size: [w, d, h], r, link });
+    }
+    function cyl(color, x, y, z, r, length, axis = 2, link = null, signal = "") {
+      parts.push({ color, position: [x, y, z], size: [r, length], axis, link, signal });
+    }
+    function ball(color, x, y, z, r, link) {
+      parts.push({ color, position: [x, y, z], size: [r], link });
+    }
+    function screw(x, y, z, r = 3, link = null) {
+      cyl(dark, x, y, z, r, 1.5, 2, link);
+      box(rail, x, y, z + 0.9, r * 1.25, r * 0.25, 0.4, 0, link);
+    }
+    if (example === "gripper") {
+      box(dark, 0, 0, -17, 219, 105, 27, 6);
+      box(trim, 0, 0, -4, 218, 106, 8, 3);
+      box(rail, 0, 0, 0, 118, 82, 1, 0);
+      for (const s of [-1, 1]) {
+        const link = s === -1 ? f : g;
+        box(pad, 0, s * 40, 2, 172, 7, 5, 1);
+        box(rail, 0, s * 40, 4, 174, 3, 4, 1);
+        box(dark, 95 * s, 0, 5, 18, 99, 15, 3);
+        for (const y of [-39, 39]) screw(95 * s, y, 13);
+        box(blue, 76 * s, 0, 12, 30, 88, 15, 2.5, link);
+        box(blue, 71 * s, 0, 38, 19, 75, 52, 3, link);
+        box(trim, 84 * s, 0, 34, 9, 65, 37, 2, link);
+        box(pad, 62 * s, 0, 34, 4, 70, 58, 0.8, link);
+        for (const y of [-26, 26]) screw(71 * s, y, 64, 3, link);
+        for (const y of [-18, -9, 0, 9, 18]) box(trim, 59.9 * s, y, 34, 0.35, 2, 53, 0.1, link);
+      }
+      ball(orange, 0, 0, 0, 25, "body.0");
+      box(teal, -59, -53, -16, 36, 2, 5, 0.7);
+      for (let i = 0; i < 5; i++) box(pad, 54 + 7 * i, -53, -17, 3, 1, 9, 0.4);
+    } else if (example === "door") {
+      box(dark, 105, 44, -2, 270, 290, 12, 4);
+      box(rail, 105, 44, 5, 267, 287, 4, 2);
+      box(trim, -9, 0, 105, 30, 34, 201, 3);
+      box(teal, 110, 0, 100, 220, 20, 180, 3, f);
+      for (const s of [-1, 1]) {
+        box("#26717b", 113, s * 11, 100, 176, 4, 150, 2, f);
+        box("#77b8be", 113, s * 14, 130, 155, 3, 70, 2, f);
+        box(teal, 113, s * 14, 55, 155, 3, 44, 2, f);
+        cyl(dark, 197, s * 17, 91, 8, 7, 1, f);
+        box(yellow, 183, s * 21, 91, 39, 7, 8, 2, f);
+      }
+      for (const z of [40, 160]) {
+        cyl(dark, 0, 0, z, 14, 47);
+        cyl(orange, 0, 0, z, 15, 22, 2, f);
+      }
+      box(dark, 80, 0, -85, 166, 15, 12, 2, tip);
+      cyl(rail, 160, 0, -46, 7, 78, 2, tip);
+      ball(orange, 160, 0, 0, 20, tip);
+      for (const x of [-12, 222]) for (const y of [-86, 176]) screw(x, y, 8, 5);
+    } else if (example === "drawer") {
+      box(dark, 207, 0, -7, 482, 380, 18, 6);
+      box(trim, 337, 0, 12, 210, 354, 20, 4);
+      box(trim, 438, 0, 98, 14, 354, 168, 3);
+      for (const s of [-1, 1]) {
+        box(blue, 334, s * 170, 98, 218, 15, 168, 4);
+        box(rail, 292, s * 159, 81, 295, 7, 16, 1);
+        box("#b97642", 180, s * 143, 83, 196, 11, 99, 2, f);
+        box(dark, 181, s * 151, 80, 188, 6, 13, 1, f);
+      }
+      box("#f6bb77", 183, 0, 37, 190, 282, 12, 2, f);
+      box("#cf8e51", 277, 0, 83, 12, 290, 99, 1, f);
+      box("#df9955", 80, 0, 90, 20, 300, 140, 4, f);
+      for (const s of [-1, 1]) box(trim, 60, s * 58, 119, 22, 9, 12, 1, f);
+      box(dark, 46, 0, 119, 10, 128, 13, 2, f);
+      cyl(rail, -10, 0, 0, 7, 20, 0, tip, "rod");
+      ball(orange, 0, 0, 0, 20, tip);
+      box(trim, -5, 0, 44, 48, 63, 86, 4);
+      cyl(blue, -9, 0, 90, 14, 40, 0);
+      for (const y of [-170, 170]) screw(-15, y, 3, 5);
+    } else if (example === "button") {
+      box(dark, 50, 0, 0, 220, 106, 13, 4);
+      box(rail, 50, 0, 8, 216, 102, 5, 2);
+      box("#e4bd57", 119, 0, 41, 65, 83, 63, 5);
+      box(yellow, 119, 0, 74, 68, 86, 8, 2);
+      for (const x of [94, 143]) for (const y of [-33, 33]) screw(x, y, 78);
+      cyl(dark, 85, 0, 45, 28, 11, 0);
+      cyl(rail, 78, 0, 45, 23, 6, 0);
+      cyl(trim, 71, 0, 45, 10, 30, 0, f);
+      cyl("#be3944", 58, 0, 45, 22, 12, 0, f);
+      cyl("#f84946", 52, 0, 45, 21, 6, 0, f);
+      cyl(dark, 118, 0, 81, 8, 6);
+      cyl("#4c5d6c", 118, 0, 85, 6, 5, 2, null, "pressed");
+      box(trim, -34, 0, 34, 33, 54, 49, 3);
+      cyl(blue, -32, 0, 45, 18, 44, 0);
+      cyl(rail, -12, 0, 0, 6, 24, 0, tip, "rod");
+      ball(orange, 0, 0, 0, 12, tip);
+      for (const y of [-40, 40]) screw(-47, y, 11);
+    } else if (example === "push") {
+      box(dark, 197, 0, -17, 622, 189, 27, 6);
+      box(rail, 197, 0, -3, 618, 185, 6, 2);
+      for (const s of [-1, 1]) {
+        box(trim, 194, 78 * s, 6, 600, 15, 12, 3);
+        for (let i = 0; i <= 20; i++) box(white, i * 20, 54 * s, 0.5, 1.7, i % 5 ? 8 : 19, 1, 0);
+      }
+      box(teal, 220, 0, 0.15, 40, 90, 0.3, 0);
+      box(pad, -79, 0, 20, 57, 97, 39, 3);
+      cyl(blue, -73, 0, 25, 26, 94, 0);
+      cyl(rail, -20, 0, 0, 9, 40, 0, tip, "rod");
+      ball(teal, 0, 0, 0, 20, tip);
+      ball(orange, 0, 0, 0, 25, "body.0");
+      for (const y of [-78, 78]) for (const x of [-85, 477]) screw(x, y, 13, 6);
+    } else if (example === "station") {
+      box(dark, -118, 0, -49, 580, 354, 46, 10);
+      box(rail, -118, 0, -26, 574, 350, 11, 4);
+      box(trim, -283, 38, 63, 161, 176, 168, 8);
+      cyl(blue, -300, 0, 160, 70, 159);
+      for (let i = 0; i < 6; i++) cyl(trim, -300, 0, 100 + i * 21, 73, 7);
+      cyl(rail, -300, 0, 247, 58, 23);
+      cyl(dark, -300, 0, 267, 38, 22, 2, "fixture.2");
+      box(orange, -300, 0, 280, 65, 10, 4, 1, "fixture.2");
+      cyl(rail, 0, 119, 147, 21, 330);
+      cyl(teal, 0, 119, 34, 36, 108);
+      cyl(rail, 0, 58, 310, 21, 163, 1);
+      cyl(trim, 0, 0, 324, 35, 112);
+      cyl(rail, 0, 0, 254, 17, 48);
+      cyl(trim, 0, 0, 230, 21, 16);
+      cyl(blue, 0, 0, 400, 32, 35);
+      box(teal, 43, 0, 400, 90, 17, 18, 3, f);
+      ball(teal, 85, 0, 400, 12, f);
+      for (const s of [-1, 1]) {
+        const link = s === -1 ? "probe.0" : "probe.1";
+        ball(orange, 81.2036, 25.1192 * s, 0, 12, link);
+        cyl(dark, 81.2036, 25.1192 * s, 17, 6, 34, 2, link);
+      }
+      box(orange, 81.2036, 0, 34, 16, 62, 11, 3, tip);
+      box(trim, 0, 0, 0, 200, 200, 20, 4, g);
+      cyl(rail, 0, 0, 14, 52, 8, 2, g);
+      cyl("#3598d9", 0, 0, 18, 39.9, 1, 2, g, "volume_ml");
+      for (let i = 0; i < 4; i++)
+        cyl(white, 42 * Math.cos((i * Math.PI) / 2), 42 * Math.sin((i * Math.PI) / 2), 48, 2, 60, 2, g);
+      for (let i = 0; i < 32; i++) {
+        const a = (i * Math.PI) / 16;
+        cyl(rail, 42 * Math.cos(a), 42 * Math.sin(a), 79, 4.5, 5, 2, g);
+      }
+      for (const x of [-378, 139]) for (const y of [-146, 146]) screw(x, y, -19, 7);
+    }
+    return parts;
+  }
+
+  // Interleaved positions and normals. Material geometry is a display layer
+  // and is never sent to a solver, an action endpoint or a sensor pipeline.
+  function solid(part) {
+    const vertices = [];
+    const p = mul(part.position, 0.001),
+      s = mul(part.size, 0.001);
+    const orient = (v) => (part.axis === 0 ? [v[2], v[0], v[1]] : part.axis === 1 ? [v[1], v[2], v[0]] : v);
+    const vertex = (xyz, n) => [...add(p, orient(xyz)), ...orient(n)];
+    const quad = (a, b, c, d) => vertices.push(...a, ...b, ...c, ...a, ...c, ...d);
+    if (s.length === 3) {
+      const half = mul(s, 0.5);
+      const radius = Math.min(part.r * 0.001, ...half.map((v) => v * 0.99));
+      const inside = half.map((v) => v - radius);
+      const edge = (i) => (radius ? [-half[i], -inside[i], inside[i], half[i]] : [-half[i], half[i]]);
+      for (let k = 0; k < 3; k++)
+        for (const sign of [-1, 1]) {
+          const u = (k + 1) % 3,
+            v = (k + 2) % 3;
+          const grid = edge(u).map((x) =>
+            edge(v).map((y) => {
+              const pos = [0, 0, 0],
+                normal = [0, 0, 0];
+              pos[k] = sign * half[k];
+              pos[u] = x;
+              pos[v] = y;
+              normal[k] = sign;
+              if (!radius) return vertex(pos, normal);
+              const core = pos.map((a, i) => clamp(a, -inside[i], inside[i]));
+              const n = unit(sub(pos, core));
+              return vertex(add(core, mul(n, radius)), n);
+            }),
+          );
+          for (let i = 1; i < grid.length; i++)
+            for (let j = 1; j < grid.length; j++)
+              quad(grid[i - 1][j - 1], grid[i][j - 1], grid[i][j], grid[i - 1][j]);
+        }
+    } else {
+      const sphere = s.length === 1;
+      const r = s[0],
+        h = s[1] / 2,
+        b = Math.min(r * 0.07, h * 0.18);
+      const profile = sphere
+        ? Array.from({ length: 21 }, (_, i) => [
+            r * Math.sin((i * Math.PI) / 20),
+            -r * Math.cos((i * Math.PI) / 20),
+          ])
+        : [
+            [0, -h],
+            [r - b, -h],
+            [r, -h + b],
+            [r, h - b],
+            [r - b, h],
+            [0, h],
+          ];
+      const sides = r < 0.005 ? 14 : 36;
+      for (let j = 1; j < profile.length; j++) {
+        const [a, z] = profile[j - 1],
+          [b, h] = profile[j];
+        const n = unit([h - z, 0, a - b]);
+        const at = (k, d, height) => {
+          const x = Math.cos((k * 2 * Math.PI) / sides),
+            y = Math.sin((k * 2 * Math.PI) / sides);
+          const pos = [x * d, y * d, height];
+          return vertex(pos, sphere ? unit(pos) : [x * n[0], y * n[0], n[2]]);
+        };
+        for (let k = 0; k < sides; k++) quad(at(k, a, z), at(k + 1, a, z), at(k + 1, b, h), at(k, b, h));
+      }
+    }
+    return vertices;
+  }
+
+  function collisions(mesh) {
+    const vertices = [];
+    for (let i = 0; i < mesh.faces.length; i += 3) {
+      const [a, b, c] = mesh.faces.slice(i, i + 3).map((k) => mesh.xyz.slice(k * 3, k * 3 + 3));
+      const normal = unit(cross(sub(b, a), sub(c, a)));
+      for (const p of [a, b, c]) vertices.push(...p, ...normal);
+    }
+    return vertices;
+  }
+
+  function program(gl) {
+    const prog = gl.createProgram();
+    function shader(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+      gl.attachShader(prog, s);
+      gl.deleteShader(s);
+    }
+    shader(
+      gl.VERTEX_SHADER,
+      `#version 300 es
+      layout(location=0) in vec3 xyz;
+      layout(location=1) in vec3 normal;
+      uniform mat3 rotation, projection;
+      uniform vec3 offset;
+      uniform float fill;
+      out vec3 n;
+      void main(){
+        vec3 local=xyz;
+        if (fill>=0.) local.z=.018+(xyz.z-.0175)*fill;
+        gl_Position=vec4(projection*(rotation*local+offset),1.);
+        n=rotation*normal;
+      }`,
+    );
+    shader(
+      gl.FRAGMENT_SHADER,
+      `#version 300 es
+      precision highp float;
+      in vec3 n;
+      uniform vec3 color,eye;
+      out vec4 pixel;
+      void main(){
+        vec3 N=normalize(n);
+        if(dot(N,eye)<0.)N=-N;
+        vec3 light=normalize(vec3(-.38,-.58,1.));
+        float l=.68+.11*N.z+.35*max(0.,dot(N,light))+.04*N.x;
+        float spec=.17*pow(max(0.,dot(normalize(eye+light),N)),25.);
+        float rim=pow(1.-max(dot(N,eye),0.),3.)*.085;
+        pixel=vec4(color*l+vec3(spec+rim+.017),1.);
+      }`,
+    );
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(prog));
+    gl.useProgram(prog);
+    gl.enable(gl.DEPTH_TEST);
+    return prog;
+  }
+  function bounds(vertices) {
+    const lo = [Infinity, Infinity, Infinity],
+      hi = mul(lo, -1);
+    for (let i = 0; i < vertices.length; i += 6)
+      for (let j = 0; j < 3; j++) {
+        lo[j] = Math.min(lo[j], vertices[i + j]);
+        hi[j] = Math.max(hi[j], vertices[i + j]);
+      }
+    return { mid: mul(add(hi, lo), 0.5), half: mul(sub(hi, lo), 0.5) };
+  }
+  const mat = (x, y, z) => [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+
+  function displayPose(part, frame) {
+    const pose = frame.poses[part.id] || fixed;
+    if (part.signal !== "rod") return pose;
+    // These three prismatic probes slide on world X. The decorative rod
+    // ends at the probe origin and telescopes from a fixed housing.
+    const rod = pose.slice();
+    rod[3] = 1 + pose[0] / (part.half[0] * 2);
+    return rod;
+  }
+  class View {
+    constructor(canvas, base) {
+      this.canvas = canvas;
+      this.base = base;
+      const gl = canvas.getContext("webgl2", { antialias: true, alpha: true });
+      this.gl = gl;
+      if (gl) {
+        this.program = program(gl);
+        this.buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+        for (let i = 0; i < 2; i++) {
+          gl.enableVertexAttribArray(i);
+          gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12);
+        }
+      } else this.fallback = canvas.getContext("2d");
+    }
+
+    model(data, mode = "illustrated") {
+      this.data = data;
+      const skin = mode === "illustrated" ? housing(data.example) : [];
+      const all = [];
+      function piece(verts, name, color, signal) {
+        const start = all.length / 6;
+        for (const n of verts) all.push(n);
+        const id = name ? data.mesh.findIndex((m) => m.name === name) : -1;
+        if (name && id < 0) throw Error("Missing link " + name);
+        return { ...bounds(verts), color: rgb(color), id, start, count: verts.length / 6, signal };
+      }
+      this.parts = skin.length
+        ? skin.map((p) => piece(solid(p), p.link, p.color, p.signal))
+        : data.mesh.map((m, i) => piece(collisions(m), m.name, palette[i % palette.length]));
+      if (this.gl) this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(all), this.gl.STATIC_DRAW);
+      else this.vertices = all;
+      // Use the swept bounds, so the camera stays still while the robot moves.
+      const lo = [Infinity, Infinity, Infinity],
+        hi = mul(lo, -1);
+      for (const p of this.parts)
+        for (const f of p.id < 0 ? [data.frames[0]] : data.frames) {
+          const pose = displayPose(p, f),
+            xyz = translate(p.mid, pose);
+          for (let i = 0; i < 3; i++) {
+            const r = dot(p.half, pose.slice(3 + i * 3, 6 + i * 3).map(Math.abs));
+            lo[i] = Math.min(lo[i], xyz[i] - r);
+            hi[i] = Math.max(hi[i], xyz[i] + r);
+          }
+        }
+      this.center = mul(add(lo, hi), 0.5);
+      this.half = mul(sub(hi, lo), 0.5);
+      this.floor = skin.length ? lo[2] : (data.floor ?? lo[2]);
+      this.radius = Math.max(0.001, Math.hypot(...this.half));
+      this.home();
+    }
+    home() {
+      const info = catalog[this.data.example];
+      this.yaw = info?.[2] ?? -1.08;
+      this.pitch = info?.[3] ?? 0.54;
+      this.zoom = 1;
+    }
+    project(p) {
+      const d = sub(p, this.center);
+      return [
+        this.canvas.width / 2 + this.scale * dot(this.right, d),
+        this.canvas.height / 2 - this.scale * dot(this.up, d),
+      ];
+    }
+    draw(f, options = {}) {
+      const { gl, canvas } = this;
+      const w = canvas.width,
+        h = canvas.height;
+      const a = Math.cos(this.yaw),
+        b = Math.sin(this.yaw),
+        c = Math.cos(this.pitch),
+        s = Math.sin(this.pitch);
+      const right = (this.right = [-b, a, 0]),
+        up = (this.up = [-s * a, -s * b, c]),
+        eye = (this.eye = [c * a, c * b, s]);
+      const extent = (axis) => Math.max(0.0001, dot(this.half, axis.map(Math.abs)));
+      const scale = (this.scale =
+        this.zoom *
+        Math.min(
+          (w * (!options.preview && w / h < 1.3 ? 0.375 : 0.435)) / extent(right),
+          (h * (options.preview ? 0.403 : 0.36)) / extent(up),
+        ));
+      if (this.base) this.ground(options);
+      let loc;
+      if (gl) {
+        gl.viewport(0, 0, w, h);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        loc = (name) => gl.getUniformLocation(this.program, name);
+        gl.uniformMatrix3fv(
+          loc("projection"),
+          false,
+          mat(mul(right, (2 * scale) / w), mul(up, (2 * scale) / h), mul(eye, -0.6 / this.radius)),
+        );
+        gl.uniform3fv(loc("eye"), eye);
+      }
+      const faces = [];
+      for (const part of this.parts) {
+        const pose = displayPose(part, f);
+        const value = f.state[this.data.names.indexOf(part.signal)];
+        // The filling station has a 0.005 m² cup. One mL adds 0.2 mm of height.
+        const fill = part.signal === "volume_ml" ? clamp(value * 0.2, 0, 60) : -1;
+        if (fill === 0) continue;
+        let color = part.signal === "pressed" && value ? rgb("#42de9a") : part.color;
+        if (options.muted?.has(part.id)) continue;
+        if (options.focus != null && part.id !== options.focus) color = color.map((x) => 0.64 + 0.3 * x);
+        if (gl) {
+          gl.uniformMatrix3fv(
+            loc("rotation"),
+            false,
+            mat(pose.slice(3, 6), pose.slice(6, 9), pose.slice(9, 12)),
+          );
+          gl.uniform3fv(loc("offset"), sub(pose.slice(0, 3), this.center));
+          gl.uniform3fv(loc("color"), color);
+          gl.uniform1f(loc("fill"), fill);
+          gl.drawArrays(gl.TRIANGLES, part.start, part.count);
+        } else {
+          for (let i = part.start * 6; i < (part.start + part.count) * 6; i += 18) {
+            const tri = [i, i + 6, i + 12].map((j) => {
+              const local = this.vertices.slice(j, j + 3);
+              if (fill >= 0) local[2] = 0.018 + (local[2] - 0.0175) * fill;
+              return translate(local, pose);
+            });
+            const n = unit(cross(sub(tri[1], tri[0]), sub(tri[2], tri[0])));
+            const light = 0.68 + 0.34 * Math.abs(dot(n, [-0.32, -0.55, 0.79]));
+            faces.push([
+              dot(eye, add(tri[0], add(tri[1], tri[2]))),
+              tri,
+              "rgb(" + color.map((x) => Math.round(light * x * 255)).join(",") + ")",
+            ]);
+          }
+        }
+      }
+      if (!gl) {
+        const ctx = this.fallback;
+        ctx.clearRect(0, 0, w, h);
+        for (const [, tri, style] of faces.sort((a, b) => a[0] - b[0])) {
+          ctx.fillStyle = ctx.strokeStyle = style;
+          ctx.lineWidth = 0.65;
+          ctx.beginPath();
+          for (const v of tri) ctx.lineTo(...this.project(v));
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+    }
+    ground(options) {
+      const c = this.base.getContext("2d"),
+        w = c.canvas.width,
+        h = c.canvas.height;
+      c.clearRect(0, 0, w, h);
+      const gap = 10 ** Math.floor(Math.log10(this.radius)) * 0.5;
+      if (options.grid) {
+        c.lineWidth = Math.max(1, w / 1400);
+        for (let i = -42; i <= 42; i++) {
+          c.strokeStyle = i % 5 ? "#3e5c7815" : "#3e5c7829";
+          c.beginPath();
+          for (let j = 0; j < 2; j++) {
+            const p = [...this.center];
+            p[2] = this.floor;
+            p[j] += gap * i;
+            p[1 - j] -= gap * 42;
+            c.moveTo(...this.project(p));
+            p[1 - j] += gap * 84;
+            c.lineTo(...this.project(p));
+          }
+          c.stroke();
+        }
+      }
+      const [x, y] = this.project([this.center[0], this.center[1], this.floor]);
+      const r = this.scale * Math.hypot(this.half[0], this.half[1]) * 1.32;
+      c.save();
+      c.translate(x, y);
+      c.scale(1, Math.max(0.15, Math.sin(this.pitch)));
+      const grad = c.createRadialGradient(0, 0, 0, 0, 0, r);
+      grad.addColorStop(0, "#27364c4d");
+      grad.addColorStop(0.6, "#27364c1f");
+      grad.addColorStop(1, "#27364c00");
+      c.fillStyle = grad;
+      c.fillRect(-r, -r, 2 * r, 2 * r);
+      c.restore();
+    }
+  }
+  return { View, catalog, palette, clamp, dot, mul };
+})();
+
+// Shared controls use inline vector icons so exports also work offline.
+const UI = (() => {
+  const paths = {
+    save: "M6 3h12v18l-6-4-6 4Z",
+    search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6",
+    list: "M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1",
+    grid: "M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7Z",
+    chevron: "m6 9 6 6 6-6",
+    sort: "M3 6h14M3 12h10M3 18h6m9-8v10m-4-4 4 4 4-4",
+    cube: "m12 2 9 5v10l-9 5-9-5V7Zm0 10 9-5m-9 5L3 7m9 5v10",
+    clamp: "M5 4h14v4H5zm7 0V1m-6 7-3 6 4 7m11-13 3 6-4 7m-9-5a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
+    settings:
+      "M3 7h8m4 0h6M3 17h3m4 0h11m-10-10a2 2 0 1 1 4 0 2 2 0 1 1-4 0m-5 10a2 2 0 1 1 4 0 2 2 0 1 1-4 0",
+    water: "M12 2c-3 4-7 8-7 12a7 7 0 1 0 14 0c0-4-4-8-7-12zm-3 12a3 3 0 0 0 3 3",
+    clock: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m9-5v6l4 2",
+    arrow: "M5 12h14m-6-6 6 6-6 6",
+    back: "M20 12H4m7-7-7 7 7 7",
+    download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+    reset: "M3 11a9 9 0 1 1 2 7M3 4v7h7",
+    play: "M6 4v16l13-8z",
+    pause: "M6 5h4v14H6zm8 0h4v14h-4z",
+    next: "M18 5v14M5 5l9 7-9 7z",
+    prev: "M6 5v14m13-14-9 7 9 7z",
+    plus: "M4 12h16m-8-8v16",
+    minus: "M4 12h16",
+    full: "M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6",
+    focus: "M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
+    force: "m13 2-9 12h7l-1 8 10-13h-8z",
+    pulse: "M2 12h5l3-8 4 16 3-8h5",
+    layers: "m12 2 10 5-10 5L2 7zm-10 10 10 5 10-5M2 17l10 5 10-5",
+    upload: "M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4",
+    copy: "M8 8h12v13H8zm-4 8H3V3h12v1",
+    camera: "M3 7h4l2-3h6l2 3h4v13H3zm5 6a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
+  };
+  function icon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    for (const [k, v] of Object.entries({
+      viewBox: "0 0 24 24",
+      stroke: "currentColor",
+      fill: ["play", "pause"].includes(name) ? "currentColor" : "none",
+      "stroke-linejoin": "round",
+      "stroke-linecap": "round",
+      "stroke-width": 1.7,
+      "aria-hidden": true,
+    }))
+      svg.setAttribute(k, v);
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", paths[name] || paths.cube);
+    svg.append(path);
+    return svg;
+  }
+  document.querySelectorAll("[data-icon]").forEach((el) => el.prepend(icon(el.dataset.icon)));
+  const key = "robophysics.saved.v1";
+  const saved = new Set();
+  try {
+    for (const id of JSON.parse(localStorage.getItem(key) || "[]"))
+      if (typeof id === "string" && Object.hasOwn(Studio.catalog, id)) saved.add(id);
+  } catch {}
+  function bookmark(id) {
+    if (saved.has(id)) saved.delete(id);
+    else saved.add(id);
+    try {
+      localStorage.setItem(key, JSON.stringify([...saved]));
+    } catch {}
+  }
+  return { icon, saved, bookmark };
+})();

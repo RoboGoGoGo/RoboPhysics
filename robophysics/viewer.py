@@ -3,6 +3,7 @@
 import argparse
 import json
 import webbrowser
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -74,6 +75,10 @@ def _demo(name, batch, steps):
 
 def record(task="door", actions=None, *, seed=0):
     """Run a scene with one action vector per control interval, including frame zero."""
+    return _trajectory(task, actions, seed, preview=False)
+
+
+def _trajectory(task, actions, seed, *, preview):
     env = make(task, seed=seed)
     batch = env.batch
     world = batch.world
@@ -91,10 +96,12 @@ def record(task="door", actions=None, *, seed=0):
         raise ValueError("Provide one action vector per step within the task horizon")
     state, info = env.reset()
     frames = [_sample(camera, state, None, info, None)]
-    for action in controls:
+    for action in controls[:0] if preview else controls:
         state, reward, _, _, info = env.step(action)
         frames.append(_sample(camera, state, reward, info, action.tolist()))
     return {
+        "example": task if isinstance(task, str) else None,
+        "steps": env.config.max_steps,
         "task": env.config.task,
         "instruction": env.config.instruction,
         "hz": env.config.control_hz,
@@ -117,20 +124,31 @@ def _json(data):
     return json.dumps(data, allow_nan=False, separators=(",", ":"))
 
 
-def _page(data, scenes=()):
+def _html(template, script, data):
     root = files("robophysics").joinpath("viewer_data")
 
     def read(name):
         return root.joinpath(name).read_text(encoding="utf-8")
 
     # Embedded task names, instructions and labels are data even when the task is external.
-    payload = _json({"run": data, "scenes": scenes}).replace("<", "\\u003c")
+    payload = _json(data).replace("<", "\\u003c")
     return (
-        read("index.html")
+        read(template)
         .replace("/* STYLE */", read("style.css"))
-        .replace("/* VIEWER */", read("view.js"))
+        .replace("/* VIEWER */", read("graphics.js") + "\n" + read(script))
         .replace("/* DATA */", payload)
     )
+
+
+def _page(data, scenes=()):
+    return _html("index.html", "view.js", {"run": data, "scenes": scenes})
+
+
+def _library(seed):
+    # Each illustration starts at a real reset. No default run is simulated
+    # until someone chooses an experiment.
+    previews = [_trajectory(name, None, seed, preview=True) for name in EXAMPLES]
+    return _html("library.html", "library.js", previews)
 
 
 def export(path, task="door", actions=None, *, seed=0):
@@ -141,11 +159,23 @@ def export(path, task="door", actions=None, *, seed=0):
 
 
 def _server(task, actions, seed, port, *, identity=None):
-    initial = record(task, actions, seed=seed)
     choices = {name: name for name in EXAMPLES} if isinstance(task, str) else {"custom": task}
-    page = _page(initial, list(choices)).encode()
-
     simulation = Lock()
+    studio = identity is not None and isinstance(task, str)
+
+    @lru_cache(maxsize=len(choices) + 2)
+    def page_for(path):
+        with simulation:
+            if path == "/library" or (path == "/" and studio):
+                return _library(seed).encode()
+            if path == "/":
+                data = record(task, actions, seed=seed)
+            else:
+                data = record(choices[path.removeprefix("/scene/")], seed=seed)
+            return _page(data, list(choices)).encode()
+
+    # Preserve eager action and custom task validation on the CLI.
+    page_for("/")
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, body, mime):
@@ -153,6 +183,7 @@ def _server(task, actions, seed, port, *, identity=None):
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.end_headers()
             self.wfile.write(body)
@@ -168,9 +199,13 @@ def _server(task, actions, seed, port, *, identity=None):
                 return self.send_error(404)
             if self.path == "/api/app" and identity is not None:
                 return self._send(_json(identity).encode(), "application/json")
-            if self.path != "/":
-                return self.send_error(404)
-            self._send(page, "text/html")
+            path = self.path.partition("?")[0]
+            if path == "/" or (
+                isinstance(task, str)
+                and (path == "/library" or path in {f"/scene/{k}" for k in choices})
+            ):
+                return self._send(page_for(path), "text/html")
+            self.send_error(404)
 
         def do_POST(self):
             host = self._host()
