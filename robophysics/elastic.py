@@ -209,6 +209,7 @@ class SoftBody:
         self.pinned = np.zeros(len(x), bool)
         self.targets = x.copy()
         self.reaction = np.zeros_like(x)
+        self.liquid_impulses = np.zeros_like(x)
         self.plane_impulses = np.empty((0, 3))
 
     @classmethod
@@ -352,6 +353,7 @@ class SoftBody:
         if self.branches:
             self._history_update(F, F, duration)
         self.plane_impulses = np.empty((0, 3))
+        self.liquid_impulses.fill(0)
         self.reaction[:] = impulse
         return impulse.copy()
 
@@ -365,13 +367,17 @@ class SoftBody:
         friction=0.5,
         planes=(),
         iterations=12,
+        liquid=None,
+        tank_origin=(0.0, 0.0, 0.0),
         _constraints=None,
     ):
-        """Advance once. Return total external constraint impulse per node in N s.
+        """Advance once. Return support and dry contact impulses per node in N s.
 
         Optional Plane objects apply unilateral contact and Coulomb friction.
         plane_impulses holds the reaction on each, followed by the optional
-        floor. Driven nodes override plane contact.
+        floor. Driven nodes override plane contact. An optional particle
+        liquid advances once. liquid_impulses records its load on each node,
+        including pinned nodes. Place water outside the solid at reset.
         """
         if (
             not 0 < dt <= self.max_dt
@@ -388,7 +394,28 @@ class SoftBody:
         force = self._forces(F)
         if forces is not None:
             force += _array(forces, self.rest.shape)
-        free = self.v + dt * (_array(gravity, (3,)) + force / self.mass[:, None])
+        g = _array(gravity, (3,))
+        free = self.v + dt * (g + force / self.mass[:, None])
+        if liquid is not None:
+            from ._wet_sheet import exchange
+
+            velocity = free.copy()
+            ids = self.pinned
+            velocity[ids] = (self.targets[ids] - self.x[ids]) / dt
+            wet, reaction = exchange(
+                liquid,
+                dt,
+                g,
+                _array(tank_origin, (3,)),
+                _constraints,
+                self.x,
+                self.surface[0],
+                velocity,
+                np.where(ids, 0.0, 1 / self.mass),
+            )
+            # Include the fluid load even on driven vertices. Their supports
+            # supply the opposite impulse when imposing the prescribed motion.
+            free += wet / self.mass[:, None]
         if not planes and _constraints is None:
             # Retain the floor-only integrator and the same arithmetic as CUDA.
             v = free.copy()
@@ -415,6 +442,11 @@ class SoftBody:
         self.material.stress(next_F)
         if self.branches:
             self._history_update(F, next_F, dt)
+        if liquid is not None:
+            liquid._commit(reaction, np.empty((0, 6)))
+            self.liquid_impulses[:] = wet
+        else:
+            self.liquid_impulses.fill(0)
         self.plane_impulses = plane_impulses
         self.reaction[:] = self.mass[:, None] * (v - free)
         self.x[:], self.v[:] = x, v

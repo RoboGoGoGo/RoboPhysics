@@ -239,19 +239,15 @@ class Sheet:
             raise ValueError("Invalid pin target")
         v[self.pinned] = (self.targets[self.pinned] - self.x[self.pinned]) / dt
         if liquid is not None:
-            from ._wet_sheet import Membrane
+            from ._wet_sheet import exchange
             from .arm import _array
 
             if fluid is not None:
                 raise ValueError("Choose either particle liquid or ambient fluid exchange")
             origin = _array(tank_origin, (3,))
-            membrane = Membrane(
-                self.x - origin, self.faces, v, w, m.thickness, np.zeros_like(self.x)
+            wet, reaction = exchange(
+                liquid, dt, g, origin, _constraints, self.x, self.faces, v, w, thickness=m.thickness
             )
-            if _constraints is None:
-                reaction = liquid._advance(dt, g, (), np.empty((0, 0)), membrane=membrane)
-            else:
-                reaction = _constraints.liquid_impulses(liquid, dt, origin, membrane=membrane)
         if fluid is not None:
             area, normals = _geometry(self.x, self.faces)
             centers = self.x[self.faces].mean(axis=1)
@@ -305,7 +301,7 @@ class Sheet:
         self.v[:] = (x - self.x) / dt
         self.x[:] = x
         if liquid is not None:
-            self.liquid_impulses[:] = membrane.impulse
+            self.liquid_impulses[:] = wet
             liquid._commit(reaction, np.empty((0, 6)))
         else:
             self.liquid_impulses.fill(0.0)

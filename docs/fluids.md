@@ -223,6 +223,83 @@ gradient locally. A separate 250-step comparison at 130 µs with 8,192
 particles reproduced all four particle state arrays exactly. Timings
 exclude rigid contacts, flexible surfaces and rendering.
 
+### Water and elastic solids
+
+On CPU, pass a `Liquid` to `SoftBody.step` or `contact.step_elastic`. One
+call advances all participants. The latter also couples the same water
+to an articulated robot's spherical probes. Keep the water points local
+to the tank. Use `tank_origin` for the location of the tank's lower
+corner in world coordinates. The example sends 64 g of water into the
+underside of a free block in zero gravity.
+
+```python
+import numpy as np
+from robophysics.elastic import Elastic, SoftBody
+from robophysics.liquid import Liquid
+
+points = (np.indices((8, 8, 8)).reshape(3, -1).T + 0.5) * 0.005
+water = Liquid(points + [0.08, 0.08, 0.05], 0.005**3, (20, 20, 20), 0.01,
+               tensile_limit=1000)
+water.v[:, 2] = 0.55
+pad = SoftBody.block((0.08, 0.08, 0.02), (4, 4, 2), Elastic(900, 7500, 18000),
+                     origin=(0.06, 0.06, 0.11), split="alternating")
+impulse = np.zeros(3)
+for _ in range(440):
+    support = pad.step(0.000125, liquid=water, gravity=(0, 0, 0))
+    impulse += pad.liquid_impulses.sum(0)
+print(impulse[2] * 1000)  # About 14.34 mN s
+```
+
+`pad.liquid_impulses` holds the water impulse per vertex, in N s. The
+return value and `pad.reaction` give dry contact and support impulses.
+A fixed vertex includes the effect of its water load in the force needed
+to hold it still. The liquid's `boundary_impulses` records direct loads
+on robot probes separately. If the elastic step rejects an inversion,
+the staged water update is discarded along with the solid update.
+
+Each water point uses half its nominal spacing as a contact radius.
+For the nearest triangle, the solver constrains closing speed using the
+remaining gap. Its effective inverse mass sums squared interpolation
+weights divided by mass over the 27 grid nodes and three triangle
+vertices. Pins have zero mobility. Eight alternating sweeps apply equal
+and opposite normal impulses through these same weights. This preserves
+the moment of the impulse, including the affine spin in the liquid.
+The solver reduces small overlaps over two acoustic cell transit times,
+with corrective speed capped at 5% of the numerical sound speed.
+
+Run `python -m benchmarks.wet_elastic` with the `fast` extra. The first
+test weighs a 40 mm water column on a 20 mm viscoelastic pad bonded to a
+base. At 150 µs per step, the table reports the support load after
+subtracting the pad's weight, averaged from 150 to 300 ms. The expected
+water weight is 0.62784 N. Clearance is the minimum vertical distance
+between the lowest particle center and the highest vertex over the run.
+
+| Cells across water | Mean support | Standard deviation | Minimum clearance |
+| ---: | ---: | ---: | ---: |
+| 4 | 0.6273 N | 0.0116 N | 2.01 mm |
+| 6 | 0.6266 N | 0.0159 N | 1.19 mm |
+| 8 | 0.6262 N | 0.0194 N | 0.75 mm |
+
+The second test repeats the impact above at four joint translations
+through a grid cell. Contact began at 36.375 ms in all 24 runs. The
+initial gap divided by approach speed gives 36.364 ms. Peak momentum
+error was below 1.2e-15 N s. The table gives vertical impulse on the pad
+at 55 ms, in mN s. The pad has two elements through its thickness.
+
+| Cells across water | 4 × 4 pad | 8 × 8 pad |
+| ---: | ---: | ---: |
+| 4 | 14.34–14.40 | 14.16–14.20 |
+| 6 | 11.93–11.96 | 11.78–11.81 |
+| 8 | 10.83–10.86 | 10.59–10.61 |
+
+Impact timing was much less sensitive to grid resolution than the
+transmitted load. Refine both meshes and the timestep before interpreting
+forces. These checks use simulated materials and an artificial sound
+speed of 10 m/s. Start with water outside the solid. The method uses one
+closest surface per point, frictionless contact and a separate dry solve.
+It can miss tight gaps and rapidly folding surfaces. It omits absorption,
+adhesion and surface tension.
+
 ### Optional cohesion during expansion
 
 Set `Liquid(..., tensile_limit=100.0)` to allow pressure down to −100 Pa.

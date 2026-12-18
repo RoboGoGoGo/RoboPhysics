@@ -1,4 +1,4 @@
-"""Two-way frictionless sheet boundary on a quadratic APIC grid."""
+"""Frictionless sheets and closed deforming boundaries on a quadratic APIC grid."""
 
 from typing import NamedTuple
 
@@ -8,13 +8,25 @@ from ._backend import njit
 from ._math import _cross, _dot
 
 
-class Membrane(NamedTuple):
+class Surface(NamedTuple):
     x: np.ndarray
     faces: np.ndarray
     velocity: np.ndarray
     inverse: np.ndarray
-    thickness: float
+    thickness: float | None
     impulse: np.ndarray
+
+
+def exchange(
+    liquid, dt, gravity, origin, constraints, x, faces, velocity, inverse, *, thickness=None
+):
+    """Stage a fluid update. A sheet has a thickness and can be wet on either side."""
+    surface = Surface(x - origin, faces, velocity, inverse, thickness, np.zeros_like(x))
+    if constraints is None:
+        reaction = liquid._advance(dt, gravity, (), np.empty((0, 0)), membrane=surface)
+    else:
+        reaction = constraints.liquid_impulses(liquid, dt, origin, membrane=surface)
+    return surface.impulse, reaction
 
 
 @njit(cache=True)
@@ -34,7 +46,7 @@ def project(grid, dx, sheet, offsets):
         raw = _cross(ab, ac)
         length = np.sqrt(_dot(raw, raw))
         if length < 1e-13:
-            raise ValueError("Degenerate sheet face in liquid")
+            raise ValueError("Degenerate surface triangle in liquid")
         # Gradients of the two nonconstant barycentric coordinates.
         du, dv = _cross(ac, raw), _cross(raw, ab)
         lower = np.empty(3, np.int64)

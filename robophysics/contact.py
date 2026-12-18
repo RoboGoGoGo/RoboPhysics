@@ -403,6 +403,8 @@ def step_elastic(
     floor=-np.inf,
     friction=0.5,
     forces=None,
+    liquid=None,
+    tank_origin=(0.0, 0.0, 0.0),
     limits=None,
     frictionloss=None,
 ):
@@ -411,6 +413,8 @@ def step_elastic(
     Contacts index body.surface[0] and report impulses on the solid. The
     opposite impulse acts on the pad through the arm's point Jacobian.
     Input joint arrays are read-only. Start with all pad centers outside.
+    With liquid, the grid exchanges momentum with both the robot and the
+    solid before dry contact. Their water impulses are recorded separately.
     """
     from .elastic import SoftBody
 
@@ -421,6 +425,8 @@ def step_elastic(
         dt,
         gravity=arm.gravity,
         forces=forces,
+        liquid=liquid,
+        tank_origin=tank_origin,
         iterations=iterations,
         planes=planes,
         floor=floor,

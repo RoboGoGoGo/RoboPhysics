@@ -784,7 +784,7 @@ reaction impulse on the tool.
 | `Sheet` | Triangle mesh with stretch and bending constraints | Cloth, permanent folds, layer friction and robot contact. No tearing. |
 | `Current` | Prescribed velocity, drag and buoyancy | Loads on a sheet in moving air or water. |
 | `Fluid` | 3D lattice Boltzmann grid | Single-phase periodic flow with sheet coupling. |
-| `Liquid` | Particle and grid transfers using APIC | Moving free surfaces, pressure, viscosity and moving boundaries. |
+| `Liquid` | Particle and grid transfers using APIC | Moving free surfaces, pressure, viscosity and [loads on elastic solids](docs/fluids.md#water-and-elastic-solids). |
 
 Here a spherical tool moving along positive x meets a small block of
 water. The tool receives a negative x impulse. The check compares it with

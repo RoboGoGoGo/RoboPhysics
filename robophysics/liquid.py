@@ -472,7 +472,9 @@ class Liquid:
         ):
             raise ValueError("Acoustic or viscous timestep limit exceeded")
         self._grid.fill(0.0)
-        offsets = None if membrane is None else np.zeros((*self._grid.shape[:3], 3))
+        offsets = None
+        if membrane is not None and membrane.thickness is not None:
+            offsets = np.zeros((*self._grid.shape[:3], 3))
         retain = np.exp(-dt / self.residual_time) if self.residual_time else 0.0
         initial = None
         if retain:
@@ -494,12 +496,26 @@ class Liquid:
             initial,
         )
         reaction = _project(self._grid, self.dx, dt, g, data, mobility, self.bed_drag, solids)
-        if membrane is not None:
+        if offsets is not None:
             from ._wet_sheet import project
 
             project(self._grid, self.dx, membrane, offsets)
         if retain:
             _subtract_initial(self._grid, initial, retain)
+        if membrane is not None and membrane.thickness is None:
+            from ._wet_elastic import project_solid
+
+            project_solid(
+                self._grid,
+                self.dx,
+                dt,
+                self.volume,
+                self.sound_speed,
+                self.x,
+                self.v,
+                retain,
+                membrane,
+            )
         peak = _gather(
             self._grid,
             self.x,

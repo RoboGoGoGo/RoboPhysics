@@ -77,7 +77,10 @@ simultaneous contacts, small motions relative to the pad and local mesh,
 and check convergence. The solver has no continuous impact detection
 or general rigid mesh collision. The floor and planes constrain the
 solid only. The CUDA integrator supports pins and a floor. The new
-plane and arm contact interfaces run on CPU.
+plane and arm contact interfaces run on CPU. For a submerged pad or a
+water impact, pass `liquid=water` to either CPU interface. See
+[water and elastic solids](fluids.md#water-and-elastic-solids) for the
+separate water impulse, dry reaction and a load refinement study.
 
 ### Stress relaxation and material loss
 
