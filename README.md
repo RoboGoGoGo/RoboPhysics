@@ -55,6 +55,7 @@ Some play in slow motion to make fast contacts and deformations easier to see.
 | Mechanisms | Hinges, slides, gears, racks, springs, latches and lead screws | Travel, speed, load and release conditions |
 | Powered machines | Battery charge, motor load, switches, resistance and heat transfer | Voltage, current, shaft motion and temperature |
 | Water systems | Valve opening, pump drive, supply level and tank mounting | Flow, pressure, water inventory and scale readings |
+| [Pneumatics](docs/pneumatics.md) | Valve opening, wall heat, cylinder loading and stroke | Gas inventory, pressure, temperature, piston motion and end-stop impulses |
 | Deformable materials | Elastic parameters, mesh resolution, sheet stiffness and plastic yield | Displacement, reaction forces, folds and layer contact |
 | Fluids | Flow velocity, viscosity, grid size and moving boundaries | Velocity fields, liquid fronts and reaction impulses |
 
