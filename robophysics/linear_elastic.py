@@ -7,7 +7,7 @@ from .elastic import SoftBody
 
 
 def stiffness(body):
-    """Assemble the sparse tangent of minus internal force at rest, in N/m."""
+    """Assemble the fully relaxed tangent of minus internal force at rest, in N/m."""
     from scipy.sparse import coo_matrix
 
     if not isinstance(body, SoftBody):

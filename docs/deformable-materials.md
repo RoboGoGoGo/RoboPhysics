@@ -79,6 +79,60 @@ or general rigid mesh collision. The floor and planes constrain the
 solid only. The CUDA integrator supports pins and a floor. The new
 plane and arm contact interfaces run on CPU.
 
+### Stress relaxation and material loss
+
+A soft fingertip can push less hard as time passes at a fixed jaw gap.
+Use one or more `Maxwell` branches to add transient stiffness to an
+`Elastic` material. The latter sets the fully relaxed response. The
+example imposes an instantaneous 10% shortening with the sides confined
+and holds every point fixed for 100 ms. The numbers are illustrative.
+
+```python
+from robophysics.elastic import Elastic, Maxwell, SoftBody
+
+pad = SoftBody.block((0.04,) * 3, (2,) * 3, Elastic(900, 6000, 16000),
+                     branches=(Maxwell(tau=0.05, shear=5000, bulk=8000),))
+pad.x[:, 2] *= 0.9
+pad.pinned[:] = True
+pad.targets[:] = pad.x
+initial = pad.energy()
+for _ in range(500):
+    pad.step(0.0002, gravity=(0, 0, 0))
+print(-pad.fields().cauchy[0, 2, 2], "Pa")
+print(pad.dissipated, "J")
+assert abs(initial - pad.energy() - pad.dissipated) < 1e-12
+```
+
+Each branch adds shear and bulk moduli in Pa and has a positive time
+constant `tau` in seconds. For a held strain the extra stress decays
+exponentially. A branch retains 36.8% after one time constant. The
+[MIT notes on engineering viscoelasticity](https://web.mit.edu/course/3/3.11/www/modules/visco.pdf)
+cover the linear Maxwell model. RoboPhysics uses the following material
+strain formulation for moderate deformations.
+
+- With deformation gradient F, the Green strain is E = (FᵀF − I)/2.
+  Each branch stores a relaxed strain Q per tetrahedron. It evolves as
+  dQ/dt = (E − Q)/τ. A rigid rotation leaves E and the history unchanged.
+- The recoverable strain R = E − Q gives second Piola stress
+  S = 2μ dev(R) + K tr(R) I. The branch contributes F S to first Piola
+  stress and ½ R:S to energy per reference volume. Summing all modes with
+  the equilibrium law gives the stress and energy in `fields()`.
+- The local update integrates the exponential exactly for E varying
+  linearly between step endpoints. `dissipated` accumulates the integral of
+  R:S/τ over reference volume and time in joules. It excludes contact
+  friction, external damping and integration error. Temperature is unchanged.
+- `relaxed_strain` has shape (branches, elements, 3, 3). New bodies start
+  with zero history. Use `equilibrate()` to initialize an already relaxed
+  shape and zero the loss counter. Preserve history and accumulated loss
+  alongside position and velocity when restoring a simulation.
+
+`max_dt` uses the sum of the instantaneous moduli. Refine the step
+to resolve fast loading and check energy balance in free motion.
+`LinearSolid` uses only the relaxed rest stiffness. This quadratic
+transient law can lose stability at large compressive strain. It does
+not model permanent set, damage or thermal shifts in relaxation time.
+The [CUDA implementation](cuda.md) uses the same branch equations.
+
 ### Measured rubber stress
 
 The optional benchmark reads the pinned [Anssari-Benam and Bucchi PDF,

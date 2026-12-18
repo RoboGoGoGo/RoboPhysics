@@ -74,7 +74,10 @@ print(batch.x[0, -1].cpu())
   scales quadratically. Use small groups and refine fast impacts.
 - `CudaElastic` shares the CPU tetrahedral laws, pin targets, nodal
   `forces`, floor friction and reaction impulses. Connectivity and material
-  are common to all worlds.
+  are common to all worlds. For bodies with [Maxwell branches](deformable-materials.md#stress-relaxation-and-material-loss),
+  `relaxed_strain` has shape (worlds, branches, elements, 3, 3) and
+  `dissipated` has shape (worlds, 1) in joules. Both are per-world
+  state and participate in graph capture and failure isolation.
 - `CudaLiquid(water, worlds, dt)` in `robophysics.cuda_liquid` takes a
   `Liquid` template. Triton transfers particles to and from dense grids.
   It includes tank walls, pressure, viscosity, optional tension and bed

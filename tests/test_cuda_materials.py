@@ -3,7 +3,7 @@ from importlib.util import find_spec
 
 import numpy as np
 
-from robophysics.elastic import Elastic, SoftBody
+from robophysics.elastic import Elastic, Maxwell, SoftBody
 from robophysics.liquid import Liquid
 
 
@@ -43,6 +43,47 @@ class CudaMaterials(unittest.TestCase):
                 group.step()
             self.assertEqual(group.invalid.tolist(), [False, True, False])
             np.testing.assert_array_equal(before.cpu(), group.x[1].cpu())
+
+    def test_relaxation_history_and_heat_survive_graph_capture_and_bad_lane(self):
+        from robophysics.cuda_elastic import CudaElastic
+
+        for precision, tol in (("float64", 1e-10), ("float32", 1e-5)):
+            b = SoftBody.block(
+                (0.04,) * 3,
+                (2,) * 3,
+                Elastic(900, 6000, 16000),
+                split="alternating",
+                branches=(Maxwell(0.01, 5000), Maxwell(0.0001, 3000, 5000)),
+            )
+            bottom = b.x[:, 2] == 0
+            top = b.x[:, 2] == 0.04
+            b.pinned[:] = top | bottom
+            b.targets[top, 2] -= 0.0002
+            dt = b.max_dt / 2
+            b.step(dt)
+            group = CudaElastic(b, 3, dt, precision=precision)
+            before = [x.clone() for x in group._state]
+            group.capture()
+            for actual, expected in zip(group._state, before, strict=True):
+                np.testing.assert_array_equal(actual.cpu(), expected.cpu())
+            for i in range(24):
+                if i == 12:
+                    b.targets[:] = b.rest
+                    group.targets.copy_(group._repeat(b.rest))
+                b.step(dt)
+                group.step()
+            expected = (b.x, b.v, b.reaction, b.relaxed_strain, [b.dissipated])
+            for actual, ref in zip(group._state, expected, strict=True):
+                np.testing.assert_allclose(actual[0].cpu(), ref, atol=tol)
+            self.assertGreater(group.dissipated[0].item(), 0)
+            before = [x[1].clone() for x in group._state]
+            group.targets[1, :, 2] *= -1
+            with self.assertRaises(FloatingPointError):
+                group.step()
+            self.assertEqual(group.invalid.tolist(), [False, True, False])
+            for active, frozen in zip(group._state, before, strict=True):
+                np.testing.assert_array_equal(active[1].cpu(), frozen.cpu())
+            self.assertGreater(group.dissipated[0].item(), group.dissipated[1].item())
 
     @unittest.skipUnless(find_spec("triton"), "requires Triton")
     def test_liquid_pressure_drag_wall_and_capture(self):

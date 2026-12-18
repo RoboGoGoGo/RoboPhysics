@@ -8,6 +8,7 @@ import numpy as np
 
 from ._backend import njit
 from .arm import _array
+from .viscoelastic import Maxwell, _green, _relax, _transient
 
 
 @dataclass(frozen=True)
@@ -154,9 +155,13 @@ def _resolve_planes(initial, x, pinned, point, normal, motion, friction, correct
 
 
 class SoftBody:
-    """Tetrahedra indexed into rest positions in metres. Mutable x, v and pin targets."""
+    """Tetrahedra indexed into rest positions in metres. Mutable x, v and pin targets.
 
-    def __init__(self, vertices, cells, material):
+    Optional Maxwell branches maintain their own relaxed strain per element.
+    The supplied elastic material describes the fully relaxed response.
+    """
+
+    def __init__(self, vertices, cells, material, *, branches=()):
         x = np.array(vertices, dtype=float, copy=True)
         t = np.asarray(cells)
         if (
@@ -177,6 +182,11 @@ class SoftBody:
                 "Expected indexed tetrahedra with distinct cells and no unused vertices"
             )
         self.material = material
+        self.branches = tuple(branches)
+        if not all(isinstance(branch, Maxwell) for branch in self.branches):
+            raise ValueError("Expected Maxwell branches")
+        self.relaxed_strain = np.zeros((len(self.branches), len(t), 3, 3))
+        self.dissipated = 0.0
         self.cells = t.astype(np.int64)
         self.rest = x.copy()
         D = _edges(x[self.cells])
@@ -188,7 +198,10 @@ class SoftBody:
         np.add.at(self.mass, self.cells, material.density * self.volume[:, None] / 4)
         gradients = np.concatenate((-self.inverse.sum(1, keepdims=True), self.inverse), 1)
         altitude = 1 / np.linalg.norm(gradients, axis=-1).max()
-        wave = np.sqrt((material.bulk + 4 * material.shear / 3) / material.density)
+        # Use the fastest (instantaneous) wave speed even during a long hold.
+        shear = material.shear + sum(b.shear for b in self.branches)
+        bulk = material.bulk + sum(b.bulk for b in self.branches)
+        wave = np.sqrt((bulk + 4 * shear / 3) / material.density)
         self.max_dt = 0.2 * altitude / wave
         for item in (self.cells, self.rest, self.mass, self.volume, self.inverse):
             item.flags.writeable = False
@@ -199,7 +212,9 @@ class SoftBody:
         self.plane_impulses = np.empty((0, 3))
 
     @classmethod
-    def block(cls, size, subdivisions, material, *, origin=(0, 0, 0), split="diagonal"):
+    def block(
+        cls, size, subdivisions, material, *, origin=(0, 0, 0), split="diagonal", branches=()
+    ):
         """Split each cell into six diagonal or five alternating tetrahedra.
 
         Alternating cells use the same global parity on every shared face.
@@ -224,14 +239,31 @@ class SoftBody:
                 pattern = np.vstack((np.flatnonzero(even), odd[:, None] ^ [0, 1, 2, 4]))
                 cube = indices[start.sum(1) % 2 == parity]
                 cells.append(cube[:, pattern].reshape(-1, 4))
-            return cls(x, np.concatenate(cells), material)
+            return cls(x, np.concatenate(cells), material, branches=branches)
         if split != "diagonal":
             raise ValueError("Expected diagonal or alternating cell split")
         cells = []
         for axes in permutations(range(3)):
             path = np.vstack((np.zeros(3, int), np.eye(3, dtype=int)[list(axes)].cumsum(0)))
             cells.append(np.ravel_multi_index((start[:, None] + path).transpose(2, 0, 1), n + 1))
-        return cls(x, np.concatenate(cells), material)
+        return cls(x, np.concatenate(cells), material, branches=branches)
+
+    def equilibrate(self):
+        """Initialize a long-held deformation and reset the material loss counter."""
+        F = self.gradients()
+        self.material.stress(F)
+        self.relaxed_strain[:] = _green(F, np.eye(3))
+        self.dissipated = 0.0
+
+    def _evaluate(self, F):
+        stress, energy = self.material._evaluate(F)
+        if self.branches:
+            extra, stored = _transient(F, self.branches, self.relaxed_strain, np.eye(3))
+            stress = stress + extra
+            energy = energy + stored
+            if not np.isfinite(stress).all() or not np.isfinite(energy).all():
+                raise FloatingPointError("Invalid viscoelastic state")
+        return stress, energy
 
     @cached_property
     def surface(self):
@@ -255,7 +287,7 @@ class SoftBody:
     def fields(self):
         """True stress, volume change and stored energy density per element."""
         F = self.gradients()
-        P, energy = self.material._evaluate(F)
+        P, energy = self._evaluate(F)
         J = np.linalg.det(F)
         sigma = (P @ F.swapaxes(1, 2)) / J[:, None, None]
         mean = np.trace(sigma, axis1=1, axis2=2) / 3
@@ -267,7 +299,10 @@ class SoftBody:
         return _edges(self.x[self.cells]) @ self.inverse
 
     def internal_forces(self):
-        P = self.material.stress(self.gradients())
+        return self._forces(self.gradients())
+
+    def _forces(self, F):
+        P, _ = self._evaluate(F)
         loads = -self.volume[:, None, None] * (self.inverse @ P.swapaxes(-2, -1))
         force = np.zeros_like(self.x)
         np.add.at(force, self.cells[:, 1:], loads)
@@ -276,10 +311,8 @@ class SoftBody:
 
     def energy(self):
         """Total kinetic and elastic energy, excluding external fields."""
-        return float(
-            self.volume @ self.material.energy(self.gradients())
-            + 0.5 * self.mass @ (self.v**2).sum(1)
-        )
+        _, stored = self._evaluate(self.gradients())
+        return float(self.volume @ stored + 0.5 * self.mass @ (self.v**2).sum(1))
 
     def step(
         self,
@@ -310,7 +343,8 @@ class SoftBody:
         planes = tuple(planes)
         if not all(isinstance(p, Plane) for p in planes):
             raise ValueError("Expected Plane boundaries")
-        force = self.internal_forces()
+        F = self.gradients()
+        force = self._forces(F)
         if forces is not None:
             force += _array(forces, self.rest.shape)
         free = self.v + dt * (_array(gravity, (3,)) + force / self.mass[:, None])
@@ -336,7 +370,15 @@ class SoftBody:
             v = (x - self.x) / dt
         if not np.isfinite(v).all() or not np.isfinite(x).all():
             raise FloatingPointError("Invalid soft body state")
-        self.material.stress(_edges(x[self.cells]) @ self.inverse)
+        next_F = _edges(x[self.cells]) @ self.inverse
+        self.material.stress(next_F)
+        if self.branches:
+            history, loss = _relax(F, next_F, self.branches, self.relaxed_strain, np.eye(3), dt, np)
+            total = self.dissipated + float(self.volume @ loss)
+            if not np.isfinite(total) or not np.isfinite(history).all():
+                raise FloatingPointError("Invalid material history")
+            self.relaxed_strain[:] = history
+            self.dissipated = total
         self.plane_impulses = plane_impulses
         self.reaction[:] = self.mass[:, None] * (v - free)
         self.x[:], self.v[:] = x, v

@@ -6,6 +6,7 @@ import torch
 from ._cuda_batch import Batch
 from .arm import _array
 from .elastic import SoftBody, _edges, _response
+from .viscoelastic import _relax, _transient
 
 
 class CudaElastic(Batch):
@@ -41,13 +42,19 @@ class CudaElastic(Batch):
         self.forces = torch.zeros_like(self.x)
         self.reaction = self._repeat(body.reaction)
         self._state = [self.x, self.v, self.reaction]
-
-    def _response(self, x):
-        F = _edges(x[:, self.cells]) @ self.inverse
-        return _response(F, self.material, torch)
+        self.branches = body.branches
+        if self.branches:
+            self.eye = self._tensor(np.eye(3))
+            self.relaxed_strain = self._repeat(body.relaxed_strain)
+            self.dissipated = self._repeat([body.dissipated])
+            self._state.extend([self.relaxed_strain, self.dissipated])
 
     def _advance(self):
-        P, _, valid = self._response(self.x)
+        F = _edges(self.x[:, self.cells]) @ self.inverse
+        P, _, valid = _response(F, self.material, torch)
+        if self.branches:
+            extra, _ = _transient(F, self.branches, self.relaxed_strain, self.eye)
+            P = P + extra
         loads = -self.volume * (self.inverse @ P.transpose(-2, -1))
         nodal = torch.cat((-loads.sum(2, keepdim=True), loads), 2)
         force = self.forces.index_add(1, self.cells.flatten(), nodal.flatten(1, 2))
@@ -60,6 +67,13 @@ class CudaElastic(Batch):
             v = torch.cat((v[:, :, :2] * factor[:, :, None], (v[:, :, 2] + delta)[:, :, None]), 2)
         v = torch.where(self.pinned[:, :, None], (self.targets - self.x) / self.dt, v)
         x = torch.where(self.pinned[:, :, None], self.targets, self.x + self.dt * v)
-        stress, energy, ok = self._response(x)
+        next_F = _edges(x[:, self.cells]) @ self.inverse
+        stress, energy, ok = _response(next_F, self.material, torch)
         ok = ok & torch.isfinite(energy) & torch.isfinite(stress).all((-2, -1))
-        self._publish(~(valid & ok).all(1), x, v, self.mass * (v - free))
+        state = [x, v, self.mass * (v - free)]
+        if self.branches:
+            history, loss = _relax(
+                F, next_F, self.branches, self.relaxed_strain, self.eye, self.dt, torch
+            )
+            state.extend([history, self.dissipated + loss @ self.volume[:, :, 0]])
+        self._publish(~(valid & ok).all(1), *state)
