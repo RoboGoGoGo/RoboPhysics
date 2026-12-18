@@ -85,3 +85,14 @@ def _relax(F, next_F, branches, history, eye, dt, xp):
         sr, sc = branch._stress(r, eye), branch._stress(change, eye)
         loss = loss + x * _inner(r, sr) + 2 * y * _inner(r, sc) + z * _inner(change, sc)
     return xp.stack(updated, -4), loss.clip(min=0)
+
+
+def _held_stress(F, branches, history, eye, duration):
+    """Mean transient first Piola stress during a fixed-strain interval."""
+    strain = _green(F, eye)
+    stress = 0.0
+    for j, branch in enumerate(branches):
+        h = duration / branch.tau
+        scale = -expm1(-h) / h if h else 1.0
+        stress = stress + scale * branch._stress(strain - history[j], eye)
+    return F @ stress

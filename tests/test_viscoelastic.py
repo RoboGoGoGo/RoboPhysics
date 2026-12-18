@@ -16,6 +16,49 @@ def block(branches=MODES):
 
 
 class MaxwellTests(unittest.TestCase):
+    def test_long_hold_integrates_supports_and_matches_short_steps(self):
+        a, b = block(), block()
+        for sample in (a, b):
+            sample.pinned[:] = True
+            sample.x[:, 2] *= 0.9
+            sample.targets[:] = sample.x
+        impulse = a.hold(0.02, gravity=ZERO)
+        for _ in range(100):
+            b.step(0.0002, gravity=ZERO)
+        np.testing.assert_allclose(a.relaxed_strain, b.relaxed_strain, atol=1e-14)
+        self.assertAlmostEqual(a.dissipated, b.dissipated, places=14)
+        integral = BASE.stress(np.diag([1, 1, 0.9]))[2, 2] * 0.02
+        for mode in MODES:
+            peak = 0.9 * (0.9**2 - 1) / 2 * (mode.bulk + 4 * mode.shear / 3)
+            integral += peak * mode.tau * (1 - np.exp(-0.02 / mode.tau))
+        self.assertAlmostEqual(impulse[a.rest[:, 2] == 0.04, 2].sum(), integral * 0.04**2)
+        initial = a.energy() + a.dissipated
+        forces = np.ones_like(a.x) * 0.1
+        impulse = a.hold(10800, forces=forces)
+        np.testing.assert_allclose(
+            impulse.sum(0) / 10800, [0, 0, 9.81 * a.mass.sum()] - forces.sum(0)
+        )
+        self.assertAlmostEqual(a.energy() + a.dissipated, initial)
+        b.equilibrate()
+        np.testing.assert_allclose(a.fields().cauchy, b.fields().cauchy, atol=1e-10)
+
+    def test_hold_never_skips_free_motion(self):
+        a = block()
+        with self.assertRaises(ValueError):
+            a.hold(1)
+        a.pinned[:] = True
+        for duration in [0, -1, np.inf, np.nan]:
+            with self.assertRaises(ValueError):
+                a.hold(duration)
+        a.targets[0, 0] += 0.001
+        with self.assertRaises(ValueError):
+            a.hold(1)
+        a.targets[:] = a.x
+        a.v[0, 0] = 0.1
+        with self.assertRaises(ValueError):
+            a.hold(1)
+        self.assertEqual(a.dissipated, 0)
+
     def test_held_compression_two_rates_and_exact_heat(self):
         b = block()
         stretch = 0.87

@@ -103,6 +103,13 @@ print(pad.dissipated, "J")
 assert abs(initial - pad.energy() - pad.dissipated) < 1e-12
 ```
 
+For a long hold, `pad.hold(3600, gravity=(0, 0, 0))` advances one hour
+of relaxation directly. It returns the integrated support impulse per
+node over that hour. All nodes must be stationary and pinned at their
+current positions. If only the faces are pinned, internal motion is still
+possible. Keep using `step` in that case. The [ten-material study](relaxation.md)
+compares the held stress against compression data for soft robotics.
+
 Each branch adds shear and bulk moduli in Pa and has a positive time
 constant `tau` in seconds. For a held strain the extra stress decays
 exponentially. A branch retains 36.8% after one time constant. The

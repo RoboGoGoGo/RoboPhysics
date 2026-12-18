@@ -871,6 +871,7 @@ observations to assess particular model parameters.
 | --- | --- | --- |
 | [TCLab heater](docs/functional.md#reliability-checks) | Fit 200 readings and predict the next 401 | 0.652 K RMS |
 | [Treloar rubber](docs/deformable-materials.md#measured-rubber-stress) | Fit uniaxial stress and predict biaxial and planar stress | 0.890 and 0.367 MPa RMS |
+| [Ten elastomers at 25% compression](docs/relaxation.md) | Predict retained stress over the last two hours of a three-hour hold | 0.085 percentage points mean absolute error with a one-hour fit per material, 5.87 with transfer from the other nine |
 | [Martin and Moyce liquid fronts](docs/fluids.md#comparison-with-measured-liquid-fronts) | Double the column width with fixed drag and cells per width | 8.36% mean absolute relative error |
 
 These checks give no guarantee of physical robot performance. Calibrate

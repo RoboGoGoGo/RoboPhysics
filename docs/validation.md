@@ -97,6 +97,10 @@ python -m benchmarks.validation --groups core measurements mujoco pybullet --out
 | [Treloar rubber](deformable-materials.md#measured-rubber-stress) | Fit Gent parameters to uniaxial stress, test biaxial and planar stress | RMS errors 0.890 and 0.367 MPa against 1 and 0.5 MPa |
 | [Martin and Moyce liquid fronts](fluids.md#comparison-with-measured-liquid-fronts) | Keep bed drag 0.05 and eight cells per width when doubling the column width | Mean absolute relative error 8.36% against 10%, peak volume drift 3.95% against 5% |
 
+The separate [stress relaxation study](relaxation.md) uses ten elastomer
+records. It checks a forecast from the first hour over the following two
+hours and compares it with transfer from the other nine materials.
+
 ### CUDA
 
 ```sh

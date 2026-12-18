@@ -8,7 +8,7 @@ import numpy as np
 
 from ._backend import njit
 from .arm import _array
-from .viscoelastic import Maxwell, _green, _relax, _transient
+from .viscoelastic import Maxwell, _green, _held_stress, _relax, _transient
 
 
 @dataclass(frozen=True)
@@ -303,6 +303,9 @@ class SoftBody:
 
     def _forces(self, F):
         P, _ = self._evaluate(F)
+        return self._assemble(P)
+
+    def _assemble(self, P):
         loads = -self.volume[:, None, None] * (self.inverse @ P.swapaxes(-2, -1))
         force = np.zeros_like(self.x)
         np.add.at(force, self.cells[:, 1:], loads)
@@ -313,6 +316,44 @@ class SoftBody:
         """Total kinetic and elastic energy, excluding external fields."""
         _, stored = self._evaluate(self.gradients())
         return float(self.volume @ stored + 0.5 * self.mass @ (self.v**2).sum(1))
+
+    def _history_update(self, F, next_F, dt):
+        history, loss = _relax(F, next_F, self.branches, self.relaxed_strain, np.eye(3), dt, np)
+        total = self.dissipated + float(self.volume @ loss)
+        if not np.isfinite(total) or not np.isfinite(history).all():
+            raise FloatingPointError("Invalid material history")
+        self.relaxed_strain[:] = history
+        self.dissipated = total
+
+    def hold(self, duration, *, gravity=(0, 0, -9.81), forces=None):
+        """Relax a stationary, fully prescribed deformation for any positive duration.
+
+        Every node must be pinned at its current position with zero velocity.
+        No free dynamics are skipped. Return the integrated support impulse
+        per node in N s, including constant external loads.
+        """
+        if (
+            not 0 < duration < np.inf
+            or not self.pinned.all()
+            or not np.array_equal(self.x, self.targets)
+            or self.v.any()
+        ):
+            raise ValueError("A hold requires a positive duration and all nodes fixed at rest")
+        F = self.gradients()
+        mean = self.material.stress(F)
+        if self.branches:
+            mean += _held_stress(F, self.branches, self.relaxed_strain, np.eye(3), duration)
+        load = self._assemble(mean) + self.mass[:, None] * _array(gravity, (3,))
+        if forces is not None:
+            load += _array(forces, self.rest.shape)
+        impulse = -duration * load
+        if not np.isfinite(impulse).all():
+            raise FloatingPointError("Invalid support impulse")
+        if self.branches:
+            self._history_update(F, F, duration)
+        self.plane_impulses = np.empty((0, 3))
+        self.reaction[:] = impulse
+        return impulse.copy()
 
     def step(
         self,
@@ -373,12 +414,7 @@ class SoftBody:
         next_F = _edges(x[self.cells]) @ self.inverse
         self.material.stress(next_F)
         if self.branches:
-            history, loss = _relax(F, next_F, self.branches, self.relaxed_strain, np.eye(3), dt, np)
-            total = self.dissipated + float(self.volume @ loss)
-            if not np.isfinite(total) or not np.isfinite(history).all():
-                raise FloatingPointError("Invalid material history")
-            self.relaxed_strain[:] = history
-            self.dissipated = total
+            self._history_update(F, next_F, dt)
         self.plane_impulses = plane_impulses
         self.reaction[:] = self.mass[:, None] * (v - free)
         self.x[:], self.v[:] = x, v
