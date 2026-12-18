@@ -4,7 +4,7 @@ const text = (id, value) => {
 };
 const node = (tag, content, cls = "") =>
   Object.assign(document.createElement(tag), { textContent: content, className: cls });
-const { run: original, scenes } = Studio.data;
+const { run: original, scenes, comparison } = Studio.data;
 const { clamp, dot, mul, catalog } = Studio;
 const { saved, icon } = UI;
 const key = original.example || "custom",
@@ -91,7 +91,6 @@ const sensorNames = {
   angular_uNms: "Angular impulse",
   turn_rad_s: "Paddle speed",
   film_mm: "Center travel",
-  edge_mm: "Mean edge travel",
   film_m_s: "Center speed",
   solid_mm: "Body height",
   low_mm: "Lowest center",
@@ -134,7 +133,7 @@ const sensorNames = {
   clearance_mm: "Bottom clearance",
   gap_mm: "Finger gap",
   carriage_mm: "Carriage lift",
-  vertical_m_s: "Vertical speed",
+  vertical_m_s: key === "pinch" ? "Carriage speed" : "Vertical speed",
   centroid_mm: "Center of mass X",
   bed_height_mm: "Highest surface",
   peak_N: "Peak tool load",
@@ -160,7 +159,7 @@ const sensorNames = {
   center_height_mm: "Center height",
   deflection_mm: "Deflection",
   mean_height_mm: "Average height",
-  edge_mm: "Moving edge X",
+  edge_mm: ["liftfilm", "shield"].includes(key) ? "Mean edge travel" : "Moving edge X",
   tip_mm: "End height",
   span_mm: "Span",
   kinetic_mJ: "Kinetic energy",
@@ -342,12 +341,17 @@ function chart() {
     goal = run.goal?.field === name ? run.goal : null;
   let lo = goal ? goal.target - goal.tolerance : Infinity,
     hi = goal ? goal.target + goal.tolerance : -Infinity;
-  const values = run.frames.map((f) => {
+  const sample = (f) => {
     const v = f.state[selected];
     lo = Math.min(lo, v);
     hi = Math.max(hi, v);
     return v;
-  });
+  };
+  const values = run.frames.map(sample);
+  // Both recordings share a reset and a control clock. Imported files can
+  // end earlier or later, so draw only the overlapping reference samples.
+  const reference = run !== original && $("trace").checked
+    ? original.frames.slice(0, values.length).map(sample) : [];
   const y = (v) => (hi === lo ? h / 2 : h - 8 - ((h - 16) * (v - lo)) / (hi - lo));
   const x = (i) => 5 + ((w - 10) * i) / (values.length - 1);
   ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -366,8 +370,23 @@ function chart() {
     ctx.fillStyle = "#1fa97430";
     ctx.fillRect(0, top, w, Math.max(2, y(goal.target - goal.tolerance) - top));
   }
-  ctx.beginPath();
   ctx.lineJoin = "round";
+  if (reference.length) {
+    ctx.beginPath();
+    ctx.setLineDash([5, 4]);
+    reference.forEach((v, i) => ctx.lineTo(x(i), y(v)));
+    ctx.strokeStyle = "#b54d18";
+    ctx.lineWidth = 1.75;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (frame < reference.length) {
+      ctx.beginPath();
+      ctx.arc(x(frame), y(reference[frame]), 3.5, 0, 2 * Math.PI);
+      ctx.fillStyle = "#b54d18";
+      ctx.fill();
+    }
+  }
+  ctx.beginPath();
   values.forEach((v, i) => ctx.lineTo(x(i), y(v)));
   ctx.strokeStyle = "#2460da";
   ctx.lineWidth = 2;
@@ -383,6 +402,11 @@ function chart() {
   ctx.stroke();
   text("metric", signal(name));
   text("reading", measured(selected, values[frame]));
+  const before = reference[frame];
+  text("reference", before == null ? "" : measured(selected, before));
+  const delta = values[frame] - before;
+  const deltaUnit = unit(name) === "%" ? " pp" : unit(name);
+  text("delta", before == null ? "" : "Δ " + (delta > 1e-8 ? "+" : "") + fmt(delta) + deltaUnit);
   text(
     "target",
     goal
@@ -488,24 +512,16 @@ function play() {
   };
   animation = requestAnimationFrame(tick);
 }
-function controls() {
-  $("actual").replaceChildren();
-  $("fields").replaceChildren();
-  text("next-run", `Apply the same input for ${run.frames.length - 1} steps from the initial state.`);
+function fields(container, action, phase) {
+  container.replaceChildren();
   return run.actions.map((name, i) => {
-    const row = node("div", "", "reading"),
-      actual = node("strong", "");
-    actual.id = "actual" + i;
-    row.append(node("span", name), actual);
-    $("actual").append(row);
-    if (!live) return;
     const input = node("input", ""),
       value = node("input", "");
-    const range = { min: run.low[i], max: run.high[i], step: "any", value: run.frames[1].action[i] };
+    const range = { min: run.low[i], max: run.high[i], step: "any", value: action[i] };
     Object.assign(input, { type: "range", ...range });
     Object.assign(value, { type: "number", ...range, required: true });
-    input.setAttribute("aria-label", "Set " + name);
-    value.setAttribute("aria-label", "Constant " + name + " in " + run.units[i]);
+    input.setAttribute("aria-label", phase + name);
+    value.setAttribute("aria-label", phase + name + " in " + run.units[i]);
     input.oninput = () => {
       value.value = clamp(Number(Number(input.value).toPrecision(5)), run.low[i], run.high[i]);
     };
@@ -514,18 +530,58 @@ function controls() {
     };
     const line = node("div", "", "row field");
     line.append(node("span", name), value, node("span", run.units[i]));
-    $("fields").append(line, input);
+    container.append(line, input);
     return value;
   });
 }
-let values;
+function switchControls() {
+  $("cut").disabled = $("later").disabled = $("later").hidden = !$("switch").checked;
+}
+function controls() {
+  $("actual").replaceChildren();
+  run.actions.forEach((name, i) => {
+    const row = node("div", "", "reading"),
+      actual = node("strong", "");
+    actual.id = "actual" + i;
+    row.append(node("span", name), actual);
+    $("actual").append(row);
+  });
+  if (!live) return;
+  const actions = run.frames.slice(1).map((f) => f.action);
+  const changes = actions.flatMap((a, i) =>
+    i && a.some((v, j) => v !== actions[i - 1][j]) ? [i] : [],
+  );
+  const n = actions.length;
+  // Reproduce any two-stage preset exactly. Don't silently approximate a
+  // longer imported schedule when preparing the input editor.
+  text("next-run", changes.length > 1
+    ? "This recording has multiple changes. The editor starts with just its first input."
+    : "Run " + n + (n === 1 ? " step" : " steps") + " from the initial state.");
+  $("switch-row").hidden = n === 1;
+  $("switch").checked = changes.length === 1;
+  $("cut").max = n - 1;
+  $("cut").value = changes.length === 1 ? changes[0] : Math.ceil(n / 2);
+  switchControls();
+  const initial = fields($("fields"), actions[0], "Initial ");
+  const later = fields($("later"), actions.at(-1), "Later ");
+  return () => {
+    const cut = $("switch").checked ? Number($("cut").value) : n;
+    return actions.map((_, i) => (i < cut ? initial : later).map((input) => Number(input.value)));
+  };
+}
+let readControls;
 function load(data) {
   stop();
   run = data;
+  $("baseline").hidden = run === original;
+  $("trace").checked = true;
+  $("trial").hidden = run === original && !comparison;
+  text("trial", run === original ? comparison?.label || "" : "Restore original");
   if (elastic) {
-    // Hold one scale throughout playback, shared between both specimens.
+    // Keep the stress scale fixed across both runs and specimens.
     const index = run.names.indexOf("stress_kPa");
-    const peak = Math.max(0.01, ...run.frames.map((f) => f.state[index]));
+    const peak = Math.max(0.01, ...run.frames.map((f) => f.state[index]),
+      ...original.frames.map((f) => f.state[index]));
     const step = 10 ** (Math.floor(Math.log10(peak)) - 1);
     stressLimit = Math.ceil(peak / step) * step;
     text("stress-limit", fmt(stressLimit));
@@ -537,7 +593,7 @@ function load(data) {
   const first = run.frames.findIndex((f) => f.contacts.length > 0);
   $("jump").disabled = first < 0;
   $("jump").onclick = () => seek(first);
-  values = controls();
+  readControls = controls();
   model();
   seek(0);
 }
@@ -562,7 +618,7 @@ async function simulate(actions) {
   }
   stop();
   busy = true;
-  $("editor").inert = $("transport").inert = $("scene").disabled = true;
+  $("trial").disabled = $("editor").inert = $("transport").inert = $("scene").disabled = true;
   $("message").hidden = false;
   text("message", "Running simulation…");
   try {
@@ -573,12 +629,13 @@ async function simulate(actions) {
     });
     if (!response.ok) throw Error("Simulation failed. Check the input ranges.");
     load(await response.json());
+    $("signals-tab").click();
     play();
   } catch (e) {
     error(e.message);
   } finally {
     busy = false;
-    $("editor").inert = $("transport").inert = $("scene").disabled = false;
+    $("trial").disabled = $("editor").inert = $("transport").inert = $("scene").disabled = false;
     $("message").hidden = true;
   }
 }
@@ -668,19 +725,47 @@ $("illustrated").onclick = () => model("illustrated");
 $("collision").onclick = () => model("collision");
 $("controls").onsubmit = (e) => {
   e.preventDefault();
-  simulate(Array.from({ length: run.frames.length - 1 }, () => values.map((input) => Number(input.value))));
+  simulate(readControls());
+};
+$("switch").onchange = switchControls;
+$("trace").onchange = chart;
+$("trial").onclick = () => {
+  if (run !== original) load(original);
+  else if (comparison.run) load(comparison.run);
+  else return simulate(comparison.actions);
+  play();
 };
 $("reset").onclick = () => {
   load(original);
   play();
 };
-$("save").onclick = () => {
-  const json = JSON.stringify(run.frames.slice(1).map((f) => f.action));
+function download(name, type, content) {
   const link = node("a", "");
-  link.download = "actions.json";
-  link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  link.download = name;
+  link.href = URL.createObjectURL(new Blob([content], { type }));
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+$("save").onclick = () => {
+  const json = JSON.stringify(run.frames.slice(1).map((f) => f.action));
+  download("actions.json", "application/json", json);
+};
+$("csv").onclick = () => {
+  // Only fixed text and numbers are emitted in the rows. Prefix even quoted
+  // user-defined column names so spreadsheets always read them as labels.
+  const header = ["run", "seed", "step", "time_s", "success", "reward",
+    ...run.actions.map((a, i) => "action." + a + " (" + run.units[i] + ")"),
+    ...run.names.map((name) => "state." + name)];
+  const lines = [header.map((s) => '"' + s.replaceAll('"', '""') + '"').join(",")];
+  const add = (recording, label) => {
+    for (const f of recording.frames) {
+      lines.push([label, recording.seed, f.step, f.time, f.success, f.reward,
+        ...(f.action || Array(recording.actions.length)), ...f.state].join(","));
+    }
+  };
+  add(original, "original");
+  if (run !== original) add(run, "trial");
+  download(key + ".csv", "text/csv;charset=utf-8", lines.join("\r\n") + "\r\n");
 };
 $("import").onclick = () => {
   $("file").value = "";

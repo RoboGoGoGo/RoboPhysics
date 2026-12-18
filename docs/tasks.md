@@ -314,13 +314,33 @@ Studio discovers packaged tasks at startup. Each needs renderable geometry
 and a valid reset because the library builds previews from the first frame.
 A new task appears under **Other** with its collision geometry and zero
 input clipped to its bounds. For a scripted example, add its input to
-`_DEMOS` in [viewer.py](../robophysics/viewer.py). For an illustrated model,
+`_DEMOS` in [viewer.py](../robophysics/viewer.py). The comparison halves
+the first input while keeping its timing. Use `_ALTERNATIVES` to set one
+channel to a constant instead. Choose a change that crosses the goal
+boundary from the same reset. For an illustrated model,
 add a featured entry and matching housing in
 [graphics.js](../robophysics/viewer_data/graphics.js). The model follows
 recorded poses. Only shapes in the physical scene affect contacts.
-Run `make test` for the viewer and experiment checks. From a checkout,
-`python -m scripts.studio_replays` regenerates `docs/replays.zip` with
-one offline HTML file per packaged example using seed 42.
+From a checkout, run `python -m scripts.studio_replays` to regenerate
+`docs/replays.zip` with one offline HTML file per packaged example using
+seed 42. Run `make test` to check the viewer, experiments and recorded pairs.
+
+### Compare trials
+
+In **Signals**, the button below the chart changes one input channel.
+Live Studio simulates it on demand. The offline file includes both runs.
+The original trace and current trace share the same time and value axes.
+Δ is current minus original at the selected frame. Differences between
+percentages use percentage points (pp). An imported sequence of a different
+length shares a reference only over the common part of the recordings.
+
+**CSV** writes one row per frame with run, seed, step, time in seconds,
+success, reward, control values and sensor values. Frame zero is the reset
+and has no action or reward. A row's action drove the interval ending at
+that sample. After a comparison, join the original and trial rows on step.
+**Export actions** saves just the current input schedule as JSON. Use
+**Import actions** for sequences with multiple changes. The live editor
+reproduces constant inputs and a single change exactly.
 
 ## Load a task and render a camera
 

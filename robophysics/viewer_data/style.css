@@ -1185,6 +1185,54 @@ article a:hover canvas {
 #target.target {
   color: #13835f;
 }
+#baseline {
+  font-size: 12px;
+  color: #a04412;
+  margin: 7px 0;
+  flex-wrap: wrap;
+}
+#baseline label,
+#switch-row label {
+  cursor: pointer;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+#baseline input {
+  accent-color: #b54d18;
+}
+#compare {
+  gap: 9px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+#trial {
+  color: var(--blue);
+  background: var(--sky);
+  border-color: transparent;
+  padding: 6px 12px;
+  font-size: 13px;
+  min-height: 34px;
+  height: auto;
+  white-space: normal;
+}
+#trial:hover {
+  border-color: var(--blue);
+}
+#csv {
+  gap: 6px;
+  margin-left: auto;
+  color: var(--soft);
+  font-size: 13px;
+  padding: 6px;
+}
+#csv:hover {
+  color: var(--blue);
+}
+#csv svg {
+  width: 16px;
+  height: 16px;
+}
 .reading,
 #bodies label {
   display: flex;
@@ -1277,10 +1325,23 @@ hr {
   font-size: 14px;
   font-weight: 550;
 }
-#fields {
+#fields, #later {
   margin: 15px 0 6px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
-#fields input[type="range"] {
+#switch-row {
+  margin: 0 0 15px;
+}
+#switch-row input[type="number"] {
+  width: 68px;
+}
+#cut:disabled {
+  color: var(--muted);
+  background: var(--tint);
+}
+#controls input[type="range"] {
   width: 100%;
   margin: 10px 0 18px;
 }
@@ -1296,7 +1357,7 @@ hr {
 #import:hover {
   text-decoration: underline;
 }
-#editor #error {
+#inspector #error {
   color: #ae2b2b;
 }
 @media (max-width: 1100px) {

@@ -152,11 +152,11 @@ NumPy and Numba or prepares them in `runs/studio-env` if missing. The first
 run of a material solver can take longer while Numba compiles its kernels.
 Run `make check` to verify a gripper contact without opening a browser.
 
-![RoboPhysics Studio showing liquid, fabric and elastic experiments](docs/studio-library.png)
+![Studio library with a soft grasp, water relay and differential drive](docs/studio-library.png)
 
 Explore 96 simulations across manipulation, mechanisms, dynamics, electric
 drives, vibrations, thermal systems, fluid systems, liquid, fabric, grains,
-cables and elastic solids. Search by task name or sensor, filter by category
+cables and elastic solids. Search by task, control or sensor, filter by category
 and bookmark simulations in your browser.
 Open [Parallel gripper](http://localhost:8767/scene/gripper)
 and press **Play**. Select a sensor to plot it over time, then click the
@@ -165,9 +165,15 @@ chart to inspect a frame. The green band marks the goal tolerance. Use
 
 ![Parallel gripper with recorded contact forces and the left pad sensor](docs/viewer.png)
 
-- **Controls** shows the recorded input at the selected frame. Set the
-  gripper effort to zero and choose **Run simulation** to try a constant
-  input for the same number of steps. **Original** restores the initial run.
+- **Signals** offers a second trial from the same reset. Try **Hold 0.1 N**
+  in the gripper. The blue line shows the new reading. The dashed orange
+  line shows the original at the same time. Select a different sensor to
+  compare it or clear **Original** to hide the reference. **CSV** saves
+  the inputs and all readings for both runs, including the starting state.
+- **Controls** shows the input at the selected frame. The live editor can
+  hold an input or change it once. For the gripper, **Change after** 8 steps
+  switches from 0.1 N to 4 N. Clear the checkbox to apply the first value
+  throughout. **Run simulation** always starts from the same reset.
 - **Contacts** lists the forces. Choose **First contact** to jump to the
   first sample with a nonzero impulse. Red arrows show the direction on the
   first listed body. Values are the impulse from the last physics step
@@ -178,8 +184,8 @@ chart to inspect a frame. The green band marks the goal tolerance. Use
   view adds illustrative housings and details to the recorded poses. These
   details do not affect simulation, camera observations or scores.
 
-Try [Soft grasp](http://localhost:8767/scene/pinch). Keep lift speed at
-0.35 m/s and reduce each finger from 0.75 N to 0.20 N. Compare **Carriage
+Try [Soft grasp](http://localhost:8767/scene/pinch). Choose **Grip with 0.2 N**
+to reduce each finger from 0.75 N while holding lift speed at 0.35 m/s. Compare **Carriage
 lift** with **Bottom clearance**. The fingers can rise while the cube stays
 on the table.
 
@@ -192,9 +198,13 @@ element. The [elastic study](docs/elastic-bodies.md) explains mesh effects.
 
 ![Sliding and bonded elastic cubes at the same compression](docs/studio-stress.png)
 
-In [Flexible servo arm](http://localhost:8767/scene/servo), keep the 48°
-command and reduce speed feedback from 0.45 to zero. Compare the peak
-angle with the command. In [Differential drive](http://localhost:8767/scene/differential),
+In [Flexible servo arm](http://localhost:8767/scene/servo), select **Arm angle**
+and **Remove speed feedback**. The command stays at 48°. The peak angle
+rises from 49.02° to 83.18°.
+
+![Arm angle over time with speed feedback in orange and without feedback in blue](docs/studio-comparison.png)
+
+In [Differential drive](http://localhost:8767/scene/differential),
 drive both wheels at 3 V to travel straight, then try 2.1 V on the left
 and 3.4 V on the right. [Drive experiments](docs/tasks.md#electric-drives)
 also cover generator loads, a reaction wheel and energy recovery.
@@ -240,10 +250,9 @@ liquid scenes show a single recorded geometry view. See the
 [experiment controls and limits](docs/tasks.md#material-and-multi-body-experiments).
 
 In [Latched drawer](http://localhost:8767/scene/latch), the controller
-presses a key before pulling. Under **Controls**, set the key force to
-0 N and the pull to 2 N. Run again and check **Catch engaged** and
-**Travel**. Repeat with 1 N on the key. The same pull now moves the
-drawer 12 cm.
+presses a key before pulling. Try **Leave it latched** to remove the key
+force while keeping the 2 N pull at the same time. Check **Catch engaged**
+and **Travel**. The original 1 N key press allows the drawer to move 12 cm.
 
 In [Uphill pump](http://localhost:8767/scene/pump), compare the supply
 and receiver volumes as the shaft accelerates. In
@@ -254,7 +263,7 @@ the simulated tank volumes.
 Try [Drop onto scale](http://localhost:8767/scene/release) to compare
 holding and releasing the same ball. The original run grips at 5 N for
 0.4 seconds, then opens the jaws. Watch the load spike and settle near
-0.981 N. In **Controls**, keep the effort at 5 N and run again. The ball
+0.981 N. Select **Keep gripping** to hold the effort at 5 N. The ball
 stays in the jaws and the scale reads zero.
 
 In [Ball collision](http://localhost:8767/scene/impact), step through
@@ -263,11 +272,14 @@ at 100 Hz to capture the brief impact.
 
 In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 2.3 N. Both close the switch, but only 1.2 N reaches the 12 mm goal.
-The default ball pusher overshoots its goal. Replay records the miss.
+The [Ball pusher](http://localhost:8767/scene/push) overshoots its 22 cm
+goal with 2 N. Choose **Push with 0.28 N** to reach 21.92 cm.
 
 [Download all 96 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
-recorded frames and inputs. A browser with WebGL 2 gives the smoothest
+recorded frames and inputs for both trials. Each pair changes one input
+channel and ends with one trial inside the goal band and one outside.
+A browser with WebGL 2 gives the smoothest
 playback. The viewer falls back to canvas rendering when needed.
 
 **Export actions** downloads one JSON array of control vectors. To run
@@ -280,7 +292,7 @@ as the original run. Studio uses seed 42. Specify a fresh file for each export.
 ```sh
 python -m robophysics.viewer door --seed 42
 python -m robophysics.viewer gripper --seed 42 --actions actions.json --output grasp.html
-python -m robophysics.viewer drawer --seed 42 --output drawer.html
+python -m robophysics.viewer drawer --seed 42 --compare --output drawer.html
 ```
 
 You can pass a [task JSON file](docs/tasks.md) in place of the example name.

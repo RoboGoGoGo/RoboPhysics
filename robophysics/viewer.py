@@ -173,6 +173,63 @@ def _demo(name, batch, steps):
     return [initial if i < change else final for i in range(steps)]
 
 
+# Each alternative replaces a single control channel. Other inputs, seed and
+# sample times stay fixed. Most experiments simply halve the applied drive.
+_ALTERNATIVES = {
+    "absorber": ("Try 3 Hz", 0, 3),
+    "avalanche": ("Keep the gate shut", 0, 0),
+    "button": ("Press with 2.3 N", 0, 2.3),
+    "catch": ("Push with 0.5 N", 0, 0.5),
+    "dam": ("Try lunar gravity", 0, 1.62),
+    "differential": ("Match wheel voltages", 0, 3.4),
+    "door": ("Try 0.09 N m", 0, 0.09),
+    "drawer": ("Push with 0.6 N", 0, 0.6),
+    "entry": ("Push with 0.4 N", 0, 0.4),
+    "fridge": ("Try −0.08 N m", 0, -0.08),
+    "gantry": ("Skip alignment", 0, 0),
+    "gripper": ("Hold 0.1 N", 0, 0.1),
+    "hopper": ("Keep the gate shut", 0, 0),
+    "isolation": ("Try 3 Hz", 0, 3),
+    "latch": ("Leave it latched", 0, 0),
+    "pinch": ("Grip with 0.2 N", 0, 0.2),
+    "pins": ("Reverse acceleration", 0, -1.45),
+    "pulley": ("Balance the loads", 0, 0),
+    "push": ("Push with 0.28 N", 0, 0.28),
+    "ramp": ("Release the brake", 0, 0),
+    "release": ("Keep gripping", 0, 5),
+    "resonance": ("Try 6 Hz", 0, 6),
+    "sag": ("Remove center load", 0, 0),
+    "servo": ("Remove speed feedback", 1, 0),
+    "sieve": ("Stop shaking", 0, 0),
+    "slosh": ("Reverse acceleration", 0, -4),
+    "squeeze": ("Shorten by 5%", 0, 5),
+    "stiffening": ("Shorten by 10%", 0, 10),
+    "stir": ("Reverse rotation", 0, -11),
+    "tap": ("Leave the tap open", 0, 0.02),
+    "turret": ("Skip rotation", 0, 0),
+}
+
+
+def _comparison(run, *, offline=False):
+    name = run["example"]
+    actions = [list(f["action"]) for f in run["frames"][1:]]
+    if name in _ALTERNATIVES:
+        label, index, value = _ALTERNATIVES[name]
+        for row in actions:
+            row[index] = value
+    else:
+        # Preserve the timing and direction of the pulse or reversal.
+        label, divisor = {
+            "dominoes": ("Pulse at 0.01 N m", 6),
+            "station": ("Try ¼ torque", 4),
+        }.get(name, ("Try half input", 2))
+        for row in actions:
+            row[0] /= divisor
+    if offline:
+        return {"label": label, "run": record(name, actions, seed=run["seed"])}
+    return {"label": label, "actions": actions}
+
+
 def record(task="door", actions=None, *, seed=0):
     """Run a scene with one action vector per control interval, including frame zero."""
     return _trajectory(task, actions, seed, preview=False)
@@ -260,8 +317,11 @@ def _html(template, script, data):
     )
 
 
-def _page(data, scenes=()):
-    return _html("index.html", "view.js", {"run": data, "scenes": scenes})
+def _page(data, scenes=(), *, compare=False):
+    payload = {"run": data, "scenes": scenes}
+    if compare:
+        payload["comparison"] = _comparison(data, offline=not scenes)
+    return _html("index.html", "view.js", payload)
 
 
 def _library(seed):
@@ -271,9 +331,11 @@ def _library(seed):
     return _html("library.html", "library.js", previews)
 
 
-def export(path, task="door", actions=None, *, seed=0):
-    """Write a self-contained HTML replay without a server or external assets."""
-    page = _page(record(task, actions, seed=seed))
+def export(path, task="door", actions=None, *, seed=0, compare=False):
+    """Write an offline replay, optionally with a matched trial of a built-in preset."""
+    if compare and (actions is not None or not isinstance(task, str) or task not in _DEMOS):
+        raise ValueError("Comparison requires a built-in example with its default controls")
+    page = _page(record(task, actions, seed=seed), compare=compare)
     with Path(path).open("x", encoding="utf-8") as stream:
         stream.write(page)
 
@@ -292,7 +354,8 @@ def _server(task, actions, seed, port, *, identity=None):
                 data = record(task, actions, seed=seed)
             else:
                 data = record(choices[path.removeprefix("/scene/")], seed=seed)
-            return _page(data, list(choices)).encode()
+            compare = data["example"] in _DEMOS and (path != "/" or actions is None)
+            return _page(data, list(choices), compare=compare).encode()
 
     # Preserve eager action and custom task validation on the CLI.
     page_for("/")
@@ -364,6 +427,7 @@ def main():
     parser.add_argument("--actions", type=Path, help="JSON array of control vectors")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output", type=Path, help="write a standalone HTML replay and exit")
+    parser.add_argument("--compare", action="store_true", help="include a second trial in --output")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
@@ -375,8 +439,10 @@ def main():
                 raise ValueError("Expected a JSON task object")
         actions = json.loads(args.actions.read_text(encoding="utf-8")) if args.actions else None
         if args.output:
-            export(args.output, task, actions, seed=args.seed)
+            export(args.output, task, actions, seed=args.seed, compare=args.compare)
             return
+        if args.compare:
+            parser.error("--compare requires --output")
         with _server(task, actions, args.seed, args.port) as server:
             url = f"http://127.0.0.1:{server.server_port}/"
             print(f"RoboPhysics viewer at {url}   Ctrl+C to exit", flush=True)

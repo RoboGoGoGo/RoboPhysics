@@ -91,7 +91,15 @@
           <div id="plot">
             <div class="row"><h2 id="metric"></h2><strong id="reading"></strong></div>
             <canvas id="chart" aria-label="Sensor over time. Select a point to seek."></canvas>
+            <div id="baseline" class="row" hidden>
+              <label><input type="checkbox" id="trace" checked> Original <span id="reference"></span></label>
+              <span id="delta"></span>
+            </div>
             <div class="row"><span id="target"></span><span id="reward"></span></div>
+          </div>
+          <div class="row" id="compare">
+            <button class="outline" id="trial" hidden></button>
+            <button id="csv" title="Download all sensor measurements and inputs" data-icon="download">CSV</button>
           </div>
           <div id="sensors" aria-label="Sensor readings"></div>
         </section>
@@ -110,10 +118,16 @@
           <div id="actual"></div>
           <div id="editor" hidden>
             <hr>
-            <h2>Constant input</h2>
+            <h2>Set inputs</h2>
             <p id="next-run"></p>
             <form id="controls">
               <div id="fields"></div>
+              <div id="switch-row" class="row field">
+                <label><input type="checkbox" id="switch" aria-controls="later"> Change after</label>
+                <input type="number" id="cut" min="1" step="1" required aria-label="Steps before changing input">
+                <span>steps</span>
+              </div>
+              <fieldset id="later" aria-label="Inputs after change" hidden></fieldset>
               <div class="row">
                 <button type="submit" id="apply" class="primary" data-icon="play">Run simulation</button>
                 <button type="button" id="reset" class="outline" data-icon="reset">Original</button>
@@ -121,9 +135,9 @@
             </form>
             <button id="import" data-icon="upload">Import actions</button>
             <input id="file" type="file" accept=".json,application/json" hidden>
-            <p id="error" role="alert" hidden></p>
           </div>
         </section>
+        <p id="error" role="alert" hidden></p>
       </aside>
     </div>
     <p class="caption" id="caption"></p>

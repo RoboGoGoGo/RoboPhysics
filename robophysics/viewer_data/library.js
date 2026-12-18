@@ -51,25 +51,33 @@ const entries = Object.entries(Studio.catalog).map(([id, [title, group]]) => {
   const tags = Object.keys(filters).filter((name) => run.names.some(filters[name]));
   return { id, title, group, run, tags, duration: run.steps / run.hz };
 });
-const previews = new Map();
 const model = node("canvas"),
   base = node("canvas");
+model.width = base.width = 680;
+model.height = base.height = 405;
 const renderer = new Studio.View(model, base);
-function preview(item) {
-  if (!previews.has(item.id)) {
-    const canvas = node("canvas");
-    canvas.width = model.width = base.width = 680;
-    canvas.height = model.height = base.height = 405;
-    renderer.model(item.run);
-    renderer.draw(item.run.frames[0], { preview: true });
-    const paint = canvas.getContext("2d");
-    paint.drawImage(base, 0, 0);
-    paint.drawImage(model, 0, 0);
-    canvas.setAttribute("aria-hidden", "true");
-    previews.set(item.id, canvas);
-  }
-  return previews.get(item.id);
+function preview(image) {
+  if (image.firstChild) return;
+  const canvas = node("canvas");
+  canvas.width = model.width;
+  canvas.height = model.height;
+  const run = image.previewRun;
+  renderer.model(run);
+  renderer.draw(run.frames[0], { preview: true });
+  const paint = canvas.getContext("2d");
+  paint.drawImage(base, 0, 0);
+  paint.drawImage(model, 0, 0);
+  canvas.setAttribute("aria-hidden", "true");
+  image.append(canvas);
 }
+// A single preview is over a megabyte of pixels. Retain only cards near
+// the viewport, reusing one 3D context for the entire library.
+const observer = new IntersectionObserver((changes) => {
+  for (const { target, isIntersecting } of changes) {
+    if (isIntersecting) preview(target);
+    else target.replaceChildren();
+  }
+}, { rootMargin: "500px 0px" });
 function renderFilters() {
   $("categories").replaceChildren();
   for (const [name, symbol] of Object.entries(categoryIcons)) {
@@ -110,7 +118,8 @@ function card(item) {
     link = node("a"),
     image = node("div", null, "image");
   link.href = "/scene/" + item.id;
-  image.append(preview(item));
+  image.previewRun = item.run;
+  observer.observe(image);
   const meta = node("div", null, "meta"),
     name = node("h2", item.title);
   const group = node("span", item.group, "group");
@@ -137,10 +146,11 @@ function render() {
     if (favorites && !saved.has(e.id)) return false;
     if (category !== "All simulations" && category !== e.group) return false;
     if (![...signals].every((signal) => e.tags.includes(signal))) return false;
-    return [e.id, e.title, e.group, e.run.instruction, ...e.run.names, ...e.tags]
+    return [e.id, e.title, e.group, e.run.instruction, ...e.run.names, ...e.run.actions, ...e.tags]
       .join(" ")
       .toLowerCase()
-      .includes(query);
+      .replaceAll("_", " ")
+      .includes(query.replaceAll("_", " "));
   });
   if ($("order").value === "name") visible.sort((a, b) => a.title.localeCompare(b.title));
   if ($("order").value === "duration") visible.sort((a, b) => a.duration - b.duration);
@@ -155,6 +165,7 @@ function render() {
   $("grid-view").setAttribute("aria-pressed", !list);
   $("list-view").setAttribute("aria-pressed", list);
   $("cards").classList.toggle("list", list);
+  observer.disconnect();
   $("cards").replaceChildren(...visible.map(card));
   $("empty").hidden = visible.length > 0;
   $("empty").querySelector("p").textContent =

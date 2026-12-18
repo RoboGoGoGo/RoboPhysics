@@ -90,6 +90,8 @@ class LocalViewerTests(unittest.TestCase):
                     self.assertEqual(run["frames"][0], gallery[EXAMPLES.index(name)]["frames"][0])
                     self.assertEqual(len(run["frames"]), run["steps"] + 1)
                     self.assertTrue(run["frames"][-1]["success"])
+                    self.assertNotIn("run", data["comparison"])
+                    self.assertEqual(len(data["comparison"]["actions"]), run["steps"])
                 for path in ["/scene/", "/scene/custom", "/scene/../door", "/scene/unknown"]:
                     page(path, 404)
             finally:
@@ -116,6 +118,7 @@ class LocalViewerTests(unittest.TestCase):
                             )
                             self.assertEqual(data["scenes"], ["custom"])
                             self.assertIsNone(data["run"]["example"])
+                            self.assertNotIn("comparison", data)
                     finally:
                         conn.close()
             finally:

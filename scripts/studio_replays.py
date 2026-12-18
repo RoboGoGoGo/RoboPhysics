@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from robophysics.tasks import EXAMPLES
-from robophysics.viewer import export
+from robophysics.viewer import _DEMOS, export
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
         with ZipFile(bundle, "w") as archive:
             for name in EXAMPLES:
                 replay = Path(folder) / f"{name}.html"
-                export(replay, name, seed=42)
+                export(replay, name, seed=42, compare=name in _DEMOS)
                 # Fixed file times keep unchanged entries reproducible.
                 archive.writestr(
                     ZipInfo(replay.name),

@@ -2,15 +2,62 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from zipfile import ZipFile
 
 import numpy as np
 
 from robophysics import make
 from robophysics.tasks import example
-from robophysics.viewer import export, record
+from robophysics.viewer import _DEMOS, _comparison, export, record
 
 
 class ViewerTests(unittest.TestCase):
+    def test_paired_replay_is_a_simulation_from_the_same_reset(self):
+        with tempfile.TemporaryDirectory() as folder:
+            replay = Path(folder) / "pair.html"
+            with self.assertRaises(ValueError):
+                export(replay, "push", [[0.1]], compare=True)
+            with self.assertRaises(ValueError):
+                export(replay, example("push"), compare=True)
+            export(replay, "push", seed=73, compare=True)
+            data = json.loads(
+                replay.read_text().split('type="application/json">')[1].split("</script>")[0]
+            )
+        original = data["run"]
+        trial = data["comparison"]["run"]
+        self.assertEqual(trial["frames"][0], original["frames"][0])
+        self.assertFalse(original["frames"][-1]["success"])
+        self.assertTrue(trial["frames"][-1]["success"])
+        controls = _comparison(original)["actions"]
+        self.assertEqual(controls, [[0.28]] * 25)
+        self.assertEqual(trial, json.loads(json.dumps(record("push", controls, seed=73))))
+
+    def test_packaged_pairs_change_one_input_and_the_outcome(self):
+        bundle = Path(__file__).resolve().parents[1] / "docs" / "replays.zip"
+        with ZipFile(bundle) as archive:
+            for name in _DEMOS:
+                with self.subTest(scene=name):
+                    page = archive.read(name + ".html")
+                    data = json.loads(
+                        page.split(b'type="application/json">')[1].split(b"</script>")[0]
+                    )
+                    a, b = data["run"], data["comparison"]["run"]
+                    for field in ("example", "seed", "goal", "hz", "actions", "names", "mesh"):
+                        self.assertEqual(a[field], b[field], field)
+                    self.assertEqual(a["example"], name)
+                    self.assertEqual(a["seed"], 42)
+                    self.assertEqual(a["frames"][0], b["frames"][0])
+                    self.assertEqual(
+                        [f["time"] for f in a["frames"]], [f["time"] for f in b["frames"]]
+                    )
+                    expected = _comparison(a)
+                    self.assertEqual(data["comparison"]["label"], expected["label"])
+                    first = np.asarray([f["action"] for f in a["frames"][1:]])
+                    second = np.asarray([f["action"] for f in b["frames"][1:]])
+                    np.testing.assert_array_equal(second, expected["actions"])
+                    self.assertEqual(np.any(first != second, axis=0).sum(), 1)
+                    self.assertNotEqual(a["frames"][-1]["success"], b["frames"][-1]["success"])
+
     def test_controls_match_camera_and_contacts(self):
         actions = [[4.0]] * 3
         run = record("gripper", actions)
@@ -47,6 +94,7 @@ class ViewerTests(unittest.TestCase):
         self.assertNotIn(config["instruction"], page)
         payload = json.loads(page.split('type="application/json">')[1].split("</script>")[0])
         self.assertEqual(payload["scenes"], [])
+        self.assertNotIn("comparison", payload)
         self.assertEqual(payload["run"]["instruction"], config["instruction"])
         self.assertEqual(len(payload["run"]["frames"]), 3)
         self.assertNotIn("/* VIEWER */", page)
