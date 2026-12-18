@@ -735,6 +735,7 @@ reaction impulse on the tool.
 
 | Model | Method | Scope |
 | --- | --- | --- |
+| [`Oscillator`](docs/oscillator.md) | Coupled vibration and inductive drives | Modal and frequency response, transients, electrical work and dissipation. |
 | [`Cable`](docs/deformable-materials.md#elastic-cables) | Compliant line segments with bending and stretch | Driven pins, payloads, guide contact and support tension. |
 | [`Grains`](docs/grains.md) | Compliant sphere contacts with friction and spin | Dry grains of different sizes, translating tools and measured reaction impulses. |
 | `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | [Articulated pads and moving planes](docs/deformable-materials.md#robot-and-platen-contact), pins and floor contact. No fracture or permanent crushing. |
