@@ -331,6 +331,42 @@ The cases, markings and coil turns show the mechanism schematically.
 | [winch](../robophysics/tasks_data/winch.json) | supply | 3.6 V | Lift the 180 g load by 84 mm against gravity. |
 | [reaction](../robophysics/tasks_data/reaction.json) | pulse voltage | 2.2 V | Power the wheel for 100 ms to rotate the free body 18° clockwise. |
 
+### Pneumatics
+
+These experiments run [compressible air circuits](pneumatics.md) at 100 Hz
+control, with internal steps of 0.5 ms or less. The cutaways show piston
+motion and the space occupied by gas. Dimensions of ports, dead space,
+rods and housings are schematic. Dials and pressure readings use **absolute**
+pressure. Room air is 101.325 kPa. Read the numeric signals for pressure
+outside the dial range. Flow is the mean over the last 10 ms, positive
+in the indicated direction. Work by load and heat into gas are signed
+cumulative transfers. Piston position increases downward for the clamp
+and vacuum lift, to the right for the sled and upward elsewhere.
+
+| Experiment | Control | What to try |
+| --- | --- | --- |
+| [airlift](../robophysics/tasks_data/airlift.json) | 65% inlet | Raise 2.5 kg against gravity and a return spring. Halving the opening cuts travel from 75.13 to 38.07 mm. |
+| [airclamp](../robophysics/tasks_data/airclamp.json) | 72% inlet | Compare pressure and pad reaction. Switch to −100% after 20 steps to vent the cylinder. |
+| [vacuum](../robophysics/tasks_data/vacuum.json) | 72% suction | Lift a fixed 1.5 kg mass against an air leak. Halving the opening reduces rise from 34.42 to 2.26 mm. |
+| [meterout](../robophysics/tasks_data/meterout.json) | 55% exhaust | Keep the inlet open. Shut the exhaust to trap more air and slow the sled. |
+| [tandem](../robophysics/tasks_data/tandem.json) | 14 N driver force | Push the red piston down. The follower rises by 31.41 mm while the total air mass stays constant. |
+| [airspring](../robophysics/tasks_data/airspring.json) | 14 N per piston | Compare sealed cylinders. The cooled piston on the right settles 6.24 mm lower at nearly the same pressure. |
+| [compressor](../robophysics/tasks_data/compressor.json) | 52 N peak force | Pump at 5 Hz. Two one-way valves deliver 50.88 mg to the tank in three cycles. |
+| [cushion](../robophysics/tasks_data/cushion.json) | 45% bleed | Drop a 0.85 kg mass at 1.35 m/s. Check peak recoil and end stop loss together. |
+
+The clamp has a 40 mm [viscoelastic](#viscoelasticity) cube bonded to
+both plates. The plate follows the cylinder, which feels the pad reaction
+from the preceding internal step. The solver counts the moving surface
+mass once in the piston. At 72% opening the plate compresses the pad by
+6.04 mm. Halving the internal step reduces the peak work discrepancy
+between gas drive and pad. The vacuum lift assumes a fixed connection to
+its load. It omits cup attachment and release.
+
+In the cushion, closing the valve stores enough energy to hit the upper
+stop on rebound. Opening it fully gives little rebound but loses 381 mJ
+at the lower stop. The 45% setting avoids both impacts over the 190 ms
+observation window. The load is still moving at the end of that window.
+
 ## Add a Studio example
 
 To try a task privately, run `python -m robophysics.viewer path/to/task.json`.

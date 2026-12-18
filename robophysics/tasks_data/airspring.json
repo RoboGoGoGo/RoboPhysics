@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "airspring",
+  "instruction": "Apply the same force to both pistons. Make the insulated piston sit 6.25 mm above the cooled one.",
+  "control_hz": 100,
+  "max_steps": 36,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "airspring",
+      "goal": {
+        "field": "difference_mm",
+        "target": 6.25,
+        "tolerance": 0.4
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.19,
+            -0.68,
+            0.29
+          ],
+          "target": [
+            0,
+            0,
+            0.13
+          ]
+        }
+      }
+    }
+  }
+}

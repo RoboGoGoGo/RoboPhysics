@@ -64,6 +64,14 @@ def _sample(camera, state, reward, info, action):
 
 # Initial input, optionally followed by a second input at a control step.
 _DEMOS = {
+    "airlift": ([65],),
+    "airclamp": ([72],),
+    "vacuum": ([72],),
+    "meterout": ([55],),
+    "tandem": ([14],),
+    "airspring": ([14],),
+    "compressor": ([52],),
+    "cushion": ([45],),
     "forcehold": ([16, 2.5],),
     "relax": ([12],),
     "hysteresis": ([16],),
@@ -188,6 +196,7 @@ _ALTERNATIVES = {
     "avalanche": ("Keep the gate shut", 0, 0),
     "button": ("Press with 2.3 N", 0, 2.3),
     "catch": ("Push with 0.5 N", 0, 0.5),
+    "cushion": ("Close bleed valve", 0, 0),
     "dam": ("Try lunar gravity", 0, 1.62),
     "differential": ("Match wheel voltages", 0, 3.4),
     "door": ("Try 0.09 N m", 0, 0.09),
@@ -200,6 +209,7 @@ _ALTERNATIVES = {
     "hopper": ("Keep the gate shut", 0, 0),
     "isolation": ("Try 3 Hz", 0, 3),
     "latch": ("Leave it latched", 0, 0),
+    "meterout": ("Shut exhaust", 0, 0),
     "pinch": ("Grip with 0.2 N", 0, 0.2),
     "pins": ("Reverse acceleration", 0, -1.45),
     "pulley": ("Balance the loads", 0, 0),

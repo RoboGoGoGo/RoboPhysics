@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "airclamp",
+  "instruction": "Push the plate into the rubber pad until it carries 5 N. Reverse the valve to vent the chamber.",
+  "control_hz": 100,
+  "max_steps": 30,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "airclamp",
+      "goal": {
+        "field": "grip_N",
+        "target": 5,
+        "tolerance": 0.3
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.08,
+            -0.35,
+            0.135
+          ],
+          "target": [
+            0,
+            0,
+            0.06
+          ]
+        }
+      }
+    }
+  }
+}

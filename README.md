@@ -155,10 +155,10 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![Studio library with a soft grasp, water relay and differential drive](docs/studio-library.png)
 
-Explore 104 simulations across manipulation, mechanisms, dynamics, electric
-drives, vibrations, thermal systems, fluid systems, liquid, fabric, grains,
-cables, elastic solids and viscoelasticity. Search by task, control or sensor, filter by category
-and bookmark simulations in your browser.
+Explore 112 simulations across manipulation, mechanisms, dynamics, electric
+drives, vibrations, thermal systems, fluid systems, pneumatics, liquid,
+fabric, grains, cables, elastic solids and viscoelasticity. Search by task,
+control or sensor, filter by category and bookmark simulations in your browser.
 Open [Parallel gripper](http://localhost:8767/scene/gripper)
 and press **Play**. Select a sensor to plot it over time, then click the
 chart to inspect a frame. The green band marks the goal tolerance. Use
@@ -195,6 +195,13 @@ jaws squeeze a pad whose stress relaxes. **Hold a fixed gap** leaves the
 pad on its support. Force feedback closes the gap another 1.90 mm and lifts
 the pad 37.88 mm. Try the [other seven time-dependent experiments](docs/tasks.md#viscoelasticity)
 or inspect the [grip comparison across materials and friction](docs/grip.md).
+
+In [Soft pad air clamp](http://localhost:8767/scene/airclamp), air pressure
+drives a plate into a rubber pad. Select **Stress** and watch the pressure
+needle and the surface colors. After 300 ms the pad carries 5.05 N at
+72% valve opening. **Try half input** reduces that to 3.07 N. The
+[pneumatic experiments](docs/tasks.md#pneumatics) also cover a leaky
+vacuum lift, a pump and the recoil of a falling mass.
 
 In [Sliding vs bonded](http://localhost:8767/scene/squeeze), choose
 **Stress** and press **Play**. Both pads compress by 15%. The one bonded
@@ -282,7 +289,7 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 The [Ball pusher](http://localhost:8767/scene/push) overshoots its 22 cm
 goal with 2 N. Choose **Push with 0.28 N** to reach 21.92 cm.
 
-[Download all 104 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 112 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs for both trials. Each pair changes one input
 channel and ends with one trial inside the goal band and one outside.
@@ -769,6 +776,7 @@ reaction impulse on the tool.
 | Model | Method | Scope |
 | --- | --- | --- |
 | [`Oscillator`](docs/oscillator.md) | Coupled vibration and inductive drives | Modal and frequency response, transients, electrical work and dissipation. |
+| [`Pneumatic`](docs/pneumatics.md) | Ideal gas chambers, valves and pistons | Air flow, heat transfer, compression work and end stops. |
 | [`Cable`](docs/deformable-materials.md#elastic-cables) | Compliant line segments with bending and stretch | Driven pins, payloads, guide contact and support tension. |
 | [`Grains`](docs/grains.md) | Compliant sphere contacts with friction and spin | Dry grains of different sizes, translating tools and measured reaction impulses. |
 | `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | [Articulated pads and moving planes](docs/deformable-materials.md#robot-and-platen-contact), pins and floor contact. No fracture or permanent crushing. |

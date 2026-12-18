@@ -9,6 +9,7 @@ const categoryIcons = {
   Cables: "cable",
   Vibrations: "vibration",
   "Electric drives": "drive",
+  Pneumatics: "gauge",
   Liquid: "water",
   Fabric: "layers",
   "Elastic solids": "cube",
@@ -24,9 +25,11 @@ const isLoad = (k) =>
   ["load_N", "reaction_N", "peak_N", "anchor_N", "support_N", "guide_N", "tension_N", "peak_tension_N",
     "weight_N", "fade_N"].includes(k);
 const filters = {
-  "Contact force": (k) => k.endsWith("_N") && !isLoad(k) && k !== "drive_N" && k !== "coil_N",
+  "Contact force": (k) =>
+    k.endsWith("_N") && !isLoad(k) && !["drive_N", "coil_N", "suction_N", "thrust_N"].includes(k),
   Speed: (k) => k.endsWith("_m_s") || k.endsWith("_rad_s") || k === "speed",
   Stress: (k) => k === "stress_kPa",
+  Pressure: (k) => k.endsWith("_Pa") || (k.endsWith("_kPa") && k !== "stress_kPa"),
   Energy: (k) => k.endsWith("_mJ") || k.endsWith("_J"),
   Load: isLoad,
   Impulse: (k) => k.endsWith("_mNs") || k.endsWith("_uNms"),
@@ -36,9 +39,9 @@ const filters = {
     ["slide", "pose.0", "joints.1"].includes(k),
   Angle: (k) => k.endsWith("_rad") || k.endsWith("_deg") || ["angle", "pose.1", "joints.0"].includes(k),
   "Switch state": (k) => ["pressed", "engaged", "opened"].includes(k),
-  Mass: (k) => k.endsWith("_g"),
+  Mass: (k) => k.endsWith("_g") || k.endsWith("_mg"),
   Volume: (k) => k.endsWith("_ml"),
-  Flow: (k) => k.endsWith("_ml_s") || k === "air_L_s",
+  Flow: (k) => k.endsWith("_ml_s") || k === "air_L_s" || k === "flow_g_s",
   Temperature: (k) => k.endsWith("_K"),
   Torque: (k) => k.endsWith("_Nm") || k.endsWith("_mNm"),
   Voltage: (k) => k.endsWith("_V"),

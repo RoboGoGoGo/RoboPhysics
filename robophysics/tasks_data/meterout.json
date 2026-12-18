@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "meterout",
+  "instruction": "Meter the exhaust to move the sled 117 mm in 280 ms. Watch the pressure on the rod side.",
+  "control_hz": 100,
+  "max_steps": 28,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "meterout",
+      "goal": {
+        "field": "stroke_mm",
+        "target": 117,
+        "tolerance": 2
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.18,
+            -0.59,
+            0.27
+          ],
+          "target": [
+            0,
+            0,
+            0.07
+          ]
+        }
+      }
+    }
+  }
+}

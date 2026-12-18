@@ -31,7 +31,29 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
-  grip_N: "Mean load per jaw",
+  chamber_kPa: "Chamber pressure (abs.)",
+  second_kPa: key === "compressor" ? "Tank pressure (abs.)" : "Second pressure (abs.)",
+  air_K: "Gas temperature",
+  second_K: key === "compressor" ? "Tank temperature" : "Second temperature",
+  piston_m_s: "Piston velocity",
+  flow_g_s: {
+    meterout: "Exhaust flow",
+    compressor: "Delivery flow",
+    vacuum: "Suction flow",
+    tandem: "Transfer flow",
+    cushion: "Bleed flow",
+    airclamp: "Net flow into chamber",
+  }[key] || "Supply flow",
+  cooled_mm: "Cooled piston height",
+  thrust_N: "Net pressure force",
+  suction_N: "Suction force",
+  recoil_m_s: "Peak recoil speed",
+  impact_mJ: "End stop loss",
+  mass_g: "Total air mass",
+  follower_mm: "Follower travel",
+  pumped_mg: "Air added to tank",
+  wall_mJ: "Heat into gas",
+  grip_N: key === "airclamp" ? "Pad reaction" : "Mean load per jaw",
   weight_N: "Pad weight",
   loss_mJ: "Material loss",
   fade_N: "Drop from peak",
@@ -45,7 +67,7 @@ const sensorNames = {
   relaxing_mm: key === "rebound" ? "Gold clearance" : "Gold tip drop",
   elastic_peak_mm: "Blue rebound height",
   relaxing_peak_mm: "Gold rebound height",
-  difference_mm: "Rebound difference",
+  difference_mm: key === "airspring" ? "Height difference" : "Rebound difference",
   elastic_mJ: "Blue beam energy",
   dent_mm: "Visible dent depth",
   peak_dent_mm: "Deepest dent",
@@ -80,7 +102,7 @@ const sensorNames = {
   spring_Nm: "Shaft torque",
   tracking_deg: "Error incl. overshoot",
   drive_N: "Driving force",
-  work_mJ: "Input work",
+  work_mJ: run.names.includes("chamber_kPa") ? "Work by load" : "Input work",
   heat_mJ: "Dissipation",
   output_mm: "Response",
   peak_motion_mm: "Peak amplitude",
@@ -215,7 +237,7 @@ const sensorNames = {
   "rates.1": "Swing rate",
   load_N: "Scale load",
   shaft_rad: "Shaft angle",
-  stroke_mm: "Platen travel",
+  stroke_mm: key === "press" ? "Platen travel" : "Piston position",
   tilt_deg: "Pendulum angle",
   swing_rad_s: "Angular velocity",
   roller_rad: "Roller angle",
@@ -259,6 +281,7 @@ function unit(name) {
   if (name === "axis_z" || name === "right_count") return "";
   if (name === "rates.0") return " m/s";
   if (name === "flow_ml_s") return " mL/s";
+  if (name === "flow_g_s") return " g/s";
   if (name === "air_L_s") return " L/s";
   if (name.endsWith("_rad_s") || name === "rates.1") return " rad/s";
   if (name.endsWith("_deg")) return "°";

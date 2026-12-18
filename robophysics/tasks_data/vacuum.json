@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "vacuum",
+  "instruction": "Lift a 1.5 kg load by 34 mm by drawing air out of a leaky cylinder.",
+  "control_hz": 100,
+  "max_steps": 38,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "vacuum",
+      "goal": {
+        "field": "rise_mm",
+        "target": 34,
+        "tolerance": 3
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.19,
+            -0.61,
+            0.23
+          ],
+          "target": [
+            0,
+            0,
+            0.105
+          ]
+        }
+      }
+    }
+  }
+}

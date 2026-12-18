@@ -137,6 +137,7 @@ class ExperimentBatch:
     device = "cpu"
 
     def __init__(self, scene, size, *, control_hz, device="cpu", seed=0):
+        from .air_trials import AirBench
         from .cable_trials import CableTrial
         from .drive_trials import Drive
         from .elastic_trials import PressTest, ToolTest
@@ -169,6 +170,7 @@ class ExperimentBatch:
                     BasinTest,
                     JetTest,
                     Vibration,
+                    AirBench,
                     Drive,
                     DrivenPad,
                     ForceGrip,
