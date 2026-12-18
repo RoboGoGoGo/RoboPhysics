@@ -54,6 +54,41 @@ class LoadCell:
     spring: str
 
 
+def mass_from_motion(
+    forces, dt, rise, *, tare_mass=0.0, tare_rise=0.0, gravity=9.81, min_travel=0.005
+):
+    """Estimate kg from interval mean support forces (N) and vertical motion (m).
+
+    Start at rest. Subtract the weight of the empty platform from each
+    reading. Both rises are signed changes of center-of-mass height since
+    reset. The payload mass must stay constant. Gravity and the measured
+    support must account for all vertical external forces. Return None
+    until the payload departs sufficiently from free fall.
+    """
+    f = np.asarray(forces, dtype=float)
+    if (
+        f.ndim != 1
+        or not len(f)
+        or not np.isfinite(f).all()
+        or not np.isfinite([dt, rise, tare_mass, tare_rise, gravity, min_travel]).all()
+        or min(dt, gravity, min_travel) <= 0
+        or tare_mass < 0
+    ):
+        raise ValueError("Expected finite measurements and positive time, gravity and threshold")
+    duration = dt * len(f)
+    travel = rise + 0.5 * gravity * duration * duration
+    if travel < min_travel:
+        return None
+    # Integrate the vertical momentum balance twice. Each interval's
+    # force impulse acts for the remaining time from its midpoint.
+    weights = np.arange(len(f), 0, -1) - 0.5
+    moment = (weights @ f) * dt * dt
+    estimate = (moment - tare_mass * tare_rise) / travel
+    if not np.isfinite(estimate) or not np.isfinite(travel):
+        raise FloatingPointError("Non-finite mass estimate")
+    return float(estimate)
+
+
 @dataclass(frozen=True)
 class Sensor:
     """Linear calibration, white noise, quantization, saturation and sample delay."""

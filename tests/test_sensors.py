@@ -6,8 +6,52 @@ import numpy as np
 
 from robophysics import objects
 from robophysics.fill import make_station
-from robophysics.sensors import LoadCell, Pressure, Sensor, SensorSuite, Touch, Wrench
+from robophysics.sensors import (
+    LoadCell,
+    Pressure,
+    Sensor,
+    SensorSuite,
+    Touch,
+    Wrench,
+    mass_from_motion,
+)
 from robophysics.world_batch import WorldBatch
+
+
+class DynamicMassTests(unittest.TestCase):
+    def test_moving_tare_and_payload(self):
+        # A piecewise constant acceleration profile has an exact integral.
+        dt, gravity = 0.02, 4.0
+        v = h = platform_v = platform_h = 0.0
+        readings = []
+        for g, a in [(-4, 0), (-4, 0), (22, -7), (-1, 6), (-4, 1)]:
+            h += dt * (v + 0.5 * g * dt)
+            v += dt * g
+            platform_h += dt * (platform_v + 0.5 * a * dt)
+            platform_v += dt * a
+            readings.append(0.15 * (gravity + g) + 0.025 * a)
+            result = mass_from_motion(
+                readings, dt, h, tare_mass=0.025, tare_rise=platform_h, gravity=gravity
+            )
+            if len(readings) <= 2:
+                self.assertIsNone(result)
+            else:
+                self.assertAlmostEqual(result, 0.15, places=12)
+
+    def test_static_load_and_bad_measurements(self):
+        self.assertAlmostEqual(mass_from_motion([0.981] * 10, 0.01, 0), 0.1)
+        self.assertIsNone(mass_from_motion([0.0] * 10, 0.01, -0.04905))
+        for f in ([], [[1]], [np.nan]):
+            with self.assertRaises(ValueError):
+                mass_from_motion(f, 0.01, 0)
+        for keyword in (
+            {"gravity": 0},
+            {"tare_mass": -1},
+            {"tare_rise": np.inf},
+            {"min_travel": 0},
+        ):
+            with self.assertRaises(ValueError):
+                mass_from_motion([1], 0.01, 0, **keyword)
 
 
 def host(a):

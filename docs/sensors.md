@@ -75,6 +75,43 @@ This restores both the simulation and delayed measurements. Use
 or selectively resetting the underlying world separately bypasses the
 sampling clock. The suite monitors all lanes together.
 
+## Weighing a moving load
+
+When a payload is moving, its support force can differ greatly from its
+weight. If the platform and payload each start at rest, use a history of
+vertical support forces together with their center-of-mass displacements.
+The mass of each must stay fixed, with no unmeasured external vertical
+forces besides gravity. Count a bounce or a free-flight interval in the
+record, including zero readings when the payload leaves the surface.
+
+```python
+from robophysics.sensors import mass_from_motion
+
+# A 100 g load accelerated upward at 1 m/s² for 0.1 s.
+mass = mass_from_motion([1.081] * 10, dt=0.01, rise=0.005)
+assert abs(mass - 0.1) < 1e-12
+```
+
+Each reading is the mean upward support force over `dt` seconds in N,
+after subtracting the empty platform's weight. Use the change in payload
+height in metres for `rise`. For a moving platform, also pass its mass
+in kg as `tare_mass` and its change in height in metres as `tare_rise`.
+All displacements are signed and measured from the same reset.
+
+For total time T, integrating the momentum balance twice gives
+
+```text
+∫ (T − t) F(t) dt = m (rise + g T² / 2) + tare_mass × tare_rise
+```
+
+The integral runs from zero to T. The function assigns each measured
+impulse to the midpoint of its interval. It returns kg or `None` if
+the payload's departure from free fall is below `min_travel` (5 mm
+by default). During free fall the motion gives no mass information.
+Align the force and motion timestamps before estimating. Short intervals,
+offsets, missing reaction paths and uncertain center positions can bias
+the result. The function leaves negative estimates visible for diagnosis.
+
 ## RGB, depth and segmentation
 
 `WorldCamera` renders the current collision geometry through a calibrated
