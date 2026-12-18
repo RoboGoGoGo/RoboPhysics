@@ -6,6 +6,14 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    pulley: ["Cable pulley", "Cables", -1.24, 0.28],
+    sag: ["Suspended load", "Cables", -1.28, 0.36],
+    tow: ["Elastic towline", "Cables", -1.34, 0.9],
+    pluck: ["String vibration", "Cables", -1.3, 0.32],
+    drape: ["Drape over guides", "Cables", -1.31, 0.29],
+    hoist: ["Hoist under load", "Cables", -1.02, 0.27],
+    route: ["Route around a post", "Cables", -1.4, 1.08],
+    swing: ["Suspended swing", "Cables", -1.26, 0.31],
     pinch: ["Soft grasp", "Elastic solids", -1.33, 0.29],
     squeeze: ["Sliding vs bonded", "Elastic solids", -1.31, 0.38],
     buckle: ["Column buckling", "Elastic solids", -1.28, 0.31],
@@ -977,6 +985,7 @@ const UI = (() => {
       "M3 7h8m4 0h6M3 17h3m4 0h11m-10-10a2 2 0 1 1 4 0 2 2 0 1 1-4 0m-5 10a2 2 0 1 1 4 0 2 2 0 1 1-4 0",
     grains: "M9 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0m12 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
     water: "M12 2c-3 4-7 8-7 12a7 7 0 1 0 14 0c0-4-4-8-7-12zm-3 12a3 3 0 0 0 3 3",
+    cable: "M4 18v-7a8 8 0 0 1 16 0v4m-8-9a5 5 0 1 0 0 10 5 5 0 1 0 0-10M2 18h4v4H2zM18 15h4v4h-4z",
     clock: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m9-5v6l4 2",
     arrow: "M5 12h14m-6-6 6 6-6 6",
     back: "M20 12H4m7-7-7 7 7 7",

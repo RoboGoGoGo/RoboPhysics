@@ -31,6 +31,22 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  tension_N: "Highest tension",
+  peak_tension_N: "Peak tension so far",
+  strain_pct: "Largest axial strain",
+  anchor_N: "Sum of pin loads",
+  support_N: "Net upward support",
+  guide_N: "Guide load",
+  left_mm: "Left height",
+  right_mm: "Right height",
+  imbalance_mm: "Left minus right",
+  sag_mm: "Center drop",
+  amplitude_mm: "Peak amplitude",
+  minimum_mm: "Lowest right height",
+  bend_mm: "Center lag",
+  tow_mm: "Load travel",
+  payload_mm: "Payload height",
+  offset_mm: "Side offset",
   stress_kPa: "Peak von Mises stress",
   compression_pct: "Shortening",
   sliding_N: "Sliding face load",

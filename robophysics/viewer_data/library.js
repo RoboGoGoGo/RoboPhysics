@@ -6,6 +6,7 @@ const node = (tag, text, cls) =>
 const categoryIcons = {
   "All simulations": "grid",
   Granular: "grains",
+  Cables: "cable",
   Liquid: "water",
   Fabric: "layers",
   "Elastic solids": "cube",
@@ -16,12 +17,14 @@ const categoryIcons = {
   Thermal: "force",
   Other: "cube",
 };
+const isLoad = (k) =>
+  ["load_N", "reaction_N", "peak_N", "anchor_N", "support_N", "guide_N", "tension_N", "peak_tension_N"].includes(k);
 const filters = {
-  "Contact force": (k) => k.endsWith("_N") && !["load_N", "reaction_N", "peak_N"].includes(k),
+  "Contact force": (k) => k.endsWith("_N") && !isLoad(k),
   Speed: (k) => k.endsWith("_m_s") || k.endsWith("_rad_s") || k === "speed",
   Stress: (k) => k === "stress_kPa",
   Energy: (k) => k.endsWith("_mJ") || k.endsWith("_J"),
-  Load: (k) => ["load_N", "reaction_N", "peak_N"].includes(k),
+  Load: isLoad,
   Position: (k) =>
     /(_m|_mm)$/.test(k) ||
     /^(ball|striker|position)\./.test(k) ||

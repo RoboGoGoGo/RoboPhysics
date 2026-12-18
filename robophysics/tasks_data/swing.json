@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "swing",
+  "instruction": "Push the hanging mass for 50 ms to reach a final offset of 100 mm.",
+  "control_hz": 50,
+  "max_steps": 15,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "swing",
+      "goal": {
+        "field": "offset_mm",
+        "target": 100,
+        "tolerance": 4
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.2,
+            -0.64,
+            0.34
+          ],
+          "target": [
+            0.04,
+            0,
+            0.185
+          ]
+        }
+      }
+    }
+  }
+}

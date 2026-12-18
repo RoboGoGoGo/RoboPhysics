@@ -145,6 +145,38 @@ pads participate in tool contact.
 | [strike](../robophysics/tasks_data/strike.json) | drive pulse | 1.8 N | Pulse the striker for 15 ms and rebound at 0.43 m/s. |
 | [pinch](../robophysics/tasks_data/pinch.json) | finger force, lift speed | 0.75 N, 0.35 m/s | Lift the foam cube 70 mm clear of the table. Try a weaker grip with the same lift speed. |
 
+### Cable handling
+
+[Elastic cables](deformable-materials.md#elastic-cables) use 1 ms steps,
+30 constraint iterations and 20 ms samples. The gold tube follows the
+centerline. Each weight adds a point mass. The guides are smooth, fixed
+spheres. The pulley has no bearing friction or rotating inertia.
+Only the towline and routing experiments include floor contact. Both
+use a friction coefficient of 0.35. The pluck starts at 3.5% prestrain
+with gravity off. The pluck and swing controls act during the indicated
+initial pulse only.
+
+Highest tension is the largest tensile force at the sample. Peak tension
+also includes the intervening steps. Energy includes motion, stretch and
+bending. Sum of pin loads adds the magnitudes of the pin reactions averaged
+over a control interval. Net upward support measures their signed vertical
+resultant on the line. In the loaded sag case these settle to 4.085 N
+and 1.207 N respectively. Halving the step changed the final sag from
+43.65 to 43.62 mm and the pulley height difference from 83.22 to 83.95 mm.
+The vibrating string's peak displacement changed by 0.15 mm but its
+final instantaneous position shifted by 3 mm.
+
+| Experiment | Control | Example input | Goal |
+| --- | --- | --- | --- |
+| [pulley](../robophysics/tasks_data/pulley.json) | extra right load | 0.11 N | Pull down on the right weight until it hangs 84 mm lower than the left. |
+| [sag](../robophysics/tasks_data/sag.json) | center load | 0.7 N | Add a downward force to the suspended mass to produce 44 mm of sag. |
+| [tow](../robophysics/tasks_data/tow.json) | tow speed | 0.47 m/s | Tow the red load 155 mm across the work surface against friction. |
+| [pluck](../robophysics/tasks_data/pluck.json) | pluck force | 0.8 N | Pluck the stretched line for 35 ms. Reach a peak amplitude of 33 mm. |
+| [drape](../robophysics/tasks_data/drape.json) | right-end pull | 0.045 N | Drop the cable over two guides. Limit the lowest height of the right weight to 77 mm. |
+| [hoist](../robophysics/tasks_data/hoist.json) | lift speed | 0.32 m/s | Raise the payload to a height of 144 mm while the line stretches. |
+| [route](../robophysics/tasks_data/route.json) | anchor speed | 0.36 m/s | Drive the clamps past the guide until the center lags 100 mm behind them. |
+| [swing](../robophysics/tasks_data/swing.json) | side impulse force | 1.3 N | Push the hanging mass for 50 ms to reach a final offset of 100 mm. |
+
 ## Add a Studio example
 
 To try a task privately, run `python -m robophysics.viewer path/to/task.json`.

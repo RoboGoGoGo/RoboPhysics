@@ -117,6 +117,7 @@ class ExperimentBatch:
     device = "cpu"
 
     def __init__(self, scene, size, *, control_hz, device="cpu", seed=0):
+        from .cable_trials import CableTrial
         from .elastic_trials import PressTest, ToolTest
         from .grain_trials import GrainTrial
         from .material_trials import Cloth, Rubber, Water
@@ -132,7 +133,16 @@ class ExperimentBatch:
         self.solver = next(
             (
                 cls
-                for cls in (Water, Cloth, Rubber, Rigid, GrainTrial, PressTest, ToolTest)
+                for cls in (
+                    Water,
+                    Cloth,
+                    Rubber,
+                    Rigid,
+                    GrainTrial,
+                    PressTest,
+                    ToolTest,
+                    CableTrial,
+                )
                 if name in cls.controls
             ),
             None,
