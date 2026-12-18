@@ -4,8 +4,8 @@
 The package includes a [robot pushing a ball](../robophysics/tasks_data/push.json)
 and a [powered filling station](../robophysics/tasks_data/station.json).
 You can also [open a door, push a drawer or squeeze a ball](../README.md#run-a-manipulation-episode).
-Each JSON file contains a complete task, including a physical model in
-`kwargs.scene`. You can run any of them directly in Python.
+Each JSON file defines a task. Its `kwargs.scene` either describes a physical
+model or selects a packaged experiment. Both run directly in Python.
 
 The [spring button](../robophysics/tasks_data/button.json) puts a spherical
 probe against an 18 mm plunger. Compare `record("button")` from
@@ -14,6 +14,74 @@ probe against an 18 mm plunger. Compare `record("button")` from
 The lighter input stops near 4 mm. The heavier one closes the switch but
 bottoms out at 18 mm and fails the 12 ± 0.5 mm target. Inspect travel,
 switch state and touch force separately.
+
+## Material and multi-body experiments
+
+Use `robophysics.make(name)` for one episode or `TaskConfig.build(size=n)`
+for independent CPU lanes. The `robophysics.experiment/1` format selects a
+fixed solver setup, a camera and a goal. Its deterministic initial conditions
+stay the same across seeds. The lower-level `TaskBatch` constructor handles
+`robophysics.scene/1` models. For interactive speeds install the `fast` extra
+or use `make run` from a checkout.
+
+Compare two inputs with the same starting water column.
+
+```python
+from robophysics.task_config import TaskConfig
+from robophysics.tasks import example
+
+config = TaskConfig.from_dict(example("dam"))
+batch, spec = config.build(size=2)
+for step in range(config.max_steps):
+    state, reward, success = batch.step([[9.81], [3.0]])
+print(state[:, spec["state_names"].index("right_ml")])
+```
+
+The water scenes use coarse, weakly compressible APIC particles. Volume
+reports reference volume, with 0.512 mL per particle. Inlets add a layer
+of nine particles per nozzle at most every 10 ms. Below 0.8 m/s the rate
+scales with speed. The center crest samples a 16 mm strip midway between
+the nozzles. Spherical tools follow prescribed paths. Reaction force sums
+impulse magnitudes over the control interval and divides by its duration.
+Studio draws round particles and the RGB, depth and ID cameras use
+octahedral proxies.
+
+Fabric uses an XPBD sheet with pinned vertices and no self-contact.
+Elastic solids use tetrahedra with either clamped faces or a floor.
+Rigid scenes sample contacts at the last physics step of each control
+interval. The track and table mark a region of the infinite floor.
+These small experiments are intended for comparing controls and sensor
+responses at the given resolution.
+
+The examples below use a single control. A short pulse returns to zero
+for the rest of the episode.
+
+| Experiment | Control | Example input | Goal |
+| --- | --- | --- | --- |
+| [dam](../robophysics/tasks_data/dam.json) | gravity | 9.81 m/s² | Collapse the column and move 680 mL into the right half. |
+| [slosh](../robophysics/tasks_data/slosh.json) | lateral acceleration | 4 m/s² | Shift the water center to x = 26 cm with lateral acceleration. |
+| [jets](../robophysics/tasks_data/jets.json) | jet speed | 1.6 m/s | Aim opposing streams for a 15 cm crest in the center at the final sample. |
+| [fountain](../robophysics/tasks_data/fountain.json) | inlet speed | 1.65 m/s | Reach a jet height of 16 cm at the final sample. |
+| [paddle](../robophysics/tasks_data/paddle.json) | wave frequency | 2.5 Hz | Sweep the paddle to move 440 mL into the right half. |
+| [plunge](../robophysics/tasks_data/plunge.json) | probe speed | 0.55 m/s | Lower the probe to measure a 0.67 N water reaction. |
+| [stir](../robophysics/tasks_data/stir.json) | arm speed | 11 rad/s | Spin the water toward 0.013 m²/s of specific angular momentum. |
+| [cascade](../robophysics/tasks_data/cascade.json) | stream speed | 1 m/s | Send the stream over two rocks to a mean x of 20 cm. |
+| [curtain](../robophysics/tasks_data/curtain.json) | crosswind | 3 m/s | Blow the curtain 18.5 cm away from its resting plane. |
+| [hammock](../robophysics/tasks_data/hammock.json) | center load | 0.7 N | Lower the fabric center to 16 cm with a distributed load. |
+| [fold](../robophysics/tasks_data/fold.json) | edge speed | 0.86 m/s | Carry the fabric edge across the table to x = 26 cm. |
+| [sail](../robophysics/tasks_data/sail.json) | wind | 6 m/s | Bow the sail 67 mm between four fixed corners. |
+| [napkin](../robophysics/tasks_data/napkin.json) | lift speed | 0.5 m/s | Lift one corner to raise the mean fabric height to 44 mm. |
+| [beam](../robophysics/tasks_data/beam.json) | tip load | 0.6 N | Bend the free end down to a height of 12 cm. |
+| [twist](../robophysics/tasks_data/twist.json) | twisting speed | 4 rad/s | Twist the column until its mechanical energy reaches 760 mJ. |
+| [foam](../robophysics/tasks_data/foam.json) | compression speed | 0.15 m/s | Compress the foam to a support reaction of 56 N. |
+| [stretch](../robophysics/tasks_data/stretch.json) | pull speed | 0.18 m/s | Stretch the bar to a length of 28 cm. |
+| [bounce](../robophysics/tasks_data/bounce.json) | downward force | 1.5 N | Rebound from the floor to a top face height of 16 cm at 0.18 s. |
+| [dominoes](../robophysics/tasks_data/dominoes.json) | first tile torque | 0.06 N m for 3 steps | Tip all nine tiles past 30° with a pulse on the first. |
+| [friction](../robophysics/tasks_data/friction.json) | push per sled | 3.5 N for 2 steps | Slide the smooth sled 44 cm and compare the other two. |
+| [bowling](../robophysics/tasks_data/bowling.json) | ball drive | 6 N for 4 steps | Knock all six pins past 30° with the ball. |
+| [stack](../robophysics/tasks_data/stack.json) | base pull | 7 N for 1 step | Shift the bottom block 5 cm under the stack. |
+| [tumble](../robophysics/tasks_data/tumble.json) | roll torque | 0.003 N m | Turn the spinning block’s local Y axis nearly vertical. |
+| [ramp](../robophysics/tasks_data/ramp.json) | uphill brake | 0.2 N | Brake the rolling ball to reach x = 20 cm at 0.64 s. |
 
 ## Add a Studio example
 

@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "bounce",
+  "instruction": "Rebound from the floor to a top face height of 16 cm at 0.18 s.",
+  "control_hz": 100,
+  "max_steps": 18,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "bounce",
+      "goal": {
+        "field": "tip_mm",
+        "target": 160,
+        "tolerance": 4
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.42,
+            -0.54,
+            0.36
+          ],
+          "target": [
+            0.09,
+            0.04,
+            0.12
+          ]
+        }
+      }
+    }
+  }
+}

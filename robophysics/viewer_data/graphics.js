@@ -6,6 +6,30 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    dam: ["Dam break", "Liquid", -1.2, 0.37],
+    dominoes: ["Domino cascade", "Dynamics", -1.2, 0.39],
+    curtain: ["Wind curtain", "Fabric", -1.2, 0.47],
+    fountain: ["Vertical fountain", "Liquid", -1.2, 0.37],
+    twist: ["Rubber torsion", "Elastic solids", -1.2, 0.39],
+    bowling: ["Six-pin bowling", "Dynamics", -2.25, 0.65],
+    stir: ["Orbital stirring", "Liquid", -1.2, 0.95],
+    foam: ["Foam compression", "Elastic solids", -1.2, 0.39],
+    cascade: ["Rock cascade", "Liquid", -1.2, 0.37],
+    hammock: ["Loaded hammock", "Fabric", -1.2, 0.69],
+    jets: ["Colliding jets", "Liquid", -1.2, 0.37],
+    ramp: ["Ramp brake", "Dynamics", -1.32, 0.39],
+    paddle: ["Wave paddle", "Liquid", -1.2, 0.37],
+    beam: ["Flexible cantilever", "Elastic solids", -1.2, 0.39],
+    plunge: ["Plunging sphere", "Liquid", -1.2, 0.37],
+    sail: ["Tensioned sail", "Fabric", -1.2, 0.47],
+    slosh: ["Tank slosh", "Liquid", -1.2, 0.37],
+    friction: ["Friction race", "Dynamics", -1.2, 1.1],
+    fold: ["Edge fold", "Fabric", -1.2, 0.69],
+    bounce: ["Elastic rebound", "Elastic solids", -1.2, 0.39],
+    stack: ["Stack slip", "Dynamics", -1.2, 0.39],
+    napkin: ["Corner lift", "Fabric", -1.2, 0.69],
+    stretch: ["Tensile test", "Elastic solids", -1.2, 0.39],
+    tumble: ["Free tumble", "Dynamics", -1.2, 0.39],
     turret: ["Telescoping arm", "Manipulation", -1.94, 0.66],
     gears: ["Reversing gears", "Mechanisms", -1.42, 0.97],
     fan: ["Cooling fan", "Thermal", -1.21, 0.41],
@@ -525,6 +549,18 @@ const Studio = (() => {
     return vertices;
   }
 
+  // Keep particle positions in the same interleaved buffer as triangle vertices.
+  function cloud(xyz) {
+    const out = new Float32Array(xyz.length * 2);
+    for (let i = 0; i < xyz.length; i += 3) {
+      out[2 * i] = xyz[i];
+      out[2 * i + 1] = xyz[i + 1];
+      out[2 * i + 2] = xyz[i + 2];
+      out[2 * i + 5] = 1;
+    }
+    return out;
+  }
+
   function program(gl) {
     const prog = gl.createProgram();
     function shader(type, src) {
@@ -542,13 +578,21 @@ const Studio = (() => {
       layout(location=1) in vec3 normal;
       uniform mat3 rotation, projection;
       uniform vec3 offset;
-      uniform float fill, level;
+      uniform float fill, level, diameter;
+      uniform int fabricStart;
+      flat out float tint;
       out vec3 n;
       void main(){
         vec3 local=xyz;
         if (fill>=0.) local.z=level+(xyz.z-level+.0005)*fill;
         gl_Position=vec4(projection*(rotation*local+offset),1.);
+        gl_PointSize=max(1.,diameter);
         n=rotation*normal;
+        tint=1.;
+        if (fabricStart>=0) {
+          int cell=(gl_VertexID-fabricStart)/6;
+          tint=((cell/24+(cell%12)/2)%2==0) ? .78 : 1.12;
+        }
       }`,
     );
     shader(
@@ -556,16 +600,29 @@ const Studio = (() => {
       `#version 300 es
       precision highp float;
       in vec3 n;
+      flat in float tint;
+      uniform float diameter, depthRadius;
       uniform vec3 color,eye;
       out vec4 pixel;
       void main(){
+        gl_FragDepth=gl_FragCoord.z;
+        if(diameter>0.) {
+          vec2 p=2.*gl_PointCoord-1.;
+          float d=1.-dot(p,p);
+          if(d<0.) discard;
+          float z=sqrt(d);
+          gl_FragDepth-=depthRadius*z;
+          float l=.71+.3*max(0.,dot(vec3(p,z),vec3(-.4,-.55,.72)));
+          pixel=vec4(color*l+vec3(.16*pow(l,12.)),1.);
+          return;
+        }
         vec3 N=normalize(n);
         if(dot(N,eye)<0.)N=-N;
         vec3 light=normalize(vec3(-.38,-.58,1.));
         float l=.68+.11*N.z+.35*max(0.,dot(N,light))+.04*N.x;
         float spec=.17*pow(max(0.,dot(normalize(eye+light),N)),25.);
         float rim=pow(1.-max(dot(N,eye),0.),3.)*.085;
-        pixel=vec4(color*l+vec3(spec+rim+.017),1.);
+        pixel=vec4(tint*color*l+vec3(spec+rim+.017),1.);
       }`,
     );
     gl.linkProgram(prog);
@@ -631,14 +688,33 @@ const Studio = (() => {
       }
       this.parts = skin.length
         ? skin.map((p) => piece(solid(p), p.link, p.color, p.signal))
-        : data.mesh.map((m, i) => piece(collisions(m), m.name, palette[i % palette.length]));
-      if (this.gl) this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(all), this.gl.STATIC_DRAW);
-      else this.vertices = all;
+        : data.mesh.map((m, i) => {
+            const verts = m.radius ? cloud(m.xyz) : collisions(m);
+            const part = piece(verts, m.name, m.color || palette[i % palette.length]);
+            if (m.radius) {
+              // Inlets append particles. Reserve room for the largest recorded sample.
+              const count = Math.max(...data.frames.map((f) => f.vertices[i].length / 3));
+              for (let j = part.count; j < count; j++) all.push(0, 0, 0, 0, 0, 1);
+              part.radius = m.radius;
+            }
+            return part;
+          });
+      this.vertices = new Float32Array(all);
+      if (this.gl) this.gl.bufferData(this.gl.ARRAY_BUFFER, this.vertices, this.gl.DYNAMIC_DRAW);
       // Use the swept bounds, so the camera stays still while the robot moves.
       const lo = [Infinity, Infinity, Infinity],
         hi = mul(lo, -1);
       for (const p of this.parts)
         for (const f of p.id < 0 ? [data.frames[0]] : data.frames) {
+          const dynamic = f.vertices?.[p.id];
+          if (dynamic) {
+            for (let j = 0; j < dynamic.length; j++) {
+              const axis = j % 3;
+              lo[axis] = Math.min(lo[axis], dynamic[j] - (p.radius || 0));
+              hi[axis] = Math.max(hi[axis], dynamic[j] + (p.radius || 0));
+            }
+            continue;
+          }
           const pose = displayPose(p, f),
             xyz = translate(p.mid, pose);
           for (let i = 0; i < 3; i++) {
@@ -710,7 +786,18 @@ const Studio = (() => {
         if (part.signal === "heat_W" && value > 0) color = rgb("#fc6426");
         if (options.muted?.has(part.id)) continue;
         if (options.focus != null && part.id !== options.focus) color = color.map((x) => 0.64 + 0.3 * x);
+        const mesh = this.data.mesh[part.id], xyz = f.vertices?.[part.id];
+        if (xyz && part.last !== xyz) {
+          const vertices = part.radius ? cloud(xyz) : new Float32Array(collisions({ ...mesh, xyz }));
+          part.count = vertices.length / 6;
+          if (gl) gl.bufferSubData(gl.ARRAY_BUFFER, part.start * 24, vertices);
+          else this.vertices.set(vertices, part.start * 6);
+          part.last = xyz;
+        }
         if (gl) {
+          gl.uniform1i(loc("fabricStart"), xyz && mesh.name === "Fabric" ? part.start : -1);
+          gl.uniform1f(loc("diameter"), part.radius ? 2 * scale * part.radius : 0);
+          gl.uniform1f(loc("depthRadius"), part.radius ? (0.3 * part.radius) / this.radius : 0);
           gl.uniformMatrix3fv(
             loc("rotation"),
             false,
@@ -720,7 +807,12 @@ const Studio = (() => {
           gl.uniform3fv(loc("color"), color);
           gl.uniform1f(loc("fill"), fill);
           gl.uniform1f(loc("level"), level);
-          gl.drawArrays(gl.TRIANGLES, part.start, part.count);
+          gl.drawArrays(part.radius ? gl.POINTS : gl.TRIANGLES, part.start, part.count);
+        } else if (part.radius) {
+          for (let i = 0; i < xyz.length; i += 3) {
+            const point = xyz.slice(i, i + 3);
+            faces.push([dot(eye, point), point, mesh.color, part.radius * scale]);
+          }
         } else {
           for (let i = part.start * 6; i < (part.start + part.count) * 6; i += 18) {
             const tri = [i, i + 6, i + 12].map((j) => {
@@ -741,7 +833,19 @@ const Studio = (() => {
       if (!gl) {
         const ctx = this.fallback;
         ctx.clearRect(0, 0, w, h);
-        for (const [, tri, style] of faces.sort((a, b) => a[0] - b[0])) {
+        for (const [, tri, style, radius] of faces.sort((a, b) => a[0] - b[0])) {
+          if (radius) {
+            const [x, y] = this.project(tri);
+            ctx.fillStyle = style;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, 2 * Math.PI);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff38";
+            ctx.beginPath();
+            ctx.arc(x - radius * 0.3, y - radius * 0.35, radius * 0.44, 0, 2 * Math.PI);
+            ctx.fill();
+            continue;
+          }
           ctx.fillStyle = ctx.strokeStyle = style;
           ctx.lineWidth = 0.65;
           ctx.beginPath();

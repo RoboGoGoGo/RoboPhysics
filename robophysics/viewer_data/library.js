@@ -5,6 +5,9 @@ const node = (tag, text, cls) =>
   Object.assign(document.createElement(tag), { textContent: text || "", className: cls || "" });
 const categoryIcons = {
   "All simulations": "grid",
+  Liquid: "water",
+  Fabric: "layers",
+  "Elastic solids": "cube",
   Manipulation: "clamp",
   Mechanisms: "settings",
   "Fluid systems": "water",
@@ -13,8 +16,10 @@ const categoryIcons = {
   Other: "cube",
 };
 const filters = {
-  "Contact force": (k) => k.endsWith("_N") && k !== "load_N",
-  Load: (k) => k === "load_N",
+  "Contact force": (k) => k.endsWith("_N") && !["load_N", "reaction_N"].includes(k),
+  Speed: (k) => k.endsWith("_m_s") || k.endsWith("_rad_s") || k === "speed",
+  Energy: (k) => k.endsWith("_mJ") || k.endsWith("_J"),
+  Load: (k) => k === "load_N" || k === "reaction_N",
   Position: (k) =>
     /(_m|_mm)$/.test(k) ||
     /^(ball|striker|position)\./.test(k) ||

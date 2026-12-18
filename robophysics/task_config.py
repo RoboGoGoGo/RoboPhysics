@@ -61,7 +61,14 @@ class TaskConfig:
 
     def build(self, size=1, *, seed=0):
         """Return a fresh batch and its serializable environment description."""
-        batch = TaskBatch(
+        from .experiments import ExperimentBatch
+
+        solver = (
+            ExperimentBatch
+            if self.kwargs["scene"].get("format") == "robophysics.experiment/1"
+            else TaskBatch
+        )
+        batch = solver(
             self.kwargs["scene"],
             size,
             control_hz=self.control_hz,
@@ -83,7 +90,7 @@ class TaskConfig:
             "runtime_versions": runtime,
             "task_metadata": {
                 "scene_sha256": batch.scene_id,
-                "model_id": batch.world.model_id,
+                "model_id": batch.model_id,
                 "device": batch.device,
                 "goal": batch.goal,
             },

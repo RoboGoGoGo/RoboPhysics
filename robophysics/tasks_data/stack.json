@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "stack",
+  "instruction": "Shift the bottom block 5 cm under the stack.",
+  "control_hz": 25,
+  "max_steps": 15,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "stack",
+      "goal": {
+        "field": "base_mm",
+        "target": 50,
+        "tolerance": 5
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.49,
+            -1.05,
+            0.57
+          ],
+          "target": [
+            0.17,
+            0,
+            0.12
+          ]
+        }
+      }
+    }
+  }
+}

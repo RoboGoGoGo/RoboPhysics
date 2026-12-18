@@ -13,6 +13,7 @@ import numpy as np
 
 from . import make
 from .camera import Pinhole
+from .experiments import ExperimentBatch
 from .task_config import host
 from .tasks import EXAMPLES
 from .world_camera import WorldCamera
@@ -63,6 +64,30 @@ def _sample(camera, state, reward, info, action):
 
 # Initial input, optionally followed by a second input at a control step.
 _DEMOS = {
+    "dam": ([9.81],),
+    "slosh": ([4],),
+    "jets": ([1.6],),
+    "fountain": ([1.65],),
+    "paddle": ([2.5],),
+    "plunge": ([0.55],),
+    "stir": ([11],),
+    "cascade": ([1],),
+    "curtain": ([3],),
+    "hammock": ([0.7],),
+    "fold": ([0.86],),
+    "sail": ([6],),
+    "napkin": ([0.5],),
+    "beam": ([0.6],),
+    "twist": ([4],),
+    "foam": ([0.15],),
+    "stretch": ([0.18],),
+    "bounce": ([1.5],),
+    "dominoes": ([0.06], 3, [0.0]),
+    "friction": ([3.5], 2, [0.0]),
+    "bowling": ([6], 4, [0.0]),
+    "stack": ([7], 1, [0.0]),
+    "tumble": ([0.003],),
+    "ramp": ([0.2],),
     "button": ([1.2],),
     "station": ([0.6], 8, [-0.6]),
     "gripper": ([0.1], 8, [4.0]),
@@ -108,9 +133,6 @@ def record(task="door", actions=None, *, seed=0):
 def _trajectory(task, actions, seed, *, preview):
     env = make(task, seed=seed)
     batch = env.batch
-    world = batch.world
-    # Orbit projection happens in the browser, independently of sensor calibration.
-    camera = WorldCamera(world, Pinhole(64, 64, [1, -1, 1], [0, 0, 0]))
     if actions is None:
         actions = _demo(task if isinstance(task, str) else None, batch, env.config.max_steps)
     controls = np.asarray(actions)
@@ -122,10 +144,33 @@ def _trajectory(task, actions, seed, *, preview):
     ):
         raise ValueError("Provide one action vector per step within the task horizon")
     state, info = env.reset()
-    frames = [_sample(camera, state, None, info, None)]
+    if isinstance(batch, ExperimentBatch):
+        lane = batch.lanes[0]
+        meshes = [p.mesh() for p in lane.parts]
+        aliases, floor = {}, lane.floor
+
+        def sample(state, reward, info, action):
+            return {
+                **info,
+                **lane.geometry(),
+                "state": state.tolist(),
+                "reward": reward,
+                "action": action,
+            }
+    else:
+        world = batch.world
+        camera = WorldCamera(world, Pinhole(64, 64, [1, -1, 1], [0, 0, 0]))
+        meshes = _mesh(camera)
+        aliases = {v: k for k, v in world.aliases.items()}
+        floor = env.config.kwargs["scene"]["model"].get("floor")
+
+        def sample(state, reward, info, action):
+            return _sample(camera, state, reward, info, action)
+
+    frames = [sample(state, None, info, None)]
     for action in controls[:0] if preview else controls:
         state, reward, _, _, info = env.step(action)
-        frames.append(_sample(camera, state, reward, info, action.tolist()))
+        frames.append(sample(state, reward, info, action.tolist()))
     return {
         "example": task if isinstance(task, str) else None,
         "steps": env.config.max_steps,
@@ -135,14 +180,14 @@ def _trajectory(task, actions, seed, *, preview):
         "seed": seed,
         "device": batch.device,
         "goal": batch.goal,
-        "floor": env.config.kwargs["scene"]["model"].get("floor"),
+        "floor": floor,
         "names": batch.state_names,
         "actions": batch.action_names,
         "units": batch.units,
         "low": batch.low,
         "high": batch.high,
-        "aliases": {v: k for k, v in world.aliases.items()},
-        "mesh": _mesh(camera),
+        "aliases": aliases,
+        "mesh": meshes,
         "frames": frames,
     }
 
@@ -254,7 +299,7 @@ def _server(task, actions, seed, port, *, identity=None):
                 with simulation:
                     result = record(selected, request.get("actions"), seed=seed)
                 body = _json(result).encode()
-            except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
+            except (KeyError, TypeError, ValueError, ArithmeticError, RecursionError):
                 return self.send_error(400, "Invalid scene or controls")
             self._send(body, "application/json")
 
@@ -292,7 +337,7 @@ def main():
             server.serve_forever()
     except KeyboardInterrupt:
         pass
-    except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
+    except (OSError, ValueError, TypeError, KeyError, ArithmeticError) as exc:
         parser.error(str(exc))
 
 

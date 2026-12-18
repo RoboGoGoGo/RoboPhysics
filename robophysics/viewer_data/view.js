@@ -18,7 +18,8 @@ let run = original,
   playing = false,
   animation,
   busy = false;
-const illustrated = Object.hasOwn(Studio.featured, original.example);
+const experiment = !!original.frames[0].vertices;
+const illustrated = !experiment && Object.hasOwn(Studio.featured, original.example);
 let mode = illustrated ? "illustrated" : "collision",
   focus = null;
 const muted = new Set();
@@ -28,6 +29,32 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  center_mm: "Water center X",
+  center_crest_mm: "Center crest",
+  crest_mm: "Highest particle",
+  right_ml: "Right half volume",
+  speed_m_s: "Peak speed",
+  water_ml: "Total water",
+  stream_mm: "Stream center X",
+  circulation: "Specific angular momentum",
+  reaction_N: "Reaction force",
+  center_height_mm: "Center height",
+  deflection_mm: "Deflection",
+  mean_height_mm: "Average height",
+  edge_mm: "Moving edge X",
+  tip_mm: "End height",
+  span_mm: "Span",
+  energy_mJ: "Mechanical energy",
+  twist_rad: "Twist",
+  smooth_mm: "Smooth sled",
+  medium_mm: "Medium sled",
+  rough_mm: "Rough sled",
+  base_mm: "Base travel",
+  top_mm: "Top block height",
+  height_mm: "Height",
+  position_mm: "Position X",
+  fallen: "Tipped past 30°",
+  axis_z: "Y axis vertical component",
   beam_deg: "Beam angle",
   driver_rad: "Large gear",
   output_rad: "Small gear",
@@ -84,7 +111,9 @@ function unit(name) {
   if (/^(ball|striker|position)\./.test(name) || name === "slide") return " m";
   if (name === "joints.0" || name === "pose.1") return " rad";
   if (name === "joints.1" || name === "pose.0") return " m";
-  if (name === "rates.0") return " m/s";
+  if (name === "circulation") return " m²/s";
+  if (name === "axis_z") return "";
+  if (name === "rates.0" || name === "speed_m_s") return " m/s";
   if (name === "flow_ml_s") return " mL/s";
   if (name === "air_L_s") return " L/s";
   if (name.endsWith("_rad_s") || name === "rates.1") return " rad/s";
@@ -165,7 +194,9 @@ function model(next = mode) {
   press("collision", mode === "collision");
   text(
     "caption",
-    mode === "illustrated"
+    experiment
+      ? "Recorded geometry follows the solver. Drag to orbit or step through individual samples."
+      : mode === "illustrated"
       ? "Illustrated hardware follows the recorded poses. Switch to Collisions to see only the simulated shapes."
       : "Collision shapes from the physics model. Select Contacts to inspect individual bodies and forces.",
   );
@@ -251,7 +282,7 @@ function bodies() {
       color = node("span", "", "swatch");
     box.type = "checkbox";
     box.checked = true;
-    color.style.background = Studio.palette[i % Studio.palette.length];
+    color.style.background = m.color || Studio.palette[i % Studio.palette.length];
     box.onchange = () => {
       if (box.checked) muted.delete(i);
       else muted.add(i);
@@ -440,7 +471,17 @@ if (library) {
 }
 $("editor").hidden = !live;
 $("models").hidden = !illustrated;
-if (!illustrated) text("geometry", "Check a body to show its collision shapes.");
+if (!illustrated) text("geometry", "Check a body to show its geometry.");
+if (experiment) {
+  $("speed").value = ".25";
+  const hasImpacts = original.frames.some((f) => f.contacts.length);
+  if (!hasImpacts && !["bowling", "friction", "dominoes", "stack", "ramp"].includes(key)) {
+    $("contacts").hidden = true;
+    $("contact-tab").lastChild.textContent = "Geometry";
+    for (const el of $("contact").querySelectorAll("h2:first-child, p:first-of-type, #forces, #jump, hr"))
+      el.hidden = true;
+  }
+}
 const [title, category] = catalog[run.example] || [run.task, "Custom task"];
 text("task", title);
 text("category", category);

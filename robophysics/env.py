@@ -28,7 +28,7 @@ class TaskEnv:
         self._done = False
 
     def _info(self, success):
-        step = self.batch.suite.sample
+        step = self.batch.sample
         return {"step": step, "time": step / self.config.control_hz, "success": success}
 
     def reset(self, *, seed=None):
@@ -45,7 +45,7 @@ class TaskEnv:
         state, reward, hits = self.batch.step(np.asarray(action)[None])
         success = None if hits is None else bool(hits[0])
         terminated = self.terminate_on_success and success is True
-        truncated = self.batch.suite.sample >= self.config.max_steps and not terminated
+        truncated = self.batch.sample >= self.config.max_steps and not terminated
         self._done = terminated or truncated
         return host(state)[0].copy(), float(reward[0]), terminated, truncated, self._info(success)
 

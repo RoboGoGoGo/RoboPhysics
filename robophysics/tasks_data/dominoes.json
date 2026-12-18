@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "dominoes",
+  "instruction": "Tip all nine tiles past 30° with a pulse on the first.",
+  "control_hz": 25,
+  "max_steps": 21,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "dominoes",
+      "goal": {
+        "field": "fallen",
+        "target": 9,
+        "tolerance": 0.1
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.49,
+            -1.05,
+            0.57
+          ],
+          "target": [
+            0.17,
+            0,
+            0.12
+          ]
+        }
+      }
+    }
+  }
+}

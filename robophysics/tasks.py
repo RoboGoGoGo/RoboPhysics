@@ -226,6 +226,14 @@ class TaskBatch:
         if device == "cuda" and capture:
             self.world.capture()
 
+    @property
+    def sample(self):
+        return self.suite.sample
+
+    @property
+    def model_id(self):
+        return self.world.model_id
+
     def camera(self, name, height, width):
         """Create a renderer. Call render(lane=index) between steps for synchronized frames."""
         return WorldCamera(self.world, Pinhole(width, height, **self._cameras[name]))

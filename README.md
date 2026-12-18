@@ -147,15 +147,17 @@ RoboPhysics runs independently without loading graphics resources.
 `make run` and open [localhost:8767](http://localhost:8767/). Use
 `make run ARGS=--no-browser` on a headless host, `make foreground` for
 terminal logs and `make stop` to stop the managed server. To use a
-different port, set `PORT=8770` on each command. The launcher uses NumPy
-from your local Python or prepares it in `runs/studio-env` if missing.
+different port, set `PORT=8770` on each command. The launcher uses local
+NumPy and Numba or prepares them in `runs/studio-env` if missing. The first
+run of a material solver can take longer while Numba compiles its kernels.
 Run `make check` to verify a gripper contact without opening a browser.
 
-![24 interactive experiments in the RoboPhysics simulation library](docs/studio-library.png)
+![RoboPhysics Studio showing the first 12 of 48 experiments](docs/studio-library.png)
 
-Explore 24 simulations across manipulation, mechanisms, dynamics, thermal
-systems and fluids. Search by task name or sensor, filter by category and
-bookmark simulations in your browser. Open [Parallel gripper](http://localhost:8767/scene/gripper)
+Explore 48 simulations across manipulation, mechanisms, dynamics, thermal
+systems, fluid systems, liquid, fabric and elastic solids. Search by task
+name or sensor, filter by category and bookmark simulations in your browser.
+Open [Parallel gripper](http://localhost:8767/scene/gripper)
 and press **Play**. Select a sensor to plot it over time, then click the
 chart to inspect a frame. The green band marks the goal tolerance. Use
 **Space** to play or pause and the arrow keys to step when the page has focus.
@@ -174,6 +176,18 @@ chart to inspect a frame. The green band marks the goal tolerance. Use
   checkboxes in **Contacts** to hide or show individual shapes. The **Model**
   view adds illustrative housings and details to the recorded poses. These
   details do not affect simulation, camera observations or scores.
+
+In [Dam break](http://localhost:8767/scene/dam), watch a column of water
+collapse. At 9.81 m/s², about 680 mL crosses into the right half by 0.32 s.
+Try 3 m/s² and **Right half volume** drops to 227 mL at the same time. In
+[Colliding jets](http://localhost:8767/scene/jets), reduce the inlet speed
+from 1.6 to 1 m/s and watch **Center crest** fall from 152 to 53 mm.
+
+[Wind curtain](http://localhost:8767/scene/curtain) and
+[Rubber torsion](http://localhost:8767/scene/twist) show the moving mesh.
+Use **Geometry** to hide the clips or clamp. These experiments and the
+liquid scenes show a single recorded geometry view. See the
+[experiment controls and limits](docs/tasks.md#material-and-multi-body-experiments).
 
 In [Latched drawer](http://localhost:8767/scene/latch), the controller
 presses a key before pulling. Under **Controls**, set the key force to
@@ -201,7 +215,7 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 2.3 N. Both close the switch, but only 1.2 N reaches the 12 mm goal.
 The default ball pusher overshoots its goal. Replay records the miss.
 
-[Download all 24 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 48 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs. A browser with WebGL 2 gives the smoothest
 playback. The viewer falls back to canvas rendering when needed.
