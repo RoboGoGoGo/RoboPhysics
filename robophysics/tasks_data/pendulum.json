@@ -1,0 +1,59 @@
+{
+  "backend": "robophysics",
+  "task": "pendulum",
+  "instruction": "Hold the pendulum at 30\u00b0 against gravity.",
+  "control_hz": 25,
+  "max_steps": 60,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "robot": {
+          "urdf": "<robot name='pendulum'><link name='base'/><link name='bob'><inertial><origin xyz='0 0 -.18'/><mass value='0.2'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><origin xyz='0 0 -.18'/><geometry><sphere radius='0.025'/></geometry></collision></link><joint name='pivot' type='revolute'><parent link='base'/><child link='bob'/><origin xyz='0 0 .26'/><axis xyz='0 -1 0'/><limit lower='-1.5' upper='1.5' effort='0.4' velocity='8'/><dynamics damping='0.035'/></joint></robot>",
+          "q": [
+            -0.85
+          ]
+        }
+      },
+      "sensors": [
+        {
+          "name": "tilt_deg",
+          "source": "arm.q",
+          "gain": 57.29577951308232
+        },
+        {
+          "name": "swing_rad_s",
+          "source": "arm.v"
+        }
+      ],
+      "goal": {
+        "field": "tilt_deg",
+        "target": 30,
+        "tolerance": 1
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.15,
+            -0.72,
+            0.22
+          ],
+          "target": [
+            0,
+            0,
+            0.16
+          ]
+        }
+      }
+    }
+  }
+}

@@ -19,8 +19,14 @@ from .viewer import _server, record
 def _revision():
     root = Path(__file__).resolve().parent
     digest = hashlib.sha256()
-    for path in [root / "viewer.py", *sorted((root / "viewer_data").glob("*"))]:
+    for path in [
+        root / "viewer.py",
+        root / "tasks.py",
+        *sorted((root / "tasks_data").glob("*.json")),
+        *sorted((root / "viewer_data").glob("*")),
+    ]:
         if path.is_file():
+            digest.update(path.name.encode())
             digest.update(path.read_bytes())
     return digest.hexdigest()
 

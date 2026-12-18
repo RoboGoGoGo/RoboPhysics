@@ -15,6 +15,24 @@ The lighter input stops near 4 mm. The heavier one closes the switch but
 bottoms out at 18 mm and fails the 12 ± 0.5 mm target. Inspect travel,
 switch state and touch force separately.
 
+## Add a Studio example
+
+To try a task privately, run `python -m robophysics.viewer path/to/task.json`.
+To include a task in the shared library, put a complete task JSON file in
+[`robophysics/tasks_data`](../robophysics/tasks_data) with an ASCII identifier
+as the filename stem, such as `bench_test.json`. Run `make run` from the
+checkout to reload the library. The stem becomes the name for
+`robophysics.make("bench_test")` and the URL `/scene/bench_test`.
+
+Studio discovers packaged tasks at startup. Each needs renderable geometry
+and a valid reset because the library builds previews from the first frame.
+A new task appears under **Other** with its collision geometry and zero
+input clipped to its bounds. For a scripted example, add its input to
+`_DEMOS` in [viewer.py](../robophysics/viewer.py). For an illustrated model,
+add a featured entry and matching housing in
+[graphics.js](../robophysics/viewer_data/graphics.js). The model follows
+recorded poses. Only shapes in the physical scene affect contacts.
+
 ## Load a task and render a camera
 
 Write the built-in task to `push.json`, then load it as you would a custom

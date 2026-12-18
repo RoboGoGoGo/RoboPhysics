@@ -4,7 +4,7 @@ const text = (id, value) => {
 };
 const node = (tag, content, cls = "") =>
   Object.assign(document.createElement(tag), { textContent: content, className: cls });
-const { run: original, scenes } = JSON.parse($("data").textContent);
+const { run: original, scenes } = Studio.data;
 const { clamp, dot, mul, catalog } = Studio;
 const { saved, icon } = UI;
 const key = original.example || "custom",
@@ -18,7 +18,8 @@ let run = original,
   playing = false,
   animation,
   busy = false;
-let mode = catalog[original.example] ? "illustrated" : "collision",
+const illustrated = Object.hasOwn(Studio.featured, original.example);
+let mode = illustrated ? "illustrated" : "collision",
   focus = null;
 const muted = new Set();
 const pressed = (id) => $(id).getAttribute("aria-pressed") === "true";
@@ -27,6 +28,18 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  load_N: "Scale load",
+  shaft_rad: "Shaft angle",
+  stroke_mm: "Platen travel",
+  tilt_deg: "Pendulum angle",
+  swing_rad_s: "Angular velocity",
+  roller_rad: "Roller angle",
+  spin_rad_s: "Roller speed",
+  "position.0": "Lateral travel",
+  "position.1": "Forward travel",
+  "striker.0": "Striker X",
+  "striker.1": "Striker Y",
+  "striker.2": "Striker Z",
   left_N: "Left pad",
   right_N: "Right pad",
   contact_N: "Contact force",
@@ -46,7 +59,9 @@ const sensorNames = {
 const signal = (name) => (run.example ? sensorNames[name] || label(name) : name);
 function unit(name) {
   if (!run.example) return "";
-  if (name.startsWith("ball.") || name === "slide") return " m";
+  if (/^(ball|striker|position)\./.test(name) || name === "slide") return " m";
+  if (name.endsWith("_rad_s")) return " rad/s";
+  if (name.endsWith("_deg")) return "°";
   if (name === "speed") return ["station", "door"].includes(key) ? " rad/s" : " m/s";
   if (name === "angle") return " rad";
   if (name === "volume_ml") return " mL";
@@ -395,8 +410,8 @@ if (library) {
   if (!live) $("local").hidden = true;
 }
 $("editor").hidden = !live;
-$("models").hidden = !catalog[run.example];
-if (!catalog[run.example]) text("geometry", "Check a body to show its collision shapes.");
+$("models").hidden = !illustrated;
+if (!illustrated) text("geometry", "Check a body to show its collision shapes.");
 const [title, category] = catalog[run.example] || [run.task, "Custom task"];
 text("task", title);
 text("category", category);

@@ -3,14 +3,29 @@
 // All preview geometry is local. The illustrated housings provide context only.
 // The collision mode uses exclusively the meshes sampled by WorldCamera.
 const Studio = (() => {
-  const catalog = {
-    gripper: ["Parallel gripper", "Manipulation", -1.0, 0.52],
-    door: ["Spring door", "Mechanisms", -1.06, 0.41],
+  const data = JSON.parse(document.getElementById("data").textContent);
+  // Built-ins without artwork still appear with their recorded collision geometry.
+  const featured = {
+    gantry: ["Two-axis gantry", "Manipulation", -1.92, 0.68],
+    press: ["Screw press", "Mechanisms", -1.17, 0.33],
     station: ["Filling station", "Fluid systems", -1.04, 0.42],
+    gripper: ["Parallel gripper", "Manipulation", -1.0, 0.52],
+    conveyor: ["Roller conveyor", "Mechanisms", -1.18, 0.36],
+    pendulum: ["Driven pendulum", "Dynamics", -1.39, 0.22],
+    door: ["Spring door", "Mechanisms", -1.06, 0.41],
+    release: ["Drop onto scale", "Manipulation", -1.18, 0.31],
+    impact: ["Ball collision", "Dynamics", -1.28, 0.52],
     drawer: ["Sliding drawer", "Mechanisms", -2.3, 0.52],
     button: ["Spring button", "Mechanisms", -1.96, 0.47],
     push: ["Ball pusher", "Manipulation", -0.98, 0.47],
   };
+  const ids = new Set(Array.isArray(data) ? data.map((r) => r.example) : data.scenes);
+  if (data.run?.example) ids.add(data.run.example);
+  const catalog = Object.create(null);
+  for (const [id, entry] of Object.entries(featured)) {
+    if (ids.delete(id)) catalog[id] = entry;
+  }
+  for (const id of ids) catalog[id] = [id.replaceAll("_", " "), "Other"];
   const palette = ["#3281db", "#ed9750", "#26a89b", "#926fe2", "#d76e88", "#526882"];
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -129,19 +144,100 @@ const Studio = (() => {
       cyl(rail, -12, 0, 0, 6, 24, 0, tip, "rod");
       ball(orange, 0, 0, 0, 12, tip);
       for (const y of [-40, 40]) screw(-47, y, 11);
-    } else if (example === "push") {
+    } else if (example === "press" || example === "release") {
+      const press = example === "press";
+      const plate = "fixture.2";
+      box(dark, 0, 0, 8, 232, 198, 22, 5);
+      box(trim, 0, 0, 24, 137, 137, 12, 4);
+      cyl(rail, 0, 0, 46, 32, 50, 2, plate);
+      box(teal, 0, 0, 80, 150, 150, 20, 4, plate);
+      for (const s of [-1, 1]) {
+        cyl(rail, 98 * s, 0, 155, 9, 280);
+        cyl(trim, 98 * s, 0, 30, 15, 22);
+        box(blue, 98 * s, 0, 290, 29, 48, 22, 3);
+        screw(98 * s, 0, 302, 5);
+      }
+      box(trim, 0, 0, 290, 170, 48, 22, 3);
+      if (press) {
+        cyl(rail, 0, 0, 239, 10, 154, 2, g);
+        for (let i = 0; i < 11; i++) cyl(trim, 0, 0, 177 + 9 * i, 11, 3, 2, g);
+        cyl(blue, 0, 0, 260, 26, 28, 2, f);
+        box(orange, 0, 0, 260, 138, 13, 11, 3, f);
+        cyl(yellow, 63, 0, 269, 9, 21, 2, f);
+        box(blue, 0, 0, 160, 120, 120, 20, 3, g);
+        ball(orange, 0, 0, 0, 20, "body.0");
+      } else {
+        for (const s of [-1, 1]) {
+          const link = s < 0 ? f : g;
+          box(blue, s * 51.5, 0, 250, 20, 50, 70, 3, link);
+          box(pad, s * 39.5, 0, 249, 4, 50, 60, 1, link);
+          box(rail, s * 51.5, 0, 257, 9, 51, 34, 1, link);
+        }
+        ball(yellow, 0, 0, 0, 25, "body.0");
+      }
+    } else if (example === "conveyor") {
+      box(dark, 72, 0, 5, 210, 120, 14, 4);
+      for (const s of [-1, 1]) {
+        box(blue, 72, s * 49, 31, 196, 13, 46, 4);
+        box(teal, 90, s * 49, 55, 20, 13, 3, 1);
+      }
+      for (let i = 0; i < 5; i++) {
+        const x = i * 36, link = "fixture." + i;
+        cyl(rail, x, 0, 50, 17.8, 86, 1, link);
+        cyl(trim, x, 0, 50, 18, 26, 1, link);
+        cyl(dark, x, 0, 50, 10, 114, 1, link);
+        for (const s of [-1, 1]) box(yellow, x, s * 58, 50, 14, 2, 3, 0, link);
+      }
+      ball(orange, 0, 0, 0, 40, "body.0");
+    } else if (example === "pendulum") {
+      box(dark, 0, 35, 6, 342, 150, 16, 4);
+      box(trim, 0, 53, 138, 41, 34, 255, 4);
+      box(white, 0, 37, 158, 460, 7, 252, 3);
+      cyl(blue, 0, 45, 260, 37, 68, 1);
+      cyl(rail, 0, 0, 0, 22, 34, 1, tip);
+      cyl(orange, 0, -19, 0, 12, 5, 1, tip);
+      box(rail, 0, 0, -91, 13, 10, 180, 2, tip);
+      ball(orange, 0, 0, -180, 25, tip);
+      for (let i = -6; i <= 6; i++) {
+        const a = i * Math.PI / 12;
+        cyl(i === 2 ? teal : trim, 215 * Math.sin(a), 31, 260 - 215 * Math.cos(a), i === 2 ? 8 : 3, 5, 1);
+      }
+    } else if (example === "gantry") {
+      box(dark, 47, 40, 2, 279, 182, 14, 4);
+      box(rail, 47, 40, 10, 275, 178, 5, 2);
+      for (const x of [-62, -20]) {
+        box(trim, x, 40, 16, 14, 161, 8, 2);
+        cyl(rail, x, 40, 21, 4, 157, 1);
+        for (const y of [-34, 114]) screw(x, y, 25);
+      }
+      box(blue, -41, 0, -12, 68, 49, 40, 3, tip);
+      cyl(trim, -42, 0, 0, 18, 50, 0, tip);
+      cyl(rail, -10, 0, 0, 6, 20, 0, "probe.1", "rod");
+      box(blue, -17, 0, 37, 52, 20, 18, 3, tip);
+      box(blue, -38, 0, 18, 12, 20, 28, 2, tip);
+      ball(teal, 0, 0, 50, 10, tip);
+      ball(orange, 0, 0, 0, 15, "probe.1");
+      box(yellow, 155, 80, 49, 48, 64, 72, 4);
+      cyl(trim, 130, 80, 55, 24, 9, 0);
+      cyl(rail, 122, 80, 55, 12, 25, 0, f);
+      cyl("#de4047", 106, 80, 55, 20, 12, 0, f);
+      cyl(dark, 155, 80, 87, 10, 5);
+      cyl(trim, 155, 80, 91, 8, 4, 2, null, "pressed");
+    } else if (example === "push" || example === "impact") {
+      const impact = example === "impact";
       box(dark, 197, 0, -17, 622, 189, 27, 6);
       box(rail, 197, 0, -3, 618, 185, 6, 2);
       for (const s of [-1, 1]) {
         box(trim, 194, 78 * s, 6, 600, 15, 12, 3);
         for (let i = 0; i <= 20; i++) box(white, i * 20, 54 * s, 0.5, 1.7, i % 5 ? 8 : 19, 1, 0);
       }
-      box(teal, 220, 0, 0.15, 40, 90, 0.3, 0);
+      box(teal, impact ? 300 : 220, 0, 0.15, impact ? 30 : 40, 90, 0.3, 0);
       box(pad, -79, 0, 20, 57, 97, 39, 3);
       cyl(blue, -73, 0, 25, 26, 94, 0);
       cyl(rail, -20, 0, 0, 9, 40, 0, tip, "rod");
       ball(teal, 0, 0, 0, 20, tip);
-      ball(orange, 0, 0, 0, 25, "body.0");
+      ball(impact ? blue : orange, 0, 0, 0, 25, "body.0");
+      if (impact) ball(orange, 0, 0, 0, 25, "body.1");
       for (const y of [-78, 78]) for (const x of [-85, 477]) screw(x, y, 13, 6);
     } else if (example === "station") {
       box(dark, -118, 0, -49, 580, 354, 46, 10);
@@ -326,7 +422,7 @@ const Studio = (() => {
   function displayPose(part, frame) {
     const pose = frame.poses[part.id] || fixed;
     if (part.signal !== "rod") return pose;
-    // These three prismatic probes slide on world X. The decorative rod
+    // These prismatic probes slide on world X. The decorative rod
     // ends at the probe origin and telescopes from a fixed housing.
     const rod = pose.slice();
     rod[3] = 1 + pose[0] / (part.half[0] * 2);
@@ -516,7 +612,7 @@ const Studio = (() => {
       c.restore();
     }
   }
-  return { View, catalog, palette, clamp, dot, mul };
+  return { View, data, featured, catalog, palette, clamp, dot, mul };
 })();
 
 // Shared controls use inline vector icons so exports also work offline.

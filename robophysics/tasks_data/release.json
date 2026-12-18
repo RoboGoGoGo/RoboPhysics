@@ -1,0 +1,122 @@
+{
+  "backend": "robophysics",
+  "task": "release",
+  "instruction": "Release the 100 g ball and measure its weight.",
+  "control_hz": 25,
+  "max_steps": 40,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "objects": [
+          {
+            "name": "jaws",
+            "type": "parallel_gripper",
+            "params": {
+              "position": [
+                0,
+                0,
+                0.25
+              ],
+              "gap": 0.075,
+              "travel": 0.035,
+              "finger_half": [
+                0.008,
+                0.025,
+                0.035
+              ]
+            }
+          },
+          {
+            "name": "scale",
+            "type": "scale",
+            "params": {
+              "position": [
+                0,
+                0,
+                0.08
+              ],
+              "stiffness": 100,
+              "damping": 6,
+              "half_extents": [
+                0.075,
+                0.075,
+                0.01
+              ]
+            }
+          },
+          {
+            "name": "payload",
+            "type": "ball",
+            "params": {
+              "position": [
+                0,
+                0,
+                0.25
+              ],
+              "radius": 0.025,
+              "mass": 0.1
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "ball",
+          "source": "payload.body.position"
+        },
+        {
+          "name": "left_N",
+          "source": "jaws.left",
+          "kind": "touch"
+        },
+        {
+          "name": "contact_N",
+          "source": "scale.plate",
+          "kind": "touch"
+        },
+        {
+          "name": "load_N",
+          "source": "scale.spring",
+          "kind": "load"
+        }
+      ],
+      "goal": {
+        "field": "load_N",
+        "target": 0.981,
+        "tolerance": 0.03
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.29,
+            -0.55,
+            0.31
+          ],
+          "target": [
+            0,
+            0,
+            0.15
+          ]
+        }
+      },
+      "actions": [
+        {
+          "field": "jaws.left.effort",
+          "low": -5,
+          "high": 5,
+          "unit": "N"
+        }
+      ]
+    }
+  }
+}

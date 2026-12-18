@@ -1,0 +1,80 @@
+{
+  "backend": "robophysics",
+  "task": "gantry",
+  "instruction": "Align the carriage, then press the key by 14 mm.",
+  "control_hz": 25,
+  "max_steps": 50,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "robot": {
+          "urdf": "<robot name='gantry'><link name='base'/><link name='carriage'><inertial><origin xyz='0 0 .05'/><mass value='0.16'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><origin xyz='0 0 .05'/><geometry><sphere radius='0.01'/></geometry></collision></link><link name='tip'><inertial><origin xyz='0 0 0'/><mass value='0.12'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><origin xyz='0 0 0'/><geometry><sphere radius='0.015'/></geometry></collision></link><joint name='lateral' type='prismatic'><parent link='base'/><child link='carriage'/><origin xyz='0 0 .055'/><axis xyz='0 1 0'/><limit lower='0' upper='0.08' effort='3' velocity='0.18'/><dynamics damping='1.5'/></joint><joint name='advance' type='prismatic'><parent link='carriage'/><child link='tip'/><origin xyz='0 0 0'/><axis xyz='1 0 0'/><limit lower='0' upper='0.115' effort='3' velocity='0.14'/><dynamics damping='1.5'/></joint></robot>"
+        },
+        "objects": [
+          {
+            "name": "key",
+            "type": "button",
+            "params": {
+              "position": [
+                0.12,
+                0.08,
+                0.055
+              ],
+              "radius": 0.02,
+              "travel": 0.02
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "position",
+          "source": "arm.q"
+        },
+        {
+          "name": "travel_mm",
+          "source": "key.key.q",
+          "gain": 1000
+        },
+        {
+          "name": "pressed",
+          "source": "key.pressed.active"
+        },
+        {
+          "name": "contact_N",
+          "source": "probe.1",
+          "kind": "touch"
+        }
+      ],
+      "goal": {
+        "field": "travel_mm",
+        "target": 14,
+        "tolerance": 0.5
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            -0.19,
+            -0.39,
+            0.31
+          ],
+          "target": [
+            0.06,
+            0.04,
+            0.055
+          ]
+        }
+      }
+    }
+  }
+}

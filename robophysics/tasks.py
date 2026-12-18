@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from importlib.resources import files
 from xml.etree import ElementTree
 
 import numpy as np
@@ -258,18 +259,21 @@ class TaskBatch:
         return state, -error, error <= self.goal["tolerance"]
 
 
-EXAMPLES = ("push", "drawer", "door", "gripper", "station", "button")
+_TASKS = files("robophysics").joinpath("tasks_data")
+EXAMPLES = tuple(
+    sorted(
+        path.name[:-5]
+        for path in _TASKS.iterdir()
+        if path.is_file()
+        and path.name.endswith(".json")
+        and path.name.isascii()
+        and path.name[:-5].isidentifier()
+    )
+)
 
 
 def example(name):
     """Return an independent workbench task configuration shipped in the wheel."""
-    from importlib.resources import files
-
     if name not in EXAMPLES:
         raise ValueError("Expected one of " + ", ".join(EXAMPLES))
-    return json.loads(
-        files("robophysics")
-        .joinpath("tasks_data")
-        .joinpath(name + ".json")
-        .read_text(encoding="utf-8")
-    )
+    return json.loads(_TASKS.joinpath(name + ".json").read_text(encoding="utf-8"))

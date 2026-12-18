@@ -69,3 +69,40 @@ class ViewerTests(unittest.TestCase):
         for bad in ([], [1], [[-5]], [[True]], [[float("nan")]], [[0]] * 26):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 record("push", bad)
+
+    def test_new_experiments_respond_to_control_changes(self):
+        # Check both inputs from the same reset. A held grip should leave
+        # the scale unloaded. Advancing without aligning should miss the key.
+        for name, alternative, expected in [
+            ("release", [5.0], 0.0),
+            ("gantry", [0.0, 1.4], 0.0),
+            ("press", [0.0], 0.05 * 9.81),
+            ("pendulum", [0.0], 0.0),
+            ("conveyor", [0.0], 0.0),
+            ("impact", [0.0], 0.17),
+        ]:
+            with self.subTest(scene=name):
+                run = record(name, seed=42)
+                frames = run["frames"]
+                self.assertTrue(frames[-1]["success"])
+                self.assertEqual(len(frames), run["steps"] + 1)
+                other = record(name, [alternative] * run["steps"], seed=42)
+                self.assertEqual(frames[0], other["frames"][0])
+                last = other["frames"][-1]
+                self.assertFalse(last["success"])
+                index = run["names"].index(run["goal"]["field"])
+                self.assertAlmostEqual(
+                    last["state"][index], expected, delta=0.1 if name == "pendulum" else 1e-4
+                )
+                if name == "release":
+                    self.assertGreater(frames[10]["state"][2], 0.24)
+                    self.assertLess(frames[-1]["state"][2], 0.1)
+                    self.assertGreater(last["state"][2], 0.24)
+                if name == "impact":
+                    self.assertTrue(
+                        any(
+                            {hit["a"], hit["b"]} == {"body.0", "body.1"}
+                            for frame in frames
+                            for hit in frame["contacts"]
+                        )
+                    )

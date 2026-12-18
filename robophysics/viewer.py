@@ -61,16 +61,31 @@ def _sample(camera, state, reward, info, action):
     }
 
 
+# Initial input, optionally followed by a second input at a control step.
+_DEMOS = {
+    "button": ([1.2],),
+    "station": ([0.6], 8, [-0.6]),
+    "gripper": ([0.1], 8, [4.0]),
+    "door": ([0.36],),
+    "drawer": ([3.0],),
+    "push": ([2.0],),
+    "conveyor": ([0.04],),
+    "gantry": ([1.0, 0.0], 15, [1.0, 1.4]),
+    "impact": ([0.7],),
+    "pendulum": ([0.17658],),
+    "press": ([0.024],),
+    "release": ([5.0], 10, [-1.0]),
+}
+
+
 def _demo(name, batch, steps):
-    if name == "button":
-        return [[1.2]] * steps
-    if name == "station":
-        return [[0.6] if i < 8 else [-0.6] for i in range(steps)]
-    if name == "gripper":
-        return [[0.1] if i < 8 else [4.0] for i in range(steps)]
-    if name in ("door", "drawer", "push"):
-        return [[{"door": 0.36, "drawer": 3.0, "push": 2.0}[name]]] * steps
-    return [np.clip(0, batch.low, batch.high).tolist()] * steps
+    if name not in _DEMOS:
+        return [np.clip(0, batch.low, batch.high).tolist()] * steps
+    demo = _DEMOS[name]
+    if len(demo) == 1:
+        return [demo[0]] * steps
+    initial, change, final = demo
+    return [initial if i < change else final for i in range(steps)]
 
 
 def record(task="door", actions=None, *, seed=0):

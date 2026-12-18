@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const library = JSON.parse($("data").textContent);
+const library = Studio.data;
 const { icon, bookmark, saved } = UI;
 const node = (tag, text, cls) =>
   Object.assign(document.createElement(tag), { textContent: text || "", className: cls || "" });
@@ -8,11 +8,14 @@ const categoryIcons = {
   Manipulation: "clamp",
   Mechanisms: "settings",
   "Fluid systems": "water",
+  Dynamics: "pulse",
+  Other: "cube",
 };
 const filters = {
-  "Contact force": (k) => k.endsWith("_N"),
-  Position: (k) => k.endsWith("_m") || k.startsWith("ball.") || k === "slide" || k === "travel_mm",
-  Angle: (k) => k.endsWith("_rad") || k === "angle",
+  "Contact force": (k) => k.endsWith("_N") && k !== "load_N",
+  Load: (k) => k === "load_N",
+  Position: (k) => /(_m|_mm)$/.test(k) || /^(ball|striker|position)\./.test(k) || k === "slide",
+  Angle: (k) => k.endsWith("_rad") || k.endsWith("_deg") || k === "angle",
   "Switch state": (k) => k === "pressed",
   Volume: (k) => k.endsWith("_ml"),
 };
@@ -47,6 +50,7 @@ function preview(item) {
 function renderFilters() {
   $("categories").replaceChildren();
   for (const [name, symbol] of Object.entries(categoryIcons)) {
+    if (name !== "All simulations" && !entries.some((item) => item.group === name)) continue;
     const b = node("button", name);
     b.setAttribute("aria-pressed", name === category);
     b.prepend(icon(symbol));
@@ -110,7 +114,7 @@ function render() {
     if (favorites && !saved.has(e.id)) return false;
     if (category !== "All simulations" && category !== e.group) return false;
     if (![...signals].every((signal) => e.tags.includes(signal))) return false;
-    return [e.title, e.group, e.run.instruction, ...e.run.names, ...e.tags]
+    return [e.id, e.title, e.group, e.run.instruction, ...e.run.names, ...e.tags]
       .join(" ")
       .toLowerCase()
       .includes(query);

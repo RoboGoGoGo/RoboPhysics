@@ -151,7 +151,7 @@ different port, set `PORT=8770` on each command. The launcher uses NumPy
 from your local Python or prepares it in `runs/studio-env` if missing.
 Run `make check` to verify a gripper contact without opening a browser.
 
-![Six interactive experiments in the RoboPhysics simulation library](docs/studio-library.png)
+![Twelve interactive experiments in the RoboPhysics simulation library](docs/studio-library.png)
 
 Search by name or sensor, filter by category and bookmark simulations in
 your browser. Open [Parallel gripper](http://localhost:8767/scene/gripper)
@@ -174,11 +174,21 @@ chart to inspect a frame. The green band marks the goal tolerance. Use
   view adds illustrative housings and details to the recorded poses. These
   details do not affect simulation, camera observations or scores.
 
+Try [Drop onto scale](http://localhost:8767/scene/release) to compare
+holding and releasing the same ball. The original run grips at 5 N for
+0.4 seconds, then opens the jaws. Watch the load spike and settle near
+0.981 N. In **Controls**, keep the effort at 5 N and run again. The ball
+stays in the jaws and the scale reads zero.
+
+In [Ball collision](http://localhost:8767/scene/impact), step through
+frames 33 and 34 to inspect contact between the balls. The replay samples
+at 100 Hz to capture the brief impact.
+
 In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 2.3 N. Both close the switch, but only 1.2 N reaches the 12 mm goal.
 The default ball pusher overshoots its goal. Replay records the miss.
 
-[Download all six offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 12 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs. A browser with WebGL 2 gives the smoothest
 playback. The viewer falls back to canvas rendering when needed.
@@ -224,6 +234,13 @@ print(info, frame.rgb.shape)  # success at 1.0 s, (120, 160, 3)
 
 | Scene | Example action | What to measure |
 | --- | --- | --- |
+| [gantry](robophysics/tasks_data/gantry.json) | `[1, 0]` N for 15 steps, then `[1, 1.4]` N | Align the carriage and depress the key 14 mm |
+| [press](robophysics/tasks_data/press.json) | `[0.024]` N m | Turn the screw until the scale reads 5 N |
+| [conveyor](robophysics/tasks_data/conveyor.json) | `[0.04]` N m | Move a ball across five rollers to x = 9 cm |
+| [pendulum](robophysics/tasks_data/pendulum.json) | `[0.17658]` N m | Hold a 200 g bob at 30° from vertical |
+| [release](robophysics/tasks_data/release.json) | `[5]` N for 10 steps, then `[-1]` N | Weigh a 100 g ball after releasing it |
+| [impact](robophysics/tasks_data/impact.json) | `[0.7]` N | Strike the first ball and track the second to x = 30 cm |
+| [button](robophysics/tasks_data/button.json) | `[1.2]` N | Press a spring plunger 12 mm and observe the switch |
 | [door](robophysics/tasks_data/door.json) | `[0.36]` N m | Door angle reaches 1.2 rad within 0.015 rad |
 | [drawer](robophysics/tasks_data/drawer.json) | `[3.0]` N | Sliding probe moves the front 15 cm against friction |
 | [gripper](robophysics/tasks_data/gripper.json) | `[4.0]` N | Geared fingers squeeze a ball. The left pad reads 2 N within 0.08 N |

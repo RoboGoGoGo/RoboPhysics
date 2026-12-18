@@ -1,0 +1,101 @@
+{
+  "backend": "robophysics",
+  "task": "conveyor",
+  "instruction": "Roll the ball into the pocket at x = 9 cm.",
+  "control_hz": 25,
+  "max_steps": 25,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "floor": 0,
+        "objects": [
+          {
+            "name": "line",
+            "type": "roller_conveyor",
+            "params": {
+              "position": [
+                0,
+                0,
+                0.05
+              ],
+              "count": 5,
+              "radius": 0.018,
+              "spacing": 0.036,
+              "mass": 0.1
+            }
+          },
+          {
+            "name": "payload",
+            "type": "ball",
+            "params": {
+              "position": [
+                0,
+                0,
+                0.108
+              ],
+              "radius": 0.04,
+              "mass": 0.08,
+              "friction": 0.8
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "roller_rad",
+          "source": "line.roller_0.q"
+        },
+        {
+          "name": "spin_rad_s",
+          "source": "line.roller_0.v"
+        },
+        {
+          "name": "ball",
+          "source": "payload.body.position"
+        },
+        {
+          "name": "contact_N",
+          "source": "payload.body",
+          "kind": "touch"
+        }
+      ],
+      "goal": {
+        "field": "ball.0",
+        "target": 0.09,
+        "tolerance": 0.01
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.28,
+            -0.52,
+            0.29
+          ],
+          "target": [
+            0.1,
+            0,
+            0.08
+          ]
+        }
+      },
+      "actions": [
+        {
+          "field": "line.roller_0.effort",
+          "low": -0.08,
+          "high": 0.08,
+          "unit": "N m"
+        }
+      ]
+    }
+  }
+}
