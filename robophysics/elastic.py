@@ -6,6 +6,7 @@ from itertools import permutations
 
 import numpy as np
 
+from ._backend import njit
 from .arm import _array
 
 
@@ -110,6 +111,48 @@ def _edges(points):
     return (points[..., 1:, :] - points[..., :1, :]).swapaxes(-2, -1)
 
 
+@dataclass(frozen=True)
+class Plane:
+    """Translating platen at a step's start. Normal points into the allowed half-space."""
+
+    point: tuple[float, float, float]
+    normal: tuple[float, float, float]
+    velocity: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    friction: float = 0.5
+
+    def __post_init__(self):
+        for name in ("point", "normal", "velocity"):
+            object.__setattr__(self, name, tuple(_array(getattr(self, name), (3,))))
+        if not 0 <= self.friction < np.inf or abs(np.linalg.norm(self.normal) - 1) > 1.0e-9:
+            raise ValueError("Expected nonnegative friction and a unit normal")
+
+
+@njit(cache=True)
+def _resolve_planes(initial, x, pinned, point, normal, motion, friction, corrections):
+    # Multipliers are displacements, converted to impulses using nodal mass.
+    for j in range(len(point)):
+        n = normal[j]
+        for i in range(len(x)):
+            if pinned[i]:
+                continue
+            old = corrections[j, i]
+            gap, previous = 0.0, 0.0
+            for k in range(3):
+                gap += (x[i, k] - point[j, k] - motion[j, k]) * n[k]
+                previous += old[k] * n[k]
+            load = max(0.0, previous - gap)
+            if previous == 0 and load == 0:
+                continue
+            # Trial displacement to stick to the moving tool.
+            slip = old - (x[i] - initial[i] - motion[j])
+            slip -= n * np.dot(slip, n)
+            gain = min(1.0, friction[j] * load / max(1.0e-30, np.sqrt(np.dot(slip, slip))))
+            for k in range(3):
+                new = load * n[k] + gain * slip[k]
+                x[i, k] += new - old[k]
+                old[k] = new
+
+
 class SoftBody:
     """Tetrahedra indexed into rest positions in metres. Mutable x, v and pin targets."""
 
@@ -153,6 +196,7 @@ class SoftBody:
         self.pinned = np.zeros(len(x), bool)
         self.targets = x.copy()
         self.reaction = np.zeros_like(x)
+        self.plane_impulses = np.empty((0, 3))
 
     @classmethod
     def block(cls, size, subdivisions, material, *, origin=(0, 0, 0), split="diagonal"):
@@ -237,27 +281,89 @@ class SoftBody:
             + 0.5 * self.mass @ (self.v**2).sum(1)
         )
 
-    def step(self, dt, *, gravity=(0, 0, -9.81), forces=None, floor=-np.inf, friction=0.5):
-        """Advance once. Return external impulses from pins and floor in N s."""
-        if not 0 < dt <= self.max_dt or not floor < np.inf or not 0 <= friction < np.inf:
-            raise ValueError("Invalid floor, friction or timestep above max_dt")
+    def step(
+        self,
+        dt,
+        *,
+        gravity=(0, 0, -9.81),
+        forces=None,
+        floor=-np.inf,
+        friction=0.5,
+        planes=(),
+        iterations=12,
+        _constraints=None,
+    ):
+        """Advance once. Return total external constraint impulse per node in N s.
+
+        Optional Plane objects apply unilateral contact and Coulomb friction.
+        plane_impulses holds the reaction on each, followed by the optional
+        floor. Driven nodes override plane contact.
+        """
+        if (
+            not 0 < dt <= self.max_dt
+            or not floor < np.inf
+            or not 0 <= friction < np.inf
+            or type(iterations) is not int
+            or iterations < 1
+        ):
+            raise ValueError("Invalid contact settings or timestep above max_dt")
+        planes = tuple(planes)
+        if not all(isinstance(p, Plane) for p in planes):
+            raise ValueError("Expected Plane boundaries")
         force = self.internal_forces()
         if forces is not None:
             force += _array(forces, self.rest.shape)
         free = self.v + dt * (_array(gravity, (3,)) + force / self.mass[:, None])
-        v = free.copy()
-        if np.isfinite(floor):
-            change = np.maximum((floor - self.x[:, 2]) / dt - v[:, 2], 0)
-            v[:, 2] += change
-            speed = np.linalg.norm(v[:, :2], axis=1)
-            v[:, :2] *= np.maximum(0, 1 - friction * change / np.maximum(speed, 1e-30))[:, None]
-        ids = self.pinned
-        v[ids] = (self.targets[ids] - self.x[ids]) / dt
-        x = self.x + dt * v
-        x[ids] = self.targets[ids]
+        if not planes and _constraints is None:
+            # Retain the floor-only integrator and the same arithmetic as CUDA.
+            v = free.copy()
+            if np.isfinite(floor):
+                change = np.maximum((floor - self.x[:, 2]) / dt - v[:, 2], 0)
+                v[:, 2] += change
+                speed = np.linalg.norm(v[:, :2], axis=1)
+                v[:, :2] *= np.maximum(0, 1 - friction * change / np.maximum(speed, 1e-30))[:, None]
+            ids = self.pinned
+            v[ids] = (self.targets[ids] - self.x[ids]) / dt
+            x = self.x + dt * v
+            x[ids] = self.targets[ids]
+            plane_impulses = np.empty((0, 3))
+            if np.isfinite(floor):
+                plane_impulses = -(self.mass[~ids] @ (v - free)[~ids])[None]
+        else:
+            x, plane_impulses = self._resolve(
+                dt, free, planes, floor, friction, iterations, _constraints
+            )
+            v = (x - self.x) / dt
         if not np.isfinite(v).all() or not np.isfinite(x).all():
             raise FloatingPointError("Invalid soft body state")
         self.material.stress(_edges(x[self.cells]) @ self.inverse)
+        self.plane_impulses = plane_impulses
         self.reaction[:] = self.mass[:, None] * (v - free)
         self.x[:], self.v[:] = x, v
         return self.reaction.copy()
+
+    def _resolve(self, dt, free, planes, floor, friction, iterations, constraints):
+        x = self.x + dt * free
+        x[self.pinned] = self.targets[self.pinned]
+        if not np.isfinite(x).all():
+            raise FloatingPointError("Invalid soft body state")
+        if constraints is not None:
+            w = np.where(self.pinned, 0.0, 1 / self.mass)
+            constraints.prepare_surface(self.x, self.surface[0], x, w)
+        if np.isfinite(floor):
+            planes += (Plane((0, 0, floor), (0, 0, 1), friction=friction),)
+        if planes:
+            points = np.array([p.point for p in planes])
+            normals = np.array([p.normal for p in planes])
+            motion = np.array([p.velocity for p in planes]) * dt
+            mu = np.array([p.friction for p in planes], dtype=float)
+            corrections = np.zeros((len(planes), *x.shape))
+        for _ in range(iterations if constraints is not None or len(planes) > 1 else 1):
+            if constraints is not None:
+                constraints.solve(x)
+            if planes:
+                _resolve_planes(self.x, x, self.pinned, points, normals, motion, mu, corrections)
+        impulses = (
+            -np.einsum("i,pij->pj", self.mass, corrections) / dt if planes else np.empty((0, 3))
+        )
+        return x, impulses

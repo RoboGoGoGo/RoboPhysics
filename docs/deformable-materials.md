@@ -35,6 +35,50 @@ Gent limit reject the step. Very high bulk moduli can cause locking.
 The solver omits plastic crushing, fracture, self-contact and general
 two-way rigid contact.
 
+### Robot and platen contact
+
+On CPU, use planes for flat tools and `contact.step_elastic` for moving
+articulated pads. Here a platen moves down toward a 40 mm cube. It slides
+freely along the surface. The floor supports the cube from below.
+
+```python
+from robophysics.elastic import Elastic, Plane, SoftBody
+
+cube = SoftBody.block((0.04,) * 3, (4,) * 3, Elastic(750, 16000, 45000),
+                      split="alternating")
+dt = cube.max_dt / 2
+z = 0.04
+for _ in range(200):
+    plate = Plane((0, 0, z), (0, 0, -1), velocity=(0, 0, -0.04), friction=0)
+    cube.step(dt, planes=[plate], floor=0, friction=0)
+    z -= 0.04 * dt
+print(cube.plane_impulses[:, 2] / dt)  # Upward on tool and downward on floor
+```
+
+The plane normal points into the allowed half-space. Supply its start
+point and velocity each step. Plane impulses are in N s, in input order
+with the optional floor last. Only free nodes respond. Each node's
+`reaction` is the net constraint impulse on the solid, including pins.
+
+For an articulated tool, call
+`q, v, contacts = contact.step_elastic(arm, q, v, effort, dt, cube, spheres, floor=0)`.
+Use the same `Arm` and `contact.Sphere` definitions as for sheet contact.
+A spherical pad can contact the interior of a triangle even when all
+three vertices miss the pad. The solver distributes impulses by barycentric
+weights and applies the opposite impulse through the arm's point Jacobian.
+Each contact gives a pad index, a triangle index into `cube.surface[0]`,
+a normal pointing away from the pad and the impulse **on the solid**.
+The coupled call uses arm gravity for both systems. You can pass joint
+limits, dry joint friction, external nodal forces and additional planes.
+
+The step uses a linearized contact normal and projected Coulomb friction.
+Start with pad centers outside the solid. Use enough iterations for
+simultaneous contacts, small motions relative to the pad and local mesh,
+and check convergence. The solver has no continuous impact detection
+or general rigid mesh collision. The floor and planes constrain the
+solid only. The CUDA integrator supports pins and a floor. The new
+plane and arm contact interfaces run on CPU.
+
 ### Measured rubber stress
 
 The optional benchmark reads the pinned [Anssari-Benam and Bucchi PDF,

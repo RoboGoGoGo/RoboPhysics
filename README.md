@@ -708,7 +708,7 @@ reaction impulse on the tool.
 | --- | --- | --- |
 | [`Cable`](docs/deformable-materials.md#elastic-cables) | Compliant line segments with bending and stretch | Driven pins, payloads, guide contact and support tension. |
 | [`Grains`](docs/grains.md) | Compliant sphere contacts with friction and spin | Dry grains of different sizes, translating tools and measured reaction impulses. |
-| `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | Elastic deformation, prescribed pins and floor contact. No fracture or permanent crushing. |
+| `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | [Articulated pads and moving planes](docs/deformable-materials.md#robot-and-platen-contact), pins and floor contact. No fracture or permanent crushing. |
 | `Sheet` | Triangle mesh with stretch and bending constraints | Cloth, permanent folds, layer friction and robot contact. No tearing. |
 | `Current` | Prescribed velocity, drag and buoyancy | Loads on a sheet in moving air or water. |
 | `Fluid` | 3D lattice Boltzmann grid | Single-phase periodic flow with sheet coupling. |

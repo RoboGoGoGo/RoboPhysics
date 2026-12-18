@@ -1,4 +1,4 @@
-"""Two-way coupling between moving robot links and a triangle sheet."""
+"""Two-way coupling between robot links and sheets, liquids or elastic solids."""
 
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -38,7 +38,7 @@ class Contact:
     sphere: int
     face: int
     normal: np.ndarray
-    impulse: np.ndarray  # N s delivered to the sheet
+    impulse: np.ndarray  # N s delivered to the deformable surface
 
 
 @njit(cache=True)
@@ -148,7 +148,9 @@ def _prepare(
         delta = weights @ triangle - center
         distance = np.sqrt(delta @ delta)
         if distance < 1e-12:
-            raise ValueError("Sphere center lies on sheet. Reduce timestep or fix initial pose")
+            raise ValueError(
+                "Sphere center lies on the contact surface. Reduce timestep or fix initial pose"
+            )
         n = delta / distance
         point = center + pad_radius * n
         J = _jacobian(arm, origins, rotations, body, point)
@@ -255,11 +257,14 @@ class _Constraints:
         return impulses
 
     def prepare(self, sheet, predicted, w):
-        self.initial, self.faces = sheet.x, sheet.faces
+        self.prepare_surface(sheet.x, sheet.faces, predicted, w, sheet.material.thickness / 2)
+
+    def prepare_surface(self, initial, faces, predicted, w, offset=0.0):
+        self.initial, self.faces = initial, faces
         for sphere in self.spheres:
             body = int(sphere.body)
             center = self.origins[body] + self.rotations[body] @ sphere.center
-            radius = sphere.radius + sheet.material.thickness / 2
+            radius = sphere.radius + offset
             self.rows.append(
                 _prepare(
                     self.arm,
@@ -271,9 +276,9 @@ class _Constraints:
                     sphere.radius,
                     self.inv,
                     self.dq,
-                    sheet.x,
+                    initial,
                     predicted,
-                    sheet.faces,
+                    faces,
                     w,
                 )
             )
@@ -371,6 +376,10 @@ def step(
         gravity=arm.gravity,
         _constraints=constraints,
     )
+    return _result(q, constraints, dt)
+
+
+def _result(q, constraints, dt):
     contacts = [
         Contact(index, int(row.face[i]), row.normal[i].copy(), row.multiplier[i] / dt)
         for index, (row, used) in enumerate(constraints.rows)
@@ -378,3 +387,44 @@ def step(
         if row.multiplier[i] @ row.normal[i] > 0
     ]
     return q + constraints.dq, constraints.dq / dt, contacts
+
+
+def step_elastic(
+    arm,
+    q,
+    v,
+    effort,
+    dt,
+    body,
+    spheres,
+    *,
+    iterations=12,
+    planes=(),
+    floor=-np.inf,
+    friction=0.5,
+    forces=None,
+    limits=None,
+    frictionloss=None,
+):
+    """Advance a robot and a tetrahedral SoftBody through shared impulses.
+
+    Contacts index body.surface[0] and report impulses on the solid. The
+    opposite impulse acts on the pad through the arm's point Jacobian.
+    Input joint arrays are read-only. Start with all pad centers outside.
+    """
+    from .elastic import SoftBody
+
+    if not isinstance(body, SoftBody):
+        raise ValueError("Expected a SoftBody")
+    q, constraints = _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss)
+    body.step(
+        dt,
+        gravity=arm.gravity,
+        forces=forces,
+        iterations=iterations,
+        planes=planes,
+        floor=floor,
+        friction=friction,
+        _constraints=constraints,
+    )
+    return _result(q, constraints, dt)
