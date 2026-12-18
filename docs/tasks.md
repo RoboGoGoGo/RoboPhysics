@@ -145,6 +145,36 @@ pads participate in tool contact.
 | [strike](../robophysics/tasks_data/strike.json) | drive pulse | 1.8 N | Pulse the striker for 15 ms and rebound at 0.43 m/s. |
 | [pinch](../robophysics/tasks_data/pinch.json) | finger force, lift speed | 0.75 N, 0.35 m/s | Lift the foam cube 70 mm clear of the table. Try a weaker grip with the same lift speed. |
 
+### Viscoelasticity
+
+These eight experiments use [Maxwell branches](deformable-materials.md#stress-relaxation-and-material-loss)
+with an illustrative relaxation time of 45 ms. The equilibrium shear and
+bulk moduli are 5 and 14 kPa. The branch adds 10 and 21 kPa at high rate.
+Density is 850 kg/m³. In the paired impact and beam tests, the blue
+elastic control has the same instantaneous tangent as the gold relaxing
+body. Their finite-strain laws differ. Choose **Stress** to inspect the
+total von Mises stress. **Material loss** integrates just the Maxwell
+dissipation over all specimens, excluding contact and numerical loss.
+
+| Experiment | Example control | What to inspect |
+| --- | --- | --- |
+| [forcehold](../robophysics/tasks_data/forcehold.json) | 16 mm/(N s), 2.5 N per jaw | Watch clearance as the jaws lift. The [grip study](grip.md) varies friction and material. |
+| [relax](../robophysics/tasks_data/relax.json) | 12% shortening | Hold after 40 ms. The load drops by 4.48 N while the jaws stay still. |
+| [creep](../robophysics/tasks_data/creep.json) | 3.5 N tension | A steady downward load stretches a strap by 24 mm. The gold markers show the loaded nodes. |
+| [recovery](../robophysics/tasks_data/recovery.json) | 3.5 N for 120 ms | A spring retracts the probe. After another 40 ms a 1.26 mm dent remains even though the contact force has vanished. |
+| [hysteresis](../robophysics/tasks_data/hysteresis.json) | 16% shear amplitude | Shear the pad at 5 Hz. Plot shear force against top face travel from the CSV to see the hysteresis loop. |
+| [twistrate](../robophysics/tasks_data/twistrate.json) | 40° end rotation | The left rod twists in 50 ms and the right in 200 ms. Compare peak torques at the same commanded angle. |
+| [ringdown](../robophysics/tasks_data/ringdown.json) | 0.25 N for 30 ms | Pulse both free tips. Compare how much mechanical energy remains at 520 ms. |
+| [rebound](../robophysics/tasks_data/rebound.json) | 0.5 m/s initial downward velocity | Compare the highest bottom clearances after floor contact. Only the first input sets launch speed. |
+
+Gravity acts in the grip and rebound tests. The strap and beam loads are
+distributed in proportion to reference face area. In the three experiments
+with bonded platens, the force or torque opposes internal stress on the
+driven face and excludes platen inertia. Peaks use the 100 Hz samples
+except for rebound heights, which use every integration step. The probe's
+reported force averages over the 10 ms control interval. Contact arrows
+show the final integration step of that interval.
+
 ### Cable handling
 
 [Elastic cables](deformable-materials.md#elastic-cables) use 1 ms steps,

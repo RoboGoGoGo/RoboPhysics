@@ -12,6 +12,7 @@ const categoryIcons = {
   Liquid: "water",
   Fabric: "layers",
   "Elastic solids": "cube",
+  Viscoelasticity: "vibration",
   Manipulation: "clamp",
   Mechanisms: "settings",
   "Fluid systems": "water",
@@ -20,7 +21,8 @@ const categoryIcons = {
   Other: "cube",
 };
 const isLoad = (k) =>
-  ["load_N", "reaction_N", "peak_N", "anchor_N", "support_N", "guide_N", "tension_N", "peak_tension_N"].includes(k);
+  ["load_N", "reaction_N", "peak_N", "anchor_N", "support_N", "guide_N", "tension_N", "peak_tension_N",
+    "weight_N", "fade_N"].includes(k);
 const filters = {
   "Contact force": (k) => k.endsWith("_N") && !isLoad(k) && k !== "drive_N" && k !== "coil_N",
   Speed: (k) => k.endsWith("_m_s") || k.endsWith("_rad_s") || k === "speed",
@@ -38,7 +40,7 @@ const filters = {
   Volume: (k) => k.endsWith("_ml"),
   Flow: (k) => k.endsWith("_ml_s") || k === "air_L_s",
   Temperature: (k) => k.endsWith("_K"),
-  Torque: (k) => k.endsWith("_Nm"),
+  Torque: (k) => k.endsWith("_Nm") || k.endsWith("_mNm"),
   Voltage: (k) => k.endsWith("_V"),
   Current: (k) => k.endsWith("_A"),
 };

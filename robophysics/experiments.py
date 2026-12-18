@@ -144,6 +144,7 @@ class ExperimentBatch:
         from .material_trials import Cloth, Rubber, Water
         from .oscillator_trials import Vibration
         from .rigid_trials import Rigid
+        from .visco_trials import DrivenPad, ForceGrip, FreePad, Probe
         from .wet_trials import BasinTest, JetTest
 
         if device != "cpu" or type(size) is not int or size < 1:
@@ -169,6 +170,10 @@ class ExperimentBatch:
                     JetTest,
                     Vibration,
                     Drive,
+                    DrivenPad,
+                    ForceGrip,
+                    FreePad,
+                    Probe,
                 )
                 if name in cls.controls
             ),

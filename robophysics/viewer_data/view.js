@@ -31,6 +31,24 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  grip_N: "Mean load per jaw",
+  weight_N: "Pad weight",
+  loss_mJ: "Material loss",
+  fade_N: "Drop from peak",
+  fast_deg: "Fast rod angle",
+  slow_deg: "Slow rod angle",
+  fast_mNm: "Fast rod torque",
+  slow_mNm: "Slow rod torque",
+  excess_mNm: "Peak torque difference",
+  extension_mm: "Extension",
+  elastic_mm: key === "rebound" ? "Blue clearance" : "Blue tip drop",
+  relaxing_mm: key === "rebound" ? "Gold clearance" : "Gold tip drop",
+  elastic_peak_mm: "Blue rebound height",
+  relaxing_peak_mm: "Gold rebound height",
+  difference_mm: "Rebound difference",
+  elastic_mJ: "Blue beam energy",
+  dent_mm: "Visible dent depth",
+  peak_dent_mm: "Deepest dent",
   stored_mJ: "Stored energy",
   conversion_mJ: "Work from current",
   voltage_V: "Supply voltage",
@@ -106,7 +124,7 @@ const sensorNames = {
   peak_tension_N: "Peak tension so far",
   strain_pct: "Largest axial strain",
   anchor_N: "Sum of pin loads",
-  support_N: "Net upward support",
+  support_N: key === "forcehold" ? "Upward jaw force" : "Net upward support",
   guide_N: "Guide load",
   left_mm: "Left height",
   right_mm: "Right height",
@@ -163,7 +181,7 @@ const sensorNames = {
   tip_mm: "End height",
   span_mm: "Span",
   kinetic_mJ: "Kinetic energy",
-  energy_mJ: "Mechanical energy",
+  energy_mJ: key === "ringdown" ? "Gold beam energy" : "Mechanical energy",
   twist_rad: "Twist",
   smooth_mm: "Smooth sled",
   medium_mm: "Medium sled",
@@ -232,6 +250,7 @@ function unit(name) {
   if (name === "joints.1" || name === "pose.0") return " m";
   if (name === "peak_acceleration") return " m/s²";
   if (name.endsWith("_Nm")) return " N m";
+  if (name.endsWith("_mNm")) return " mN m";
   if (name.endsWith("_mNs")) return " mN s";
   if (name.endsWith("_uNms")) return " µN m s";
   if (name.endsWith("_pct")) return "%";

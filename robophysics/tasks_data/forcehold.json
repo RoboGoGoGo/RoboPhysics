@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "forcehold",
+  "instruction": "Lift the pad 38 mm while its grip force relaxes. Compare a fixed jaw gap.",
+  "control_hz": 100,
+  "max_steps": 42,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "forcehold",
+      "goal": {
+        "field": "clearance_mm",
+        "target": 38,
+        "tolerance": 3
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.14,
+            -0.39,
+            0.16
+          ],
+          "target": [
+            0,
+            0,
+            0.095
+          ]
+        }
+      }
+    }
+  }
+}

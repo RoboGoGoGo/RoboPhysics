@@ -64,6 +64,14 @@ def _sample(camera, state, reward, info, action):
 
 # Initial input, optionally followed by a second input at a control step.
 _DEMOS = {
+    "forcehold": ([16, 2.5],),
+    "relax": ([12],),
+    "hysteresis": ([16],),
+    "twistrate": ([40],),
+    "creep": ([3.5],),
+    "ringdown": ([0.25],),
+    "rebound": ([0.5],),
+    "recovery": ([3.5],),
     "differential": ([2.1, 3.4],),
     "servo": ([48, 0.45],),
     "reaction": ([2.2],),
@@ -185,6 +193,7 @@ _ALTERNATIVES = {
     "door": ("Try 0.09 N m", 0, 0.09),
     "drawer": ("Push with 0.6 N", 0, 0.6),
     "entry": ("Push with 0.4 N", 0, 0.4),
+    "forcehold": ("Hold a fixed gap", 0, 0),
     "fridge": ("Try −0.08 N m", 0, -0.08),
     "gantry": ("Skip alignment", 0, 0),
     "gripper": ("Hold 0.1 N", 0, 0.1),
