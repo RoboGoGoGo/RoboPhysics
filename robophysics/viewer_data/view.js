@@ -31,6 +31,26 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  drive_N: "Driving force",
+  work_mJ: "Input work",
+  heat_mJ: "Dissipation",
+  output_mm: "Response",
+  peak_motion_mm: "Peak amplitude",
+  bare_mm: "Bare carriage",
+  aux_mm: "Absorber mass",
+  bare_rms_mm: "Bare RMS",
+  fitted_rms_mm: "Fitted RMS",
+  reduction_pct: "RMS reduction",
+  first_mm: "First mass",
+  mid_mm: "Center mass",
+  twist_deg: "Relative angle",
+  peak_twist_deg: "Peak angle",
+  heave_mm: "Center travel",
+  peak_acceleration: "Peak acceleration",
+  mount_mm: "Mount travel",
+  motor_rad_s: "Drive speed",
+  wheel_rad_s: "Flywheel speed",
+  torque_Nm: "Applied torque",
   wet_N: "Net water force",
   peak_wet_N: "Peak water force",
   transfer_mNs: "Net water impulse",
@@ -181,6 +201,8 @@ function unit(name) {
   if (/^(ball|striker|position)\./.test(name) || name === "slide") return " m";
   if (name === "joints.0" || name === "pose.1") return " rad";
   if (name === "joints.1" || name === "pose.0") return " m";
+  if (name === "peak_acceleration") return " m/s²";
+  if (name.endsWith("_Nm")) return " N m";
   if (name.endsWith("_mNs")) return " mN s";
   if (name.endsWith("_uNms")) return " µN m s";
   if (name.endsWith("_pct")) return "%";

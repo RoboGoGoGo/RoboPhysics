@@ -154,8 +154,8 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![RoboPhysics Studio showing liquid, fabric and elastic experiments](docs/studio-library.png)
 
-Explore 80 simulations across manipulation, mechanisms, dynamics, thermal
-systems, fluid systems, liquid, fabric, grains, cables and elastic solids. Search by task
+Explore 88 simulations across manipulation, mechanisms, dynamics, thermal
+systems, fluid systems, liquid, fabric, grains, cables, vibrations and elastic solids. Search by task
 name or sensor, filter by category and bookmark simulations in your browser.
 Open [Parallel gripper](http://localhost:8767/scene/gripper)
 and press **Play**. Select a sensor to plot it over time, then click the
@@ -190,6 +190,12 @@ all tetrahedra. The surface view colors each triangle by its adjacent
 element. The [elastic study](docs/elastic-bodies.md) explains mesh effects.
 
 ![Sliding and bonded elastic cubes at the same compression](docs/studio-stress.png)
+
+In [Tuned mass absorber](http://localhost:8767/scene/absorber), compare
+the two carriages at 4 Hz. The gold mass reduces vibration of the teal
+carriage by 96% over the final half-second. Change the drive to 3 Hz and
+the same attachment increases vibration. The [vibration tests](docs/tasks.md#vibration-and-isolation)
+cover both outcomes and track energy through the motion.
 
 In [Suspended load](http://localhost:8767/scene/sag), apply 0.7 N at the
 center of the cable. The two clips pull in opposite horizontal directions.
@@ -251,7 +257,7 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 2.3 N. Both close the switch, but only 1.2 N reaches the 12 mm goal.
 The default ball pusher overshoots its goal. Replay records the miss.
 
-[Download all 80 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 88 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs. A browser with WebGL 2 gives the smoothest
 playback. The viewer falls back to canvas rendering when needed.

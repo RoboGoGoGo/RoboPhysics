@@ -6,6 +6,14 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    absorber: ["Tuned mass absorber", "Vibrations", -1.34, 0.92],
+    isolation: ["Vibration isolation", "Vibrations", -1.22, 0.36],
+    beats: ["Coupled oscillators", "Vibrations", -1.3, 0.55],
+    torsion: ["Flexible drive shaft", "Vibrations", -0.79, 0.35],
+    resonance: ["Forced resonance", "Vibrations", -1.26, 0.48],
+    shock: ["Sensor shock mount", "Vibrations", -1.18, 0.34],
+    rocking: ["Uneven supports", "Vibrations", -1.27, 0.29],
+    wave: ["Pulse reflection", "Vibrations", -1.44, 0.24],
     entry: ["Water entry", "Liquid", -1.35, 0.47],
     raft: ["Float stability", "Liquid", -1.14, 0.55],
     oar: ["Water resistance", "Liquid", -1.29, 0.38],
@@ -993,6 +1001,7 @@ const UI = (() => {
       "M3 7h8m4 0h6M3 17h3m4 0h11m-10-10a2 2 0 1 1 4 0 2 2 0 1 1-4 0m-5 10a2 2 0 1 1 4 0 2 2 0 1 1-4 0",
     grains: "M9 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0m12 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
     water: "M12 2c-3 4-7 8-7 12a7 7 0 1 0 14 0c0-4-4-8-7-12zm-3 12a3 3 0 0 0 3 3",
+    vibration: "M2 12h2l2-6 3 12 3-12 3 12 3-12 2 6h2M2 6v12M22 6v12",
     cable: "M4 18v-7a8 8 0 0 1 16 0v4m-8-9a5 5 0 1 0 0 10 5 5 0 1 0 0-10M2 18h4v4H2zM18 15h4v4h-4z",
     clock: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m9-5v6l4 2",
     arrow: "M5 12h14m-6-6 6 6-6 6",

@@ -230,6 +230,41 @@ Physical drag and impact loads would require calibration.
 | [oar](../robophysics/tasks_data/oar.json) | drive force | 1.2 N | Pull the carriage across the water to accumulate 132 mN s of opposing horizontal impulse. |
 | [relay](../robophysics/tasks_data/relay.json) | launch force | 1.6 N | Drive the left slider for 50 ms. Move the right slider 11 mm through water alone. |
 
+### Vibration and isolation
+
+The [vibration model](oscillator.md) resolves the motion in 2 ms steps.
+The 50 Hz readings report displacement from equilibrium. Peak readings
+include all intervening steps. Work equals stored energy plus dissipation
+in these initially stationary tests. For the moving shaker, work uses
+the base velocity and spring and damper forces at the attachment point.
+
+The red carriage on the rear track and the teal carriage at the front
+of the absorber bench receive identical sinusoidal drives. The gold
+auxiliary mass connects to the front carriage by the blue spring.
+Compare the last 25 samples using root mean square (RMS) displacement.
+At 4 Hz, bare and fitted RMS travel were 22.45 and 0.90 mm. At 3 Hz
+they were 10.39 and 24.24 mm. Negative reduction means the absorber
+increased vibration. The instantaneous displacements remain available.
+
+The rocking platform uses small angles. The wave model linearizes a
+taut line with fixed ends about its straight configuration. It uses
+17 discrete masses and reports the third from the right. The end of the
+drive pulse launches a traveling disturbance that reflects at the supports.
+The shaft couples two rotors with relative twist and viscous damping.
+Supports and springs are ideal linear elements without collisions or
+travel stops. The coil turns and housings are illustrative.
+
+| Experiment | Control | Example input | Goal |
+| --- | --- | --- | --- |
+| [resonance](../robophysics/tasks_data/resonance.json) | drive frequency | 4 Hz | Set the frequency of a 0.52 N sinusoidal drive to reach 33 mm of motion. |
+| [absorber](../robophysics/tasks_data/absorber.json) | drive frequency | 4 Hz | Reduce carriage vibration by 96% over the final half-second. Compare with 3 Hz. |
+| [beats](../robophysics/tasks_data/beats.json) | left pulse | 2 N | Pulse the red carriage for 30 ms. Transfer enough motion for the other carriage to reach 19 mm. |
+| [isolation](../robophysics/tasks_data/isolation.json) | base frequency | 7 Hz | Shake the base through ±12 mm. Keep the payload’s peak excursion near 8 mm. |
+| [shock](../robophysics/tasks_data/shock.json) | pulse force | 2.5 N | Pulse the lower mount for 30 ms. Reach a peak sensor acceleration of 11.5 m/s². |
+| [rocking](../robophysics/tasks_data/rocking.json) | edge force | 0.75 N | Load the red end of the platform until peak tilt reaches 7.4°. |
+| [wave](../robophysics/tasks_data/wave.json) | pulse amplitude | 0.05 N | Drive the red mass with a 100 ms half-sine. Reach 5.6 mm of peak motion at the gold mass. |
+| [torsion](../robophysics/tasks_data/torsion.json) | drive torque | 0.032 N m | Apply torque for 100 ms to twist the shaft by a maximum of 29°. |
+
 ## Add a Studio example
 
 To try a task privately, run `python -m robophysics.viewer path/to/task.json`.

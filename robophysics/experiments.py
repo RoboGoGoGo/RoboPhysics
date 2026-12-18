@@ -141,6 +141,7 @@ class ExperimentBatch:
         from .elastic_trials import PressTest, ToolTest
         from .grain_trials import GrainTrial
         from .material_trials import Cloth, Rubber, Water
+        from .oscillator_trials import Vibration
         from .rigid_trials import Rigid
         from .wet_trials import BasinTest, JetTest
 
@@ -165,6 +166,7 @@ class ExperimentBatch:
                     CableTrial,
                     BasinTest,
                     JetTest,
+                    Vibration,
                 )
                 if name in cls.controls
             ),

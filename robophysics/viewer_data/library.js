@@ -7,6 +7,7 @@ const categoryIcons = {
   "All simulations": "grid",
   Granular: "grains",
   Cables: "cable",
+  Vibrations: "vibration",
   Liquid: "water",
   Fabric: "layers",
   "Elastic solids": "cube",
@@ -20,7 +21,7 @@ const categoryIcons = {
 const isLoad = (k) =>
   ["load_N", "reaction_N", "peak_N", "anchor_N", "support_N", "guide_N", "tension_N", "peak_tension_N"].includes(k);
 const filters = {
-  "Contact force": (k) => k.endsWith("_N") && !isLoad(k),
+  "Contact force": (k) => k.endsWith("_N") && !isLoad(k) && k !== "drive_N",
   Speed: (k) => k.endsWith("_m_s") || k.endsWith("_rad_s") || k === "speed",
   Stress: (k) => k === "stress_kPa",
   Energy: (k) => k.endsWith("_mJ") || k.endsWith("_J"),

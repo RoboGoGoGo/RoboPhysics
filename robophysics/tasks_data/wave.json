@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "wave",
+  "instruction": "Drive the red mass with a 100 ms half-sine. Reach 5.6 mm of peak motion at the gold mass.",
+  "control_hz": 50,
+  "max_steps": 42,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "wave",
+      "goal": {
+        "field": "peak_motion_mm",
+        "target": 5.6,
+        "tolerance": 0.4
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.14,
+            -0.85,
+            0.32
+          ],
+          "target": [
+            0,
+            0,
+            0.068
+          ]
+        }
+      }
+    }
+  }
+}

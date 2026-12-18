@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "shock",
+  "instruction": "Pulse the lower mount for 30 ms. Reach a peak sensor acceleration of 11.5 m/s².",
+  "control_hz": 50,
+  "max_steps": 40,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "shock",
+      "goal": {
+        "field": "peak_acceleration",
+        "target": 11.5,
+        "tolerance": 0.8
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.24,
+            -0.64,
+            0.31
+          ],
+          "target": [
+            0,
+            0,
+            0.13
+          ]
+        }
+      }
+    }
+  }
+}

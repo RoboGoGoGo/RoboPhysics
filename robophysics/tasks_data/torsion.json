@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "torsion",
+  "instruction": "Apply torque for 100 ms to twist the shaft by a maximum of 29°.",
+  "control_hz": 50,
+  "max_steps": 53,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "torsion",
+      "goal": {
+        "field": "peak_twist_deg",
+        "target": 29,
+        "tolerance": 2
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.52,
+            -0.51,
+            0.34
+          ],
+          "target": [
+            0,
+            0,
+            0.1
+          ]
+        }
+      }
+    }
+  }
+}
