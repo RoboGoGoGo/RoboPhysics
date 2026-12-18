@@ -30,7 +30,9 @@ def _stencil(position, dx):
 
 
 @njit(cache=True)
-def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity, tensile_limit, offsets):
+def _scatter(
+    grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity, tensile_limit, offsets, initial
+):
     affine = np.empty((3, 3))
     mass = rho * volume
     for p in range(len(x)):
@@ -48,14 +50,28 @@ def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity, tensile_lim
                     stress -= pressure
                 affine[a, b] = mass * C[p, a, b] - scale * stress
         momentum = _scale(v[p], mass)
+        if initial is not None:
+            # Keep the three columns in registers over the 27-node stencil.
+            cx = _scale(C[p, :, 0], mass)
+            cy = _scale(C[p, :, 1], mass)
+            cz = _scale(C[p, :, 2], mass)
         for i in range(3):
             for j in range(3):
                 xy = _add(_scale(affine[:, 0], rx[i]), _scale(affine[:, 1], ry[j]))
+                if initial is not None:
+                    old_xy = _add(momentum, _add(_scale(cx, rx[i]), _scale(cy, ry[j])))
                 for k in range(3):
                     w = wx[i] * wy[j] * wz[k]
                     correction = _add(xy, _scale(affine[:, 2], rz[k]))
                     node = grid[ix + i, iy + j, iz + k]
                     node[3] += w * mass
+                    if initial is not None:
+                        # Momentum from the old affine field, before pressure,
+                        # viscosity, gravity, wall and contact impulses.
+                        old = initial[ix + i, iy + j, iz + k]
+                        old_momentum = _add(old_xy, _scale(cz, rz[k]))
+                        for a in range(3):
+                            old[a] += w * old_momentum[a]
                     if offsets is not None:
                         # First moment of the material feeding this node,
                         # relative to the node's own location.
@@ -235,7 +251,20 @@ def _project(grid, dx, dt, gravity, boundaries, mobility, bed_drag, solids):
 
 
 @njit(cache=True)
-def _gather(grid, x, J, dx, dt, out_x, out_v, out_C, out_J):
+def _subtract_initial(grid, initial, retain):
+    # Apply the grid part of the residual before interpolation. The old
+    # particle part is added to both velocity and gradient after interpolation.
+    for i in range(grid.shape[0]):
+        for j in range(grid.shape[1]):
+            for k in range(grid.shape[2]):
+                mass = grid[i, j, k, 3]
+                if mass > 0:
+                    for a in range(3):
+                        grid[i, j, k, a] -= retain * initial[i, j, k, a] / mass
+
+
+@njit(cache=True)
+def _gather(grid, x, J, dx, dt, last_v, last_C, retain, out_x, out_v, out_C, out_J):
     peak = 0.0
     for p in range(len(x)):
         ix, wx, rx = _stencil(x[p, 0], dx)
@@ -259,6 +288,11 @@ def _gather(grid, x, J, dx, dt, out_x, out_v, out_C, out_J):
         vel, grad = out_v[p], out_C[p]
         vel[:] = velocity
         grad[0], grad[1], grad[2] = gx, gy, gz
+        if retain:
+            for a in range(3):
+                vel[a] += retain * last_v[p, a]
+                for b in range(3):
+                    grad[a, b] += retain * last_C[p, a, b]
         for a in range(3):
             # Quadratic interpolation samples interior nodes even exactly on
             # the wall. Enforce the unilateral condition on material points too.
@@ -278,7 +312,12 @@ def _gather(grid, x, J, dx, dt, out_x, out_v, out_C, out_J):
 
 
 class Liquid:
-    """Equal-mass material points in a rectangular tank with optional bed drag."""
+    """Equal-mass material points in a rectangular tank with optional bed drag.
+
+    A positive residual_time (seconds) retains motion smoothed by the affine
+    particle-grid transfer. Zero uses the original APIC update. This is a
+    numerical time scale, independent of material viscosity.
+    """
 
     def __init__(
         self,
@@ -293,6 +332,7 @@ class Liquid:
         bed_drag=0.0,
         tensile_limit=0.0,
         mesh_margin=None,
+        residual_time=0.0,
     ):
         if (
             len(cells) != 3
@@ -311,6 +351,9 @@ class Liquid:
             raise ValueError("Expected a finite nonnegative mesh margin")
         if not 0 <= tensile_limit < np.inf:
             raise ValueError("Expected a finite nonnegative tensile limit in Pa")
+        if not 0 <= residual_time < np.inf:
+            raise ValueError("Expected a finite nonnegative residual time in seconds")
+        self.residual_time = float(residual_time)
         self.tensile_limit = float(tensile_limit)
         self.dx = dx
         self.bed_drag = bed_drag
@@ -325,6 +368,7 @@ class Liquid:
         self.gradient = np.zeros((len(self.x), 3, 3))
         self.ratio = np.ones(len(self.x))
         self._buffers = tuple(np.empty_like(a) for a in self._state())
+        self._initial = None
         self._storage = None
         self.body_impulses = np.zeros((0, 6))
         self.boundary_impulses = np.zeros((0, 3))
@@ -429,6 +473,13 @@ class Liquid:
             raise ValueError("Acoustic or viscous timestep limit exceeded")
         self._grid.fill(0.0)
         offsets = None if membrane is None else np.zeros((*self._grid.shape[:3], 3))
+        retain = np.exp(-dt / self.residual_time) if self.residual_time else 0.0
+        initial = None
+        if retain:
+            if self._initial is None:
+                self._initial = np.empty((*self._grid.shape[:3], 3))
+            initial = self._initial
+            initial.fill(0)
         _scatter(
             self._grid,
             *self._state(),
@@ -440,13 +491,26 @@ class Liquid:
             self.density * self.viscosity,
             self.tensile_limit,
             offsets,
+            initial,
         )
         reaction = _project(self._grid, self.dx, dt, g, data, mobility, self.bed_drag, solids)
         if membrane is not None:
             from ._wet_sheet import project
 
             project(self._grid, self.dx, membrane, offsets)
-        peak = _gather(self._grid, self.x, self.ratio, self.dx, dt, *self._buffers)
+        if retain:
+            _subtract_initial(self._grid, initial, retain)
+        peak = _gather(
+            self._grid,
+            self.x,
+            self.ratio,
+            self.dx,
+            dt,
+            self.v,
+            self.gradient,
+            retain,
+            *self._buffers,
+        )
         if dt * (self.sound_speed + peak) > 0.4 * self.dx:
             raise FloatingPointError("Flow accelerated beyond stability limit. Reduce dt")
         if solids is None and membrane is None:

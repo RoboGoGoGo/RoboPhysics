@@ -68,6 +68,26 @@ class CudaMaterials(unittest.TestCase):
             np.testing.assert_array_equal(old[1:].cpu(), group.v[1:].cpu())
 
     @unittest.skipUnless(find_spec("triton"), "requires Triton")
+    def test_liquid_affine_residual(self):
+        from robophysics.cuda_liquid import CudaLiquid
+
+        rng = np.random.default_rng(19)
+        points = rng.uniform(0.005, 0.048, (70, 3))
+        for precision, tol in (("float64", 1e-10), ("float32", 5e-4)):
+            w = Liquid(points, 0.005**3, (7, 8, 6), 0.01, residual_time=0.002, bed_drag=0.02)
+            w.v[:] = rng.normal(0, 0.05, w.v.shape)
+            w.gradient[:] = rng.normal(0, 1.5, w.gradient.shape)
+            w.ratio[:] = np.linspace(0.998, 1.002, len(w.x))
+            group = CudaLiquid(w, 3, 0.0001, precision=precision)
+            group.capture()
+            for _ in range(8):
+                group.step()
+                w.step(0.0001)
+            for host, device in zip(w._state(), group._state, strict=True):
+                for lane in device:
+                    np.testing.assert_allclose(lane.cpu(), host, atol=tol, rtol=tol)
+
+    @unittest.skipUnless(find_spec("triton"), "requires Triton")
     def test_liquid_partial_warp_and_distinct_worlds(self):
         from robophysics.cuda_liquid import CudaLiquid
 

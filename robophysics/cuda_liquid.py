@@ -93,6 +93,7 @@ class CudaLiquid(Batch):
         self.mass = water.density * water.volume
         self.bulk = water.density * water.sound_speed**2
         self.tension = water.tensile_limit
+        self.retain = float(np.exp(-dt / water.residual_time)) if water.residual_time else 0.0
         self.x, self.v, self.gradient, self.ratio = [self._repeat(a) for a in water._state()]
         self._state = [self.x, self.v, self.gradient, self.ratio]
         self.extent = self._tensor(water.extent)
@@ -152,6 +153,26 @@ class CudaLiquid(Batch):
                 2,
             )
         u = torch.where(self._low, u.clamp_min(0), torch.where(self._high, u.clamp_max(0), u))
+        if self.retain:
+            # A second affine scatter supplies the unforced reference grid.
+            initial = torch.zeros_like(grid)
+            launch(
+                cell,
+                initial,
+                momentum,
+                self.mass * C,
+                vel,
+                grad,
+                self._spacing,
+                n,
+                particles,
+                *self._shape,
+                True,
+                8,
+                num_warps=8,
+            )
+            mass = initial[:, :, 3:].clamp_min(torch.finfo(self.dtype).tiny)
+            u = u - self.retain * initial[:, :, :3] / mass
         launch(
             cell,
             u.contiguous(),
@@ -167,6 +188,9 @@ class CudaLiquid(Batch):
             8,
             num_warps=8,
         )
+        if self.retain:
+            vel = vel + self.retain * v
+            grad = grad + self.retain * C
         ratio = J * (1 + dt * grad.diagonal(dim1=-2, dim2=-1).sum(2))
         predicted = x + dt * vel
         bounded = torch.minimum(predicted.clamp_min(0), self.extent)

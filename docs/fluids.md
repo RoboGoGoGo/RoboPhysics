@@ -55,6 +55,50 @@ are available as `x`, `v`, `gradient` and `ratio`. The grid is rebuilt each
 step. Update prescribed boundary poses each step. Reaction impulses are
 in N s. Use a boundary radius spanning several grid cells.
 
+### Controlling transfer damping
+
+The default `residual_time=0` uses the original affine transfer.
+Each grid round trip smooths unresolved velocity differences. At a fixed
+grid spacing, cutting the step in half doubles the number of these
+transfers per second. A positive `residual_time` in seconds keeps some
+of the motion lost on each round trip. This option is available on CPU
+and in `CudaLiquid`.
+
+For the [APIC method](https://www.math.ucla.edu/~cffjiang/research/apic/paper.pdf),
+each particle carries a velocity and an affine gradient. Let `P` contain
+both fields, `S(P)` denote the unforced grid velocity, `U` the grid
+velocity after all forces and constraints, and `G` the interpolation of
+both fields to the particles at the old positions. This implementation
+adds a decaying residual to the usual update.
+
+```text
+a = exp(-dt / residual_time)
+P_next = G(U) + a * (P - G(S(P)))
+```
+
+This preserves the entire grid impulse. Retaining both fields includes
+the affine spin in the angular momentum balance. The residual time is
+a numerical parameter. Longer times allow more unresolved motion and
+can increase noise. Keep the acoustic, viscosity and volume checks and
+test spatial and temporal refinement separately.
+
+`python -m benchmarks.liquid_transfer` starts a sinusoidal shear flow
+with 40 mm wavelength, zero viscosity and 10 mm cells. After 10 ms,
+the fractions of initial kinetic energy left, including the affine
+velocity contribution, were
+
+| Residual time | 200 µs steps | 100 µs steps | 50 µs steps |
+| --- | ---: | ---: | ---: |
+| 0 | 15.96% | 10.78% | 7.03% |
+| 2 ms | 47.64% | 47.04% | 46.74% |
+| 5 ms | 70.54% | 70.34% | 70.25% |
+
+Peak linear momentum error across the nine runs was below 7e-17 N s.
+The comparison measures numerical damping of a finite block. It does
+not supply a measured viscosity or a physical calibration.
+
+### Two-way interaction
+
 For two-way coupling, `step_liquid` takes the same robot state and collision
 spheres as the sheet contact solver. It maps each grid impulse through the
 robot's inverse joint inertia, updating the velocity of all linked spheres
