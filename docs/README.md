@@ -69,6 +69,7 @@ lists all extras, including `panda` for the compiled Panda model and
 - [Articulated dynamics](articulated-dynamics.md) covers robot import, joint trajectories and torque measurements.
 - [Rigid manipulation](rigid-manipulation.md) describes contacts, moving solids, gears, range sensing and Panda gripper geometry.
 - [Elastic bodies under load](elastic-bodies.md) compares grip forces, beam bending and vibration modes.
+- [Heat conduction](conduction.md) covers layered materials, thermal contact and bending of bonded strips.
 - [Vibrations and drives](oscillator.md) checks absorber tuning, motor speed and energy balance.
 - [Dry grains](grains.md) covers friction, rolling, reaction impulses and contact resolution.
 - [Elastic solids, cloth and paper](deformable-materials.md) covers material laws, sheet contact and mesh sensitivity.
