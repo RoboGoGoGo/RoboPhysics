@@ -1,0 +1,71 @@
+{
+  "backend": "robophysics",
+  "task": "gears",
+  "instruction": "Rotate the small gear 2 rad clockwise against its spring.",
+  "control_hz": 25,
+  "max_steps": 40,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "objects": [
+          {
+            "name": "unit",
+            "type": "gear_pair",
+            "params": {}
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "driver_rad",
+          "source": "unit.large.q"
+        },
+        {
+          "name": "output_rad",
+          "source": "unit.small.q"
+        },
+        {
+          "name": "spin_rad_s",
+          "source": "unit.small.v"
+        }
+      ],
+      "goal": {
+        "field": "output_rad",
+        "target": -2,
+        "tolerance": 0.03
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.17,
+            -0.28,
+            0.42
+          ],
+          "target": [
+            0,
+            0,
+            0.08
+          ]
+        }
+      },
+      "actions": [
+        {
+          "field": "unit.large.effort",
+          "low": -0.3,
+          "high": 0.3,
+          "unit": "N m"
+        }
+      ]
+    }
+  }
+}

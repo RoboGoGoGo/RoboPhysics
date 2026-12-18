@@ -1,0 +1,88 @@
+{
+  "backend": "robophysics",
+  "task": "turret",
+  "instruction": "Turn the arm and extend the probe to apply 2 N.",
+  "control_hz": 25,
+  "max_steps": 50,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "robot": {
+          "urdf": "<robot name='turret'><link name='base'/><link name='boom'><inertial><origin xyz='.05 0 0'/><mass value='0.3'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><origin xyz='.05 0 0'/><geometry><sphere radius='0.02'/></geometry></collision></link><link name='tip'><inertial><origin xyz='0 0 0'/><mass value='0.12'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><origin xyz='0 0 0'/><geometry><sphere radius='0.015'/></geometry></collision></link><joint name='rotate' type='revolute'><parent link='base'/><child link='boom'/><origin xyz='0 0 .11'/><axis xyz='0 0 1'/><limit lower='-1.5' upper='0' effort='0.2' velocity='2'/><dynamics damping='0.03'/></joint><joint name='extend' type='prismatic'><parent link='boom'/><child link='tip'/><origin xyz='.1 0 0'/><axis xyz='1 0 0'/><limit lower='0' upper='0.15' effort='4' velocity='0.22'/><dynamics damping='2'/></joint></robot>",
+          "q": [
+            -1,
+            0
+          ]
+        },
+        "objects": [
+          {
+            "name": "stop",
+            "type": "drawer",
+            "params": {
+              "position": [
+                0.22,
+                0,
+                0.11
+              ],
+              "half_extents": [
+                0.012,
+                0.04,
+                0.04
+              ],
+              "travel": 0.04,
+              "friction": 0,
+              "stiffness": 100,
+              "damping": 12,
+              "mass": 0.35
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "joints",
+          "source": "arm.q"
+        },
+        {
+          "name": "travel_mm",
+          "source": "stop.panel.q",
+          "gain": 1000
+        },
+        {
+          "name": "contact_N",
+          "source": "probe.1",
+          "kind": "touch"
+        }
+      ],
+      "goal": {
+        "field": "contact_N",
+        "target": 2,
+        "tolerance": 0.05
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.4,
+            -0.57,
+            0.55
+          ],
+          "target": [
+            0.1,
+            -0.04,
+            0.1
+          ]
+        }
+      }
+    }
+  }
+}

@@ -6,13 +6,25 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    turret: ["Telescoping arm", "Manipulation", -1.94, 0.66],
+    gears: ["Reversing gears", "Mechanisms", -1.42, 0.97],
+    fan: ["Cooling fan", "Thermal", -1.21, 0.41],
+    cart: ["Swinging cart load", "Dynamics", -1.39, 0.26],
     gantry: ["Two-axis gantry", "Manipulation", -1.92, 0.68],
-    press: ["Screw press", "Mechanisms", -1.17, 0.33],
-    station: ["Filling station", "Fluid systems", -1.04, 0.42],
+    pump: ["Uphill pump", "Fluid systems", -1.23, 0.41],
     gripper: ["Parallel gripper", "Manipulation", -1.0, 0.52],
+    fridge: ["Refrigerated cabinet", "Thermal", -1.03, 0.37],
+    balance: ["Balance beam", "Dynamics", -1.26, 0.33],
+    latch: ["Latched drawer", "Mechanisms", -2.59, 0.53],
+    station: ["Filling station", "Fluid systems", -1.04, 0.42],
     conveyor: ["Roller conveyor", "Mechanisms", -1.18, 0.36],
-    pendulum: ["Driven pendulum", "Dynamics", -1.39, 0.22],
+    burner: ["Metered burner", "Thermal", -1.28, 0.57],
+    press: ["Screw press", "Mechanisms", -1.17, 0.33],
+    launch: ["Ball launcher", "Dynamics", -1.08, 0.27],
     door: ["Spring door", "Mechanisms", -1.06, 0.41],
+    catch: ["Sliding catch tray", "Manipulation", -1.11, 0.36],
+    tap: ["Gravity feed", "Fluid systems", -1.94, 0.38],
+    pendulum: ["Driven pendulum", "Dynamics", -1.39, 0.22],
     release: ["Drop onto scale", "Manipulation", -1.18, 0.31],
     impact: ["Ball collision", "Dynamics", -1.28, 0.52],
     drawer: ["Sliding drawer", "Mechanisms", -2.3, 0.52],
@@ -53,8 +65,8 @@ const Studio = (() => {
     const f = "fixture.0",
       g = "fixture.1",
       tip = "probe.0";
-    function box(color, x, y, z, w, d, h, r = 1, link = null) {
-      parts.push({ color, position: [x, y, z], size: [w, d, h], r, link });
+    function box(color, x, y, z, w, d, h, r = 1, link = null, angle = 0, axis = 2) {
+      parts.push({ color, position: [x, y, z], size: [w, d, h], r, link, angle, axis });
     }
     function cyl(color, x, y, z, r, length, axis = 2, link = null, signal = "") {
       parts.push({ color, position: [x, y, z], size: [r, length], axis, link, signal });
@@ -66,7 +78,156 @@ const Studio = (() => {
       cyl(dark, x, y, z, r, 1.5, 2, link);
       box(rail, x, y, z + 0.9, r * 1.25, r * 0.25, 0.4, 0, link);
     }
-    if (example === "gripper") {
+    function dial(x, y, r) {
+      cyl(dark, x, y, 29, r + 4, 6);
+      cyl(rail, x, y, 40, r, 19, 2, f);
+      cyl(trim, x, y, 49, r - 4, 4, 2, f);
+      box(yellow, x + r / 2, y, 51, r - 3, 4, 2, 0.5, f);
+    }
+    if (example === "gears") {
+      box(dark, -8, 0, 6, 218, 158, 18, 5);
+      box(rail, -8, 0, 16, 210, 150, 4, 2);
+      for (const [x, radius, count, link, color] of [[-30, 60, 24, f, blue], [60, 30, 12, g, orange]]) {
+        cyl(trim, x, 0, 40, radius * 0.36, 44);
+        cyl(color, x, 0, 75, radius - 5, 26, 2, link);
+        cyl(trim, x, 0, 88, radius * 0.52, 3, 2, link);
+        cyl(rail, x, 0, 92, 10, 10, 2, link);
+        box(white, x + radius * 0.53, 0, 91, radius * 0.6, 4, 2, 1, link);
+        for (let i = 0; i < count; i++) {
+          const a = ((i + (link === f ? 0 : 0.5)) * 2 * Math.PI) / count;
+          box(color, x + radius * Math.cos(a), radius * Math.sin(a), 75, 12, 7, 24, 1, link, a);
+        }
+      }
+      for (const x of [-103, 87]) for (const y of [-65, 65]) screw(x, y, 19, 4);
+    } else if (example === "balance") {
+      box(dark, 0, 0, 6, 290, 145, 15, 6);
+      box(trim, 0, 47, 100, 38, 26, 176, 4);
+      box(teal, 0, 0, 180, 360, 50, 20, 3, f);
+      for (let x = -160; x <= 160; x += 20)
+        box(white, x, -25, 185, 2, 1, x % 40 ? 5 : 10, 0, f);
+      cyl(blue, 0, 0, 180, 20, 78, 1, f);
+      cyl(rail, 0, -41, 180, 12, 6, 1, f);
+      cyl(trim, 120, 0, 192, 24, 5, 2, f);
+      ball(orange, 120, 0, 220, 30, f);
+    } else if (example === "fan") {
+      box(dark, 0, 0, 13, 304, 185, 26, 6);
+      box(trim, 0, 39, 87, 49, 35, 130, 6);
+      cyl(trim, 0, 39, 140, 34, 64, 1);
+      for (let i = 0; i < 5; i++) {
+        const a = i * 2 * Math.PI / 5;
+        box(teal, 64 * Math.cos(a), 0, 140 + 64 * Math.sin(a), 89, 42, 12, 6, g, a + 0.18, 1);
+      }
+      cyl(blue, 0, 0, 140, 30, 34, 1, g);
+      cyl(rail, 0, -19, 140, 16, 8, 1, g);
+      box(orange, 0, -54, 44, 134, 48, 37, 4);
+      for (let x = -60; x <= 60; x += 12) box(rail, x, -54, 69, 5, 44, 20);
+      dial(-110, -65, 22);
+    } else if (example === "burner") {
+      box(dark, 0, -25, 13, 265, 295, 28, 6);
+      box(rail, 0, -25, 28, 261, 291, 6, 3);
+      cyl(trim, 0, 0, 40, 98, 18);
+      cyl(dark, 0, 0, 54, 80, 14, 2, null, "heat_W");
+      cyl("#b26135", 0, 0, 76, 90, 30);
+      cyl(rail, 0, 0, 92, 92, 5);
+      cyl(pad, 0, 0, 95, 85, 3);
+      box(trim, 139, 0, 82, 107, 19, 12, 4);
+      box(dark, 176, 0, 82, 89, 30, 22, 5);
+      dial(0, -130, 24);
+    } else if (example === "fridge") {
+      box(dark, 0, 0, 10, 216, 192, 19, 4);
+      box(trim, 0, 94, 160, 212, 14, 300, 3);
+      for (const s of [-1, 1]) box(blue, s * 101, 0, 160, 14, 178, 296, 3);
+      for (const z of [26, 119, 211, 300]) box(white, 0, 0, z, 202, 178, 12, 3);
+      for (const x of [-54, 0, 54]) {
+        cyl(teal, x, -38, 156, 19, 62);
+        cyl(rail, x, -38, 188, 20, 4);
+      }
+      box(blue, 0, -100, 160, 200, 20, 280, 4, f);
+      box(white, 0, -89, 160, 183, 5, 264, 2, f);
+      box(rail, 78, -118, 174, 13, 21, 119, 3, f);
+      for (const z of [60, 260]) cyl(trim, -100, -100, z, 9, 45);
+    } else if (example === "pump" || example === "tap") {
+      const pump = example === "pump";
+      box(dark, -15, 0, 3, 345, 168, 14, 5);
+      for (const s of [-1, 1]) {
+        const x = s * 100, z = s === (pump ? 1 : -1) ? 218 : 18;
+        if (z > 18) {
+          box(trim, x, 44, 112, 54, 23, 206, 5);
+          box(rail, x, 0, 204, 108, 114, 12, 3);
+        }
+        cyl(teal, x, 0, z - 4, 48, 8);
+        cyl("#3598d9", x, 0, z, 39.9, 1, 2, null, s < 0 ? "supply_ml" : "volume_ml");
+        for (const y of [-25, 25]) for (const dx of [-34, 34])
+          cyl(rail, x + dx, y, z + 32, 2, 64);
+        for (let i = 0; i < 24; i++) {
+          const a = i * Math.PI / 12;
+          cyl(rail, x + 42 * Math.cos(a), 42 * Math.sin(a), z + 64, 6, 4);
+        }
+      }
+      cyl(rail, -100, 0, pump ? 70 : 170, 8, pump ? 100 : 90);
+      cyl(rail, 0, 0, 129, 8, 204, 0);
+      cyl(rail, 100, 0, pump ? 171 : 102, 8, pump ? 85 : 54);
+      if (pump) {
+        cyl(blue, -100, 0, 126, 37, 49);
+        cyl(trim, -100, 0, 154, 28, 9, 2, f);
+        box(orange, -100, 0, 160, 48, 7, 4, 1, f);
+      } else {
+        cyl(trim, -100, 0, 130, 19, 21);
+        box(blue, -70, 0, 142, 66, 11, 11, 3, f);
+        ball(orange, -40, 0, 140, 12, f);
+      }
+    } else if (example === "latch") {
+      box(dark, 60, 0, 4, 186, 238, 16, 4);
+      for (const s of [-1, 1]) {
+        box(blue, 74, s * 111, 72, 160, 14, 125, 3);
+        box(rail, 70, s * 94, 53, 137, 10, 72, 2, g);
+      }
+      box(trim, 70, 0, 29, 137, 184, 10, 1, g);
+      box("#c58c58", 0, 0, 65, 20, 200, 100, 3, g);
+      box(dark, -16, 0, 76, 15, 101, 13, 3, g);
+      box(trim, 74, 0, 136, 160, 235, 13, 3);
+      box(yellow, -44, -75, 145, 127, 51, 47, 5);
+      cyl(trim, -107, -75, 145, 20, 6, 0);
+      cyl("#ee4650", -113, -75, 145, 15, 9, 0, f, "pressed");
+    } else if (example === "cart") {
+      box(dark, 90, 23, 4, 412, 162, 15, 4);
+      for (const x of [-91, 271]) {
+        box(trim, x, 48, 150, 23, 28, 285, 4);
+        box(blue, x, 37, 270, 30, 56, 54, 4);
+      }
+      for (const z of [258, 282]) cyl(rail, 90, 38, z, 6, 361, 0);
+      box(blue, 0, 29, 0, 76, 57, 58, 4, tip);
+      cyl(trim, 0, 0, 0, 20, 24, 1, tip);
+      cyl(yellow, 0, -14, 0, 10, 5, 1, "probe.1");
+      box(rail, 0, 0, -90, 10, 10, 180, 2, "probe.1");
+      ball(orange, 0, 0, -180, 24, "probe.1");
+    } else if (example === "turret") {
+      box(dark, 75, -27, 6, 389, 263, 17, 5);
+      cyl(blue, 0, 0, 51, 51, 74);
+      cyl(trim, 0, 0, -21, 45, 15, 2, tip);
+      box(teal, 25, 0, 0, 128, 48, 42, 5, tip);
+      cyl(rail, -79, 0, 0, 10, 158, 0, "probe.1");
+      ball(orange, 0, 0, 0, 15, "probe.1");
+      box(trim, 244, 0, 47, 40, 97, 65, 4);
+      box(yellow, 220, 0, 110, 24, 80, 80, 4, f);
+      for (const s of [-1, 1]) cyl(rail, 230, 36 * s, 61, 5, 77, 0);
+    } else if (example === "launch") {
+      box(dark, 0, 0, -26, 194, 178, 20, 5);
+      cyl(blue, 0, 0, 1, 38, 36);
+      cyl(rail, 0, 0, 13, 19, 28, 2, f, "piston");
+      box(teal, 0, 0, 35, 100, 100, 20, 4, f);
+      box(trim, 0, 67, 144, 28, 12, 340, 3);
+      for (let i = 0; i <= 15; i++)
+        box(i === 15 ? yellow : rail, 0, 59, i * 20, i % 5 ? 11 : 26, 3, 3, 0);
+      ball(orange, 0, 0, 0, 25, "body.0");
+    } else if (example === "catch") {
+      box(dark, 64, 0, 3, 291, 164, 13, 5);
+      for (const y of [-49, 49]) cyl(rail, 65, y, 19, 7, 260, 0);
+      box(trim, 0, 0, 32, 76, 115, 20, 3, f);
+      box(blue, 0, 0, 50, 110, 130, 20, 4, f);
+      cyl(teal, 0, 0, 60, 35, 1, 2, f);
+      ball(orange, 0, 0, 0, 25, "body.0");
+    } else if (example === "gripper") {
       box(dark, 0, 0, -17, 219, 105, 27, 6);
       box(trim, 0, 0, -4, 218, 106, 8, 3);
       box(rail, 0, 0, 0, 118, 82, 1, 0);
@@ -283,7 +444,13 @@ const Studio = (() => {
     const vertices = [];
     const p = mul(part.position, 0.001),
       s = mul(part.size, 0.001);
-    const orient = (v) => (part.axis === 0 ? [v[2], v[0], v[1]] : part.axis === 1 ? [v[1], v[2], v[0]] : v);
+    const c = Math.cos(part.angle || 0), sn = Math.sin(part.angle || 0);
+    function orient(v) {
+      const [x, y, z] = v, u = c * x - sn * y, w = sn * x + c * y;
+      if (part.axis === 0) return [z, u, w];
+      if (part.axis === 1) return part.size.length === 3 ? [u, z, w] : [y, z, x];
+      return part.angle ? [u, w, z] : v;
+    }
     const vertex = (xyz, n) => [...add(p, orient(xyz)), ...orient(n)];
     const quad = (a, b, c, d) => vertices.push(...a, ...b, ...c, ...a, ...c, ...d);
     if (s.length === 3) {
@@ -375,11 +542,11 @@ const Studio = (() => {
       layout(location=1) in vec3 normal;
       uniform mat3 rotation, projection;
       uniform vec3 offset;
-      uniform float fill;
+      uniform float fill, level;
       out vec3 n;
       void main(){
         vec3 local=xyz;
-        if (fill>=0.) local.z=.018+(xyz.z-.0175)*fill;
+        if (fill>=0.) local.z=level+(xyz.z-level+.0005)*fill;
         gl_Position=vec4(projection*(rotation*local+offset),1.);
         n=rotation*normal;
       }`,
@@ -421,6 +588,12 @@ const Studio = (() => {
 
   function displayPose(part, frame) {
     const pose = frame.poses[part.id] || fixed;
+    if (part.signal === "piston") {
+      const piston = pose.slice();
+      piston[11] += pose[2] / (part.half[2] * 2);
+      piston[2] = 0;
+      return piston;
+    }
     if (part.signal !== "rod") return pose;
     // These prismatic probes slide on world X. The decorative rod
     // ends at the probe origin and telescopes from a fixed housing.
@@ -528,10 +701,13 @@ const Studio = (() => {
       for (const part of this.parts) {
         const pose = displayPose(part, f);
         const value = f.state[this.data.names.indexOf(part.signal)];
-        // The filling station has a 0.005 m² cup. One mL adds 0.2 mm of height.
-        const fill = part.signal === "volume_ml" ? clamp(value * 0.2, 0, 60) : -1;
+        // Each tank has a 50 cm² section. Stretch a 1 mm disk from its own base.
+        const level = part.mid[2];
+        const liquid = part.signal === "volume_ml" || part.signal === "supply_ml";
+        const fill = liquid ? clamp(value * 0.2, 0, 60) : -1;
         if (fill === 0) continue;
         let color = part.signal === "pressed" && value ? rgb("#42de9a") : part.color;
+        if (part.signal === "heat_W" && value > 0) color = rgb("#fc6426");
         if (options.muted?.has(part.id)) continue;
         if (options.focus != null && part.id !== options.focus) color = color.map((x) => 0.64 + 0.3 * x);
         if (gl) {
@@ -543,12 +719,13 @@ const Studio = (() => {
           gl.uniform3fv(loc("offset"), sub(pose.slice(0, 3), this.center));
           gl.uniform3fv(loc("color"), color);
           gl.uniform1f(loc("fill"), fill);
+          gl.uniform1f(loc("level"), level);
           gl.drawArrays(gl.TRIANGLES, part.start, part.count);
         } else {
           for (let i = part.start * 6; i < (part.start + part.count) * 6; i += 18) {
             const tri = [i, i + 6, i + 12].map((j) => {
               const local = this.vertices.slice(j, j + 3);
-              if (fill >= 0) local[2] = 0.018 + (local[2] - 0.0175) * fill;
+              if (fill >= 0) local[2] = level + (local[2] - level + 0.0005) * fill;
               return translate(local, pose);
             });
             const n = unit(cross(sub(tri[1], tri[0]), sub(tri[2], tri[0])));

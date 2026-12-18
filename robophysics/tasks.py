@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 
 import numpy as np
 
-from . import objects
+from . import assemblies, objects
 from .camera import Pinhole
 from .fill import make_station
 from .sensors import LoadCell, Pressure, Sensor, SensorSuite, Touch, Wrench
@@ -29,6 +29,13 @@ _BUILDERS = {
         objects.scale,
         objects.ball,
         objects.roller_conveyor,
+        assemblies.latched_drawer,
+        assemblies.gear_pair,
+        assemblies.balance_beam,
+        assemblies.cooling_fan,
+        assemblies.metered_burner,
+        assemblies.cold_box,
+        assemblies.water_transfer,
     )
 }
 _SOURCES = {"load": LoadCell, "pressure": Pressure, "touch": Touch, "wrench": Wrench}

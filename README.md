@@ -151,10 +151,11 @@ different port, set `PORT=8770` on each command. The launcher uses NumPy
 from your local Python or prepares it in `runs/studio-env` if missing.
 Run `make check` to verify a gripper contact without opening a browser.
 
-![Twelve interactive experiments in the RoboPhysics simulation library](docs/studio-library.png)
+![24 interactive experiments in the RoboPhysics simulation library](docs/studio-library.png)
 
-Search by name or sensor, filter by category and bookmark simulations in
-your browser. Open [Parallel gripper](http://localhost:8767/scene/gripper)
+Explore 24 simulations across manipulation, mechanisms, dynamics, thermal
+systems and fluids. Search by task name or sensor, filter by category and
+bookmark simulations in your browser. Open [Parallel gripper](http://localhost:8767/scene/gripper)
 and press **Play**. Select a sensor to plot it over time, then click the
 chart to inspect a frame. The green band marks the goal tolerance. Use
 **Space** to play or pause and the arrow keys to step when the page has focus.
@@ -174,6 +175,18 @@ chart to inspect a frame. The green band marks the goal tolerance. Use
   view adds illustrative housings and details to the recorded poses. These
   details do not affect simulation, camera observations or scores.
 
+In [Latched drawer](http://localhost:8767/scene/latch), the controller
+presses a key before pulling. Under **Controls**, set the key force to
+0 N and the pull to 2 N. Run again and check **Catch engaged** and
+**Travel**. Repeat with 1 N on the key. The same pull now moves the
+drawer 12 cm.
+
+In [Uphill pump](http://localhost:8767/scene/pump), compare the supply
+and receiver volumes as the shaft accelerates. In
+[Gravity feed](http://localhost:8767/scene/tap), the upper tank drains
+until the handle shuts. Both start with 250 mL. The water levels display
+the simulated tank volumes.
+
 Try [Drop onto scale](http://localhost:8767/scene/release) to compare
 holding and releasing the same ball. The original run grips at 5 N for
 0.4 seconds, then opens the jaws. Watch the load spike and settle near
@@ -188,7 +201,7 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 2.3 N. Both close the switch, but only 1.2 N reaches the 12 mm goal.
 The default ball pusher overshoots its goal. Replay records the miss.
 
-[Download all 12 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 24 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs. A browser with WebGL 2 gives the smoothest
 playback. The viewer falls back to canvas rendering when needed.
@@ -234,6 +247,18 @@ print(info, frame.rgb.shape)  # success at 1.0 s, (120, 160, 3)
 
 | Scene | Example action | What to measure |
 | --- | --- | --- |
+| [turret](robophysics/tasks_data/turret.json) | 0.12 N m at the base, add 2 N extension after 16 steps | Press the spring stop with 2 N |
+| [latch](robophysics/tasks_data/latch.json) | `[1, 0]` N for 6 steps, then `[1, 2]` N | Release the catch and pull the drawer 12 cm |
+| [catch](robophysics/tasks_data/catch.json) | `[3]` N | Catch a falling ball and support its 0.785 N weight |
+| [gears](robophysics/tasks_data/gears.json) | `[0.16]` N m | Turn the small gear through −2 rad against a spring |
+| [balance](robophysics/tasks_data/balance.json) | `[-0.23544]` N m | Level the beam under a 200 g load |
+| [cart](robophysics/tasks_data/cart.json) | Drive with 2.1 N and leave the hinge unpowered | Swing the suspended load to 30° at 0.52 s |
+| [launch](robophysics/tasks_data/launch.json) | `[4.05]` N | Launch the ball to 30 cm at 0.28 s |
+| [fan](robophysics/tasks_data/fan.json) | `[0.03]` N m | Cool a block from 350 K to 320 K |
+| [burner](robophysics/tasks_data/burner.json) | `[0.045]` N m | Meter fuel to heat a pan from 300 K to 308 K |
+| [fridge](robophysics/tasks_data/fridge.json) | `[-0.4]` N m | Close the door and cool the chamber to 284 K |
+| [pump](robophysics/tasks_data/pump.json) | `[0.084]` N m | Pump 100 mL up a 20 cm elevation difference |
+| [tap](robophysics/tasks_data/tap.json) | `[0.02]` N m for 23 steps, then `[-0.02]` N m | Dispense 60 mL under gravity |
 | [gantry](robophysics/tasks_data/gantry.json) | `[1, 0]` N for 15 steps, then `[1, 1.4]` N | Align the carriage and depress the key 14 mm |
 | [press](robophysics/tasks_data/press.json) | `[0.024]` N m | Turn the screw until the scale reads 5 N |
 | [conveyor](robophysics/tasks_data/conveyor.json) | `[0.04]` N m | Move a ball across five rollers to x = 9 cm |

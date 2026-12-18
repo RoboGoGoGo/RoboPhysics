@@ -1,0 +1,88 @@
+{
+  "backend": "robophysics",
+  "task": "pump",
+  "instruction": "Pump 100 mL uphill.",
+  "control_hz": 25,
+  "max_steps": 40,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "objects": [
+          {
+            "name": "unit",
+            "type": "water_transfer",
+            "params": {
+              "pumped": true
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "supply_ml",
+          "source": "unit.source.volume",
+          "gain": 1000000.0
+        },
+        {
+          "name": "volume_ml",
+          "source": "unit.receiver.volume",
+          "gain": 1000000.0
+        },
+        {
+          "name": "flow_ml_s",
+          "source": "unit.valve.flow",
+          "gain": 1000000.0
+        },
+        {
+          "name": "shaft_rad_s",
+          "source": "unit.shaft.v"
+        },
+        {
+          "name": "pressure_Pa",
+          "source": "unit.pump.pressure"
+        },
+        {
+          "name": "power_W",
+          "source": "unit.pump.power"
+        }
+      ],
+      "goal": {
+        "field": "volume_ml",
+        "target": 100,
+        "tolerance": 3
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.26,
+            -0.62,
+            0.4
+          ],
+          "target": [
+            0,
+            0,
+            0.14
+          ]
+        }
+      },
+      "actions": [
+        {
+          "field": "unit.shaft.effort",
+          "low": -0.15,
+          "high": 0.15,
+          "unit": "N m"
+        }
+      ]
+    }
+  }
+}

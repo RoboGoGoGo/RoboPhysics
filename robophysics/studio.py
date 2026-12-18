@@ -22,6 +22,7 @@ def _revision():
     for path in [
         root / "viewer.py",
         root / "tasks.py",
+        root / "assemblies.py",
         *sorted((root / "tasks_data").glob("*.json")),
         *sorted((root / "viewer_data").glob("*")),
     ]:

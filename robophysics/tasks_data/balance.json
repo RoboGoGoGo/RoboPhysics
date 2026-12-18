@@ -1,0 +1,68 @@
+{
+  "backend": "robophysics",
+  "task": "balance",
+  "instruction": "Level the beam under a 200 g offset load.",
+  "control_hz": 25,
+  "max_steps": 40,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "objects": [
+          {
+            "name": "unit",
+            "type": "balance_beam",
+            "params": {}
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "beam_deg",
+          "source": "unit.beam.q",
+          "gain": 57.29577951308232
+        },
+        {
+          "name": "swing_rad_s",
+          "source": "unit.beam.v"
+        }
+      ],
+      "goal": {
+        "field": "beam_deg",
+        "target": 0,
+        "tolerance": 0.5
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.16,
+            -0.66,
+            0.36
+          ],
+          "target": [
+            0,
+            0,
+            0.18
+          ]
+        }
+      },
+      "actions": [
+        {
+          "field": "unit.beam.effort",
+          "low": -0.5,
+          "high": 0.5,
+          "unit": "N m"
+        }
+      ]
+    }
+  }
+}

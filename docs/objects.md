@@ -53,6 +53,29 @@ revision for snapshots of the original unnamed filling station.
 | `pump` | pump | Adds a shaft-driven pressure source to an existing valve |
 | `ball` | body | Free rigid sphere |
 
+## Connected assemblies
+
+Each [assembly factory](../robophysics/assemblies.py) can be used from
+Python or as one entry in a JSON scene's `model.objects` list. The paths
+below are relative to the entry name. For example, the latched drawer
+named `unit` accepts `unit.button.key.effort` and `unit.tray.panel.effort`.
+
+| Factory | Adjust with `params` | Measurements |
+| --- | --- | --- |
+| `latched_drawer` | travel, friction | `tray.latch.engaged` and `tray.panel.q` |
+| `gear_pair` | stiffness | `small.q` equals −2 times `large.q` |
+| `balance_beam` | payload | `beam.q` under an offset mass |
+| `cooling_fan` | temperature, ambient | `motor.current`, `fan.flow`, `block.temperature` |
+| `metered_burner` | fuel, rating | `burner.fuel`, `burner.watts`, `pan.temperature` |
+| `cold_box` | temperature, ambient | `door.q`, `pump.watts`, `chamber.temperature` |
+| `water_transfer` | pumped, supply, area | `source.volume`, `receiver.volume`, `valve.flow` |
+
+The gear ratio is an ideal constraint. The teeth in Studio are illustrative.
+The thermal examples use lumped temperatures, and the fluid examples use
+constant-area reservoirs. The example parameters are illustrative and the
+short time scales reflect the selected heat capacities. These experiments
+have no equipment-specific calibration.
+
 ## Connect fluid, electrical and mechanical components
 
 ```python

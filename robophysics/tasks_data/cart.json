@@ -1,0 +1,55 @@
+{
+  "backend": "robophysics",
+  "task": "cart",
+  "instruction": "Drive the cart to the stop and swing the load to 30°.",
+  "control_hz": 50,
+  "max_steps": 26,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "robot": {
+          "urdf": "<robot name='cart'><link name='base'/><link name='sled'><inertial><origin xyz='0 0 0'/><mass value='0.3'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><origin xyz='0 0 0'/><geometry><sphere radius='0.02'/></geometry></collision></link><link name='bob'><inertial><origin xyz='0 0 -.18'/><mass value='0.12'/><inertia ixx='.0001' iyy='.0001' izz='.0001' ixy='0' ixz='0' iyz='0'/></inertial><collision><origin xyz='0 0 -.18'/><geometry><sphere radius='0.024'/></geometry></collision></link><joint name='drive' type='prismatic'><parent link='base'/><child link='sled'/><origin xyz='0 0 .27'/><axis xyz='1 0 0'/><limit lower='0' upper='0.18' effort='4' velocity='1.2'/><dynamics damping='0.4'/></joint><joint name='hinge' type='revolute'><parent link='sled'/><child link='bob'/><origin xyz='0 0 0'/><axis xyz='0 -1 0'/><limit lower='-1.45' upper='1.45' effort='0.1' velocity='10'/><dynamics damping='0.003'/></joint></robot>"
+        }
+      },
+      "sensors": [
+        {
+          "name": "pose",
+          "source": "arm.q"
+        },
+        {
+          "name": "rates",
+          "source": "arm.v"
+        }
+      ],
+      "goal": {
+        "field": "pose.1",
+        "target": 0.5236,
+        "tolerance": 0.03
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.2,
+            -0.8,
+            0.31
+          ],
+          "target": [
+            0.12,
+            0,
+            0.17
+          ]
+        }
+      }
+    }
+  }
+}

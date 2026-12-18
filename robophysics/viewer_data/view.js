@@ -28,6 +28,27 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  beam_deg: "Beam angle",
+  driver_rad: "Large gear",
+  output_rad: "Small gear",
+  dial_rad: "Dial angle",
+  heat_W: "Heat transfer",
+  fuel_J: "Fuel remaining",
+  air_L_s: "Airflow",
+  valve_rad: "Valve angle",
+  supply_ml: "Supply",
+  flow_ml_s: "Water flow",
+  pressure_Pa: "Pump pressure rise",
+  power_W: "Hydraulic power",
+  key_mm: "Key travel",
+  engaged: "Catch engaged",
+  opened: "Valve switch",
+  "joints.0": "Base angle",
+  "joints.1": "Extension",
+  "pose.0": "Cart position",
+  "pose.1": "Swing angle",
+  "rates.0": "Cart speed",
+  "rates.1": "Swing rate",
   load_N: "Scale load",
   shaft_rad: "Shaft angle",
   stroke_mm: "Platen travel",
@@ -35,6 +56,7 @@ const sensorNames = {
   swing_rad_s: "Angular velocity",
   roller_rad: "Roller angle",
   spin_rad_s: "Roller speed",
+  shaft_rad_s: "Shaft speed",
   "position.0": "Lateral travel",
   "position.1": "Forward travel",
   "striker.0": "Striker X",
@@ -60,15 +82,22 @@ const signal = (name) => (run.example ? sensorNames[name] || label(name) : name)
 function unit(name) {
   if (!run.example) return "";
   if (/^(ball|striker|position)\./.test(name) || name === "slide") return " m";
-  if (name.endsWith("_rad_s")) return " rad/s";
+  if (name === "joints.0" || name === "pose.1") return " rad";
+  if (name === "joints.1" || name === "pose.0") return " m";
+  if (name === "rates.0") return " m/s";
+  if (name === "flow_ml_s") return " mL/s";
+  if (name === "air_L_s") return " L/s";
+  if (name.endsWith("_rad_s") || name === "rates.1") return " rad/s";
   if (name.endsWith("_deg")) return "°";
   if (name === "speed") return ["station", "door"].includes(key) ? " rad/s" : " m/s";
   if (name === "angle") return " rad";
-  if (name === "volume_ml") return " mL";
+  if (name.endsWith("_ml")) return " mL";
   return name.includes("_") ? " " + name.split("_").at(-1) : "";
 }
 function measured(i, v) {
   if (run.example && run.names[i] === "pressed") return v ? "Closed" : "Open";
+  if (run.example && run.names[i] === "engaged") return v ? "Yes" : "No";
+  if (run.example && run.names[i] === "opened") return v ? "Open" : "Closed";
   return fmt(v) + unit(run.names[i]);
 }
 function fit(canvas) {

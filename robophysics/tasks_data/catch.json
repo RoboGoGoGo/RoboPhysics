@@ -1,0 +1,101 @@
+{
+  "backend": "robophysics",
+  "task": "catch",
+  "instruction": "Slide the tray under the falling 80 g ball.",
+  "control_hz": 50,
+  "max_steps": 30,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "floor": 0,
+        "objects": [
+          {
+            "name": "tray",
+            "type": "drawer",
+            "params": {
+              "position": [
+                0,
+                0,
+                0.05
+              ],
+              "travel": 0.13,
+              "half_extents": [
+                0.055,
+                0.065,
+                0.01
+              ],
+              "mass": 0.16,
+              "friction": 0.3,
+              "damping": 0.9
+            }
+          },
+          {
+            "name": "payload",
+            "type": "ball",
+            "params": {
+              "position": [
+                0.13,
+                0,
+                0.36
+              ],
+              "radius": 0.025,
+              "mass": 0.08
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "slide_m",
+          "source": "tray.panel.q"
+        },
+        {
+          "name": "ball",
+          "source": "payload.body.position"
+        },
+        {
+          "name": "contact_N",
+          "source": "tray.panel",
+          "kind": "touch"
+        }
+      ],
+      "goal": {
+        "field": "contact_N",
+        "target": 0.7848,
+        "tolerance": 0.025
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.3,
+            -0.7,
+            0.36
+          ],
+          "target": [
+            0.065,
+            0,
+            0.19
+          ]
+        }
+      },
+      "actions": [
+        {
+          "field": "tray.panel.effort",
+          "low": -5,
+          "high": 5,
+          "unit": "N"
+        }
+      ]
+    }
+  }
+}

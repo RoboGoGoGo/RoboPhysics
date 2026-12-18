@@ -1,0 +1,80 @@
+{
+  "backend": "robophysics",
+  "task": "fan",
+  "instruction": "Cool the block to 320 K with the speed dial.",
+  "control_hz": 25,
+  "max_steps": 40,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "model": {
+        "type": "assembly",
+        "iterations": 6,
+        "objects": [
+          {
+            "name": "unit",
+            "type": "cooling_fan",
+            "params": {}
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "dial_rad",
+          "source": "unit.dial.q"
+        },
+        {
+          "name": "shaft_rad_s",
+          "source": "unit.shaft.v"
+        },
+        {
+          "name": "current_A",
+          "source": "unit.motor.current"
+        },
+        {
+          "name": "air_L_s",
+          "source": "unit.fan.flow",
+          "gain": 1000
+        },
+        {
+          "name": "temperature_K",
+          "source": "unit.block.temperature"
+        }
+      ],
+      "goal": {
+        "field": "temperature_K",
+        "target": 320,
+        "tolerance": 1
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.21,
+            -0.51,
+            0.34
+          ],
+          "target": [
+            -0.04,
+            0,
+            0.11
+          ]
+        }
+      },
+      "actions": [
+        {
+          "field": "unit.dial.effort",
+          "low": -0.05,
+          "high": 0.05,
+          "unit": "N m"
+        }
+      ]
+    }
+  }
+}

@@ -1260,6 +1260,10 @@ hr {
   color: var(--soft);
   gap: 9px;
 }
+#actual .reading span,
+.field span:first-child {
+  overflow-wrap: anywhere;
+}
 .field span:first-child {
   margin-right: auto;
 }

@@ -9,15 +9,22 @@ const categoryIcons = {
   Mechanisms: "settings",
   "Fluid systems": "water",
   Dynamics: "pulse",
+  Thermal: "force",
   Other: "cube",
 };
 const filters = {
   "Contact force": (k) => k.endsWith("_N") && k !== "load_N",
   Load: (k) => k === "load_N",
-  Position: (k) => /(_m|_mm)$/.test(k) || /^(ball|striker|position)\./.test(k) || k === "slide",
-  Angle: (k) => k.endsWith("_rad") || k.endsWith("_deg") || k === "angle",
-  "Switch state": (k) => k === "pressed",
+  Position: (k) =>
+    /(_m|_mm)$/.test(k) ||
+    /^(ball|striker|position)\./.test(k) ||
+    ["slide", "pose.0", "joints.1"].includes(k),
+  Angle: (k) => k.endsWith("_rad") || k.endsWith("_deg") || ["angle", "pose.1", "joints.0"].includes(k),
+  "Switch state": (k) => ["pressed", "engaged", "opened"].includes(k),
   Volume: (k) => k.endsWith("_ml"),
+  Flow: (k) => k.endsWith("_ml_s") || k === "air_L_s",
+  Temperature: (k) => k.endsWith("_K"),
+  Current: (k) => k.endsWith("_A"),
 };
 let category = "All simulations",
   signals = new Set(),

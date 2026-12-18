@@ -32,6 +32,9 @@ input clipped to its bounds. For a scripted example, add its input to
 add a featured entry and matching housing in
 [graphics.js](../robophysics/viewer_data/graphics.js). The model follows
 recorded poses. Only shapes in the physical scene affect contacts.
+Run `make test` for the viewer and experiment checks. From a checkout,
+`python -m scripts.studio_replays` regenerates `docs/replays.zip` with
+one offline HTML file per packaged example using seed 42.
 
 ## Load a task and render a camera
 
@@ -144,9 +147,10 @@ plugins or remote assets.
   door, drawer, button, parallel_gripper, motor, screw_press, heater, scale,
   ball and roller_conveyor. Named `materials` set contact friction for balls,
   grippers and rollers. Drawer friction is joint resistance in newtons.
-  WorldBatch [contact and circuit limitations](world.md#batch-functional-worlds-on-cpu-or-cuda)
-  apply. Only the station has built-in fluid and electrical connections between
-  objects. The format does not describe arbitrary circuit wiring.
+  [Connected assemblies](objects.md#connected-assemblies) provide additional
+  named mechanisms and prewired circuits. WorldBatch
+  [contact and circuit limitations](world.md#batch-functional-worlds-on-cpu-or-cuda)
+  apply. The format does not describe arbitrary circuit wiring.
 - Optional `actions` append scalar controls after the robot commands. For a
   drawer named tray use
   `{"field":"tray.panel.effort","low":-5,"high":5,"unit":"N"}`.
