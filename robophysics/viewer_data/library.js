@@ -8,6 +8,7 @@ const categoryIcons = {
   Granular: "grains",
   Cables: "cable",
   Vibrations: "vibration",
+  "Electric drives": "drive",
   Liquid: "water",
   Fabric: "layers",
   "Elastic solids": "cube",
@@ -21,7 +22,7 @@ const categoryIcons = {
 const isLoad = (k) =>
   ["load_N", "reaction_N", "peak_N", "anchor_N", "support_N", "guide_N", "tension_N", "peak_tension_N"].includes(k);
 const filters = {
-  "Contact force": (k) => k.endsWith("_N") && !isLoad(k) && k !== "drive_N",
+  "Contact force": (k) => k.endsWith("_N") && !isLoad(k) && k !== "drive_N" && k !== "coil_N",
   Speed: (k) => k.endsWith("_m_s") || k.endsWith("_rad_s") || k === "speed",
   Stress: (k) => k === "stress_kPa",
   Energy: (k) => k.endsWith("_mJ") || k.endsWith("_J"),
@@ -37,6 +38,8 @@ const filters = {
   Volume: (k) => k.endsWith("_ml"),
   Flow: (k) => k.endsWith("_ml_s") || k === "air_L_s",
   Temperature: (k) => k.endsWith("_K"),
+  Torque: (k) => k.endsWith("_Nm"),
+  Voltage: (k) => k.endsWith("_V"),
   Current: (k) => k.endsWith("_A"),
 };
 let category = "All simulations",

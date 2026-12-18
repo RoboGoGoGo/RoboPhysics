@@ -265,6 +265,42 @@ travel stops. The coil turns and housings are illustrative.
 | [wave](../robophysics/tasks_data/wave.json) | pulse amplitude | 0.05 N | Drive the red mass with a 100 ms half-sine. Reach 5.6 mm of peak motion at the gold mass. |
 | [torsion](../robophysics/tasks_data/torsion.json) | drive torque | 0.032 N m | Apply torque for 100 ms to twist the shaft by a maximum of 29°. |
 
+### Electric drives
+
+The [inductive drive model](oscillator.md#motor-with-winding-inductance)
+uses 1 ms midpoint steps and samples every 10 ms. Stored energy includes
+kinetic, elastic, inductive and capacitive terms where present. The winch
+adds gravitational energy relative to the starting height. Work from
+current integrates the signed motor output. Negative values indicate net
+generation. Load energy and winding heat are portions of dissipation.
+A short-circuited winding can brake the rotor after supply voltage drops
+to zero. The capacitor remains connected, so energy can flow back.
+
+The differential drive assumes pure rolling on a plane with the center
+of mass on the axle. The plate shows a 100 mm grid. The axle center is
+the measured point. Wheel spacing is 130 mm and wheel radius is 35 mm.
+The 12 mm center circle sets the tolerance. Swap the voltages to mirror
+the turn. The reaction wheel has no external torque about its axis.
+
+The arm drives a load through a torsion spring. A 100 Hz controller
+uses position error, motor speed and compensation for the load spring,
+with voltage clipped to ±6 V. Its score uses the larger of final
+deviation from 48° and the greatest overshoot above 48°. Keeping the
+48° command and removing speed feedback increased the peak from
+49.02° to 83.18°. The actuator models assume constant coefficients.
+The cases, markings and coil turns show the mechanism schematically.
+
+| Experiment | Control | Example input | Goal |
+| --- | --- | --- | --- |
+| [motor](../robophysics/tasks_data/motor.json) | supply | 5 V | Reach 31 rad/s from rest. Compare peak current and final current. |
+| [generator](../robophysics/tasks_data/generator.json) | shaft torque | 0.13 N m | Turn the shaft to dissipate 178 mJ in the 3 Ω load. |
+| [regen](../robophysics/tasks_data/regen.json) | launch torque | 0.4 N m | Apply torque for 60 ms and store a peak of 54 mJ in the capacitor bank. |
+| [voicecoil](../robophysics/tasks_data/voicecoil.json) | coil voltage | 2.6 V | Pulse the winding for 140 ms. Reach a peak plunger excursion of 35 mm. |
+| [servo](../robophysics/tasks_data/servo.json) | command angle, speed feedback | 48 °, 0.45 V s/rad | Reach 48° within 2° and limit overshoot to 2°. Try zero speed feedback. |
+| [differential](../robophysics/tasks_data/differential.json) | left voltage, right voltage | 2.1 V, 3.4 V | Steer with separate wheel voltages. Bring the axle center within 12 mm of the target. |
+| [winch](../robophysics/tasks_data/winch.json) | supply | 3.6 V | Lift the 180 g load by 84 mm against gravity. |
+| [reaction](../robophysics/tasks_data/reaction.json) | pulse voltage | 2.2 V | Power the wheel for 100 ms to rotate the free body 18° clockwise. |
+
 ## Add a Studio example
 
 To try a task privately, run `python -m robophysics.viewer path/to/task.json`.

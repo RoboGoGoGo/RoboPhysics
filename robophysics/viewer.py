@@ -64,6 +64,14 @@ def _sample(camera, state, reward, info, action):
 
 # Initial input, optionally followed by a second input at a control step.
 _DEMOS = {
+    "differential": ([2.1, 3.4],),
+    "servo": ([48, 0.45],),
+    "reaction": ([2.2],),
+    "winch": ([3.6],),
+    "voicecoil": ([2.6],),
+    "motor": ([5],),
+    "generator": ([0.13],),
+    "regen": ([0.4],),
     "absorber": ([4],),
     "isolation": ([7],),
     "beats": ([2],),

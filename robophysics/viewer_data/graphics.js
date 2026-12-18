@@ -6,6 +6,14 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    differential: ["Differential drive", "Electric drives", -1.33, 1.18],
+    servo: ["Flexible servo arm", "Electric drives", -1.22, 0.87],
+    reaction: ["Reaction wheel", "Electric drives", -1.34, 0.82],
+    winch: ["Electric winch", "Electric drives", -0.75, 0.27],
+    voicecoil: ["Voice coil", "Electric drives", -1.25, 0.51],
+    motor: ["Motor startup", "Electric drives", -0.83, 0.37],
+    generator: ["Loaded generator", "Electric drives", -1.08, 0.41],
+    regen: ["Capacitor recovery", "Electric drives", -1.11, 0.46],
     absorber: ["Tuned mass absorber", "Vibrations", -1.34, 0.92],
     isolation: ["Vibration isolation", "Vibrations", -1.22, 0.36],
     beats: ["Coupled oscillators", "Vibrations", -1.3, 0.55],
@@ -1001,6 +1009,7 @@ const UI = (() => {
       "M3 7h8m4 0h6M3 17h3m4 0h11m-10-10a2 2 0 1 1 4 0 2 2 0 1 1-4 0m-5 10a2 2 0 1 1 4 0 2 2 0 1 1-4 0",
     grains: "M9 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0m12 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
     water: "M12 2c-3 4-7 8-7 12a7 7 0 1 0 14 0c0-4-4-8-7-12zm-3 12a3 3 0 0 0 3 3",
+    drive: "M13 2 4 14h7l-1 8 10-13h-8z",
     vibration: "M2 12h2l2-6 3 12 3-12 3 12 3-12 2 6h2M2 6v12M22 6v12",
     cable: "M4 18v-7a8 8 0 0 1 16 0v4m-8-9a5 5 0 1 0 0 10 5 5 0 1 0 0-10M2 18h4v4H2zM18 15h4v4h-4z",
     clock: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m9-5v6l4 2",

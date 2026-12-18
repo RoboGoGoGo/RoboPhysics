@@ -31,6 +31,36 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  stored_mJ: "Stored energy",
+  conversion_mJ: "Work from current",
+  voltage_V: "Supply voltage",
+  emf_V: "Back EMF",
+  left_A: "Left current",
+  right_A: "Right current",
+  left_rad_s: "Left wheel speed",
+  right_rad_s: "Right wheel speed",
+  forward_mm: "Position X",
+  side_mm: "Position Y",
+  heading_deg: "Heading",
+  miss_mm: "Target distance",
+  peak_A: "Peak current",
+  coil_mJ: "Winding heat",
+  load_mJ: "Load energy",
+  output_V: "Load voltage",
+  capacitor_V: "Capacitor voltage",
+  capacitor_mJ: "Capacitor energy",
+  recovered_mJ: "Peak recovered energy",
+  plunger_mm: "Plunger travel",
+  coil_N: "Coil force",
+  rise_mm: "Lift height",
+  potential_mJ: "Potential change",
+  body_deg: "Body rotation",
+  body_rad_s: "Body speed",
+  link_deg: "Arm angle",
+  command_deg: "Command",
+  peak_link_deg: "Peak arm angle",
+  spring_Nm: "Shaft torque",
+  tracking_deg: "Error incl. overshoot",
   drive_N: "Driving force",
   work_mJ: "Input work",
   heat_mJ: "Dissipation",
@@ -593,7 +623,8 @@ if (elastic) {
   press("contacts", false);
 }
 if (experiment) {
-  $("speed").value = run.hz >= 250 ? ".025" : elastic || run.hz >= 100 ? ".1" : ".25";
+  const seconds = run.frames.at(-1).time;
+  $("speed").value = seconds < 0.09 ? ".025" : seconds < 0.28 ? ".1" : seconds < 1 ? ".25" : ".5";
   const hasImpacts = original.frames.some((f) => f.contacts.length);
   if (!hasImpacts && !["bowling", "friction", "dominoes", "stack", "ramp"].includes(key)) {
     $("contacts").hidden = true;

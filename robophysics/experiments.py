@@ -138,6 +138,7 @@ class ExperimentBatch:
 
     def __init__(self, scene, size, *, control_hz, device="cpu", seed=0):
         from .cable_trials import CableTrial
+        from .drive_trials import Drive
         from .elastic_trials import PressTest, ToolTest
         from .grain_trials import GrainTrial
         from .material_trials import Cloth, Rubber, Water
@@ -167,6 +168,7 @@ class ExperimentBatch:
                     BasinTest,
                     JetTest,
                     Vibration,
+                    Drive,
                 )
                 if name in cls.controls
             ),

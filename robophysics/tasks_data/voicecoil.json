@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "voicecoil",
+  "instruction": "Pulse the winding for 140 ms. Reach a peak plunger excursion of 35 mm.",
+  "control_hz": 100,
+  "max_steps": 48,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "voicecoil",
+      "goal": {
+        "field": "peak_motion_mm",
+        "target": 35,
+        "tolerance": 2
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.2,
+            -0.68,
+            0.39
+          ],
+          "target": [
+            0,
+            0,
+            0.054
+          ]
+        }
+      }
+    }
+  }
+}

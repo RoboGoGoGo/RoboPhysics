@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "winch",
+  "instruction": "Lift the 180 g load by 84 mm against gravity.",
+  "control_hz": 100,
+  "max_steps": 34,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "winch",
+      "goal": {
+        "field": "rise_mm",
+        "target": 84,
+        "tolerance": 4
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.49,
+            -0.48,
+            0.38
+          ],
+          "target": [
+            0,
+            0,
+            0.195
+          ]
+        }
+      }
+    }
+  }
+}
