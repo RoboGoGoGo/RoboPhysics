@@ -895,7 +895,7 @@ article a:hover canvas {
 #camera,
 #contacts,
 .view-select,
-#models {
+:is(#models, #material-mode) {
   background: #fffffff5;
   box-shadow: 0 1px 5px #22385712;
   border: 1px solid #21385415;
@@ -904,16 +904,16 @@ article a:hover canvas {
   margin-left: auto;
   width: 37px;
 }
-#models {
+:is(#models, #material-mode) {
   height: 40px;
 }
-#models button {
+:is(#models, #material-mode) button {
   width: auto;
   height: 32px;
   gap: 6px;
   padding: 0 11px;
 }
-#models svg,
+:is(#models, #material-mode) svg,
 #hud button svg {
   width: 16px;
   height: 16px;
@@ -922,7 +922,7 @@ article a:hover canvas {
 #tools button:hover,
 #hud button:hover,
 #camera [aria-pressed="true"],
-#models [aria-pressed="true"] {
+:is(#models, #material-mode) [aria-pressed="true"] {
   color: var(--blue);
   background: var(--sky);
   box-shadow: none;
@@ -1393,14 +1393,14 @@ hr {
   #hud {
     bottom: 10px;
   }
-  #models button,
+  :is(#models, #material-mode) button,
   #hud button,
   .view-select {
     font-size: 12px;
     padding: 0 7px;
     height: 29px;
   }
-  #models {
+  :is(#models, #material-mode) {
     height: 36px;
   }
   .view-select {
@@ -1446,5 +1446,32 @@ hr {
   #controls button {
     font-size: 13px;
     padding: 0 10px;
+  }
+}
+
+#stress-key {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border: 1px solid #21385415;
+  border-radius: 8px;
+  color: #41536a;
+  background: #fffffff5;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#stress-key i {
+  width: clamp(68px, 7vw, 128px);
+  height: 10px;
+  border-radius: 3px;
+}
+@media (max-width: 1180px) {
+  #stress-key {
+    position: absolute;
+    top: 45px;
+    left: 0;
+    padding: 5px 8px;
+    font-size: 11px;
   }
 }

@@ -6,6 +6,14 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    pinch: ["Soft grasp", "Elastic solids", -1.33, 0.29],
+    squeeze: ["Sliding vs bonded", "Elastic solids", -1.31, 0.38],
+    buckle: ["Column buckling", "Elastic solids", -1.28, 0.31],
+    indent: ["Foam indentation", "Elastic solids", -1.16, 0.47],
+    flexure: ["Three-point bending", "Elastic solids", -1.35, 0.31],
+    stiffening: ["Matched stiffness", "Elastic solids", -1.29, 0.42],
+    shear: ["Shear and slip", "Elastic solids", -1.27, 0.29],
+    strike: ["Elastic impact", "Elastic solids", -1.26, 0.43],
     sieve: ["Vibrating sieve", "Granular", -1.32, 0.39],
     hopper: ["Hopper dosing", "Granular", -1.27, 0.35],
     mixer: ["Counter-moving rakes", "Granular", -1.33, 1.15],
@@ -547,6 +555,15 @@ const Studio = (() => {
     return vertices;
   }
 
+  // The same continuous color scale is used in both renderers and the legend.
+  const stressColors = ["#283e98", "#087dda", "#0abfae", "#f2dc55", "#fa8732", "#cb293f"];
+  const stops = stressColors.map(rgb);
+  function heat(value) {
+    const u = clamp(value, 0, 1) * (stops.length - 1);
+    const i = Math.min(Math.floor(u), stops.length - 2);
+    return add(mul(stops[i], 1 - (u - i)), mul(stops[i + 1], u - i));
+  }
+
   function collisions(mesh) {
     const vertices = [];
     for (let i = 0; i < mesh.faces.length; i += 3) {
@@ -584,6 +601,9 @@ const Studio = (() => {
       `#version 300 es
       layout(location=0) in vec3 xyz;
       layout(location=1) in vec3 normal;
+      layout(location=2) in vec3 cellColor;
+      flat out vec3 field;
+      out vec3 bary;
       uniform mat3 rotation, projection;
       uniform vec3 offset;
       uniform float fill, level, diameter;
@@ -596,6 +616,9 @@ const Studio = (() => {
         gl_Position=vec4(projection*(rotation*local+offset),1.);
         gl_PointSize=max(1.,diameter);
         n=rotation*normal;
+        field=cellColor;
+        bary=vec3(0.);
+        bary[gl_VertexID%3]=1.;
         tint=1.;
         if (fabricStart>=0) {
           int cell=(gl_VertexID-fabricStart)/6;
@@ -608,6 +631,9 @@ const Studio = (() => {
       `#version 300 es
       precision highp float;
       in vec3 n;
+      flat in vec3 field;
+      in vec3 bary;
+      uniform bool mapped;
       flat in float tint;
       uniform float diameter, depthRadius;
       uniform vec3 color,eye;
@@ -628,6 +654,12 @@ const Studio = (() => {
         if(dot(N,eye)<0.)N=-N;
         vec3 light=normalize(vec3(-.38,-.58,1.));
         float l=.68+.11*N.z+.35*max(0.,dot(N,light))+.04*N.x;
+        if(mapped) {
+          vec3 edges=smoothstep(vec3(0.),fwidth(bary),bary);
+          float line=min(edges.x,min(edges.y,edges.z));
+          pixel=vec4(field*(.84+.17*l)*(.82+.18*line),1.);
+          return;
+        }
         float spec=.17*pow(max(0.,dot(normalize(eye+light),N)),25.);
         float rim=pow(1.-max(dot(N,eye),0.),3.)*.085;
         pixel=vec4(tint*color*l+vec3(spec+rim+.017),1.);
@@ -674,6 +706,7 @@ const Studio = (() => {
       this.gl = gl;
       if (gl) {
         this.program = program(gl);
+        this.fieldBuffer = gl.createBuffer();
         this.buffer = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
         for (let i = 0; i < 2; i++) {
@@ -781,6 +814,28 @@ const Studio = (() => {
         );
         gl.uniform3fv(loc("eye"), eye);
       }
+      const stress = options.stress && f.stress;
+      if (gl && stress) {
+        // One constant stress value per boundary triangle from the adjacent tetrahedron.
+        if (this.lastStress !== stress || this.lastLimit !== options.stress) {
+          const colors = new Float32Array(this.vertices.length / 2);
+          for (const part of this.parts) {
+            if (!stress[part.id]) continue;
+            let j = part.start * 3;
+            for (const v of stress[part.id]) {
+              const color = heat(v / options.stress);
+              for (let k = 0; k < 3; k++, j += 3) colors.set(color, j);
+            }
+          }
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.fieldBuffer);
+          gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW);
+          gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+          this.lastStress = stress;
+          this.lastLimit = options.stress;
+        }
+        gl.enableVertexAttribArray(2);
+      } else if (gl) gl.disableVertexAttribArray(2);
       const faces = [];
       for (const part of this.parts) {
         const pose = displayPose(part, f);
@@ -803,6 +858,7 @@ const Studio = (() => {
           part.last = xyz;
         }
         if (gl) {
+          gl.uniform1i(loc("mapped"), stress?.[part.id] ? 1 : 0);
           gl.uniform1i(loc("fabricStart"), xyz && mesh.name === "Fabric" ? part.start : -1);
           gl.uniform1f(loc("diameter"), part.radius ? 2 * scale * part.radius : 0);
           gl.uniform1f(loc("depthRadius"), part.radius ? (0.3 * part.radius) / this.radius : 0);
@@ -829,11 +885,13 @@ const Studio = (() => {
               return translate(local, pose);
             });
             const n = unit(cross(sub(tri[1], tri[0]), sub(tri[2], tri[0])));
-            const light = 0.68 + 0.34 * Math.abs(dot(n, [-0.32, -0.55, 0.79]));
+            const values = stress?.[part.id];
+            const tint = values ? heat(values[(i - part.start * 6) / 18] / options.stress) : color;
+            const light = (values ? 0.92 : 0.68) + (values ? 0.1 : 0.34) * Math.abs(dot(n, [-0.32, -0.55, 0.79]));
             faces.push([
               dot(eye, add(tri[0], add(tri[1], tri[2]))),
               tri,
-              "rgb(" + color.map((x) => Math.round(light * x * 255)).join(",") + ")",
+              "rgb(" + tint.map((x) => Math.round(light * x * 255)).join(",") + ")",
             ]);
           }
         }
@@ -901,7 +959,7 @@ const Studio = (() => {
       c.restore();
     }
   }
-  return { View, data, featured, catalog, palette, clamp, dot, mul };
+  return { View, data, featured, catalog, palette, stressColors, clamp, dot, mul };
 })();
 
 // Shared controls use inline vector icons so exports also work offline.

@@ -19,6 +19,8 @@ let run = original,
   animation,
   busy = false;
 const experiment = !!original.frames[0].vertices;
+const elastic = !!original.frames[0].stress;
+let stressLimit = 0;
 const illustrated = !experiment && Object.hasOwn(Studio.featured, original.example);
 let mode = illustrated ? "illustrated" : "collision",
   focus = null;
@@ -29,6 +31,22 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  stress_kPa: "Peak von Mises stress",
+  compression_pct: "Shortening",
+  sliding_N: "Sliding face load",
+  bonded_N: "Bonded face load",
+  rubber_N: "Rubber load",
+  foam_N: "Foam load",
+  difference_N: "Load difference",
+  shear_N: "Shear force",
+  top_shift_mm: "Top face travel",
+  slip_mm: "Relative slip",
+  bow_mm: "Midpoint deflection",
+  probe_mm: "Probe travel",
+  clearance_mm: "Bottom clearance",
+  gap_mm: "Finger gap",
+  carriage_mm: "Carriage lift",
+  vertical_m_s: "Vertical speed",
   centroid_mm: "Center of mass X",
   bed_height_mm: "Highest surface",
   peak_N: "Peak tool load",
@@ -125,9 +143,11 @@ function unit(name) {
   if (/^(ball|striker|position)\./.test(name) || name === "slide") return " m";
   if (name === "joints.0" || name === "pose.1") return " rad";
   if (name === "joints.1" || name === "pose.0") return " m";
+  if (name.endsWith("_pct")) return "%";
+  if (name.endsWith("_m_s")) return " m/s";
   if (name === "circulation") return " m²/s";
   if (name === "axis_z" || name === "right_count") return "";
-  if (name === "rates.0" || name === "speed_m_s") return " m/s";
+  if (name === "rates.0") return " m/s";
   if (name === "flow_ml_s") return " mL/s";
   if (name === "air_L_s") return " L/s";
   if (name.endsWith("_rad_s") || name === "rates.1") return " rad/s";
@@ -160,6 +180,7 @@ function draw() {
   const collision = mode === "collision";
   display.draw(f, {
     grid: pressed("grid"),
+    stress: pressed("stress") ? stressLimit : 0,
     muted: collision ? muted : null,
     focus: collision ? focus : null,
   });
@@ -208,7 +229,9 @@ function model(next = mode) {
   press("collision", mode === "collision");
   text(
     "caption",
-    experiment
+    elastic
+      ? "Stress shows von Mises stress in the element under each face. Peak stress also includes interior elements."
+      : experiment
       ? "Recorded geometry follows the solver. Drag to orbit or step through individual samples."
       : mode === "illustrated"
       ? "Illustrated hardware follows the recorded poses. Switch to Collisions to see only the simulated shapes."
@@ -407,6 +430,14 @@ let values;
 function load(data) {
   stop();
   run = data;
+  if (elastic) {
+    // Hold one scale throughout playback, shared between both specimens.
+    const index = run.names.indexOf("stress_kPa");
+    const peak = Math.max(0.01, ...run.frames.map((f) => f.state[index]));
+    const step = 10 ** (Math.floor(Math.log10(peak)) - 1);
+    stressLimit = Math.ceil(peak / step) * step;
+    text("stress-limit", fmt(stressLimit));
+  }
   frame = 0;
   $("error").hidden = true;
   $("timeline").max = run.frames.length - 1;
@@ -486,8 +517,21 @@ if (library) {
 $("editor").hidden = !live;
 $("models").hidden = !illustrated;
 if (!illustrated) text("geometry", "Check a body to show its geometry.");
+function showStress(active) {
+  press("shape", !active);
+  press("stress", active);
+  $("stress-key").hidden = !active;
+  draw();
+}
+if (elastic) {
+  $("material-mode").hidden = false;
+  $("stress-key").querySelector("i").style.background = "linear-gradient(to right," + Studio.stressColors.join(",") + ")";
+  $("shape").onclick = () => showStress(false);
+  $("stress").onclick = () => showStress(true);
+  press("contacts", false);
+}
 if (experiment) {
-  $("speed").value = ".25";
+  $("speed").value = elastic ? ".1" : ".25";
   const hasImpacts = original.frames.some((f) => f.contacts.length);
   if (!hasImpacts && !["bowling", "friction", "dominoes", "stack", "ramp"].includes(key)) {
     $("contacts").hidden = true;
@@ -509,6 +553,7 @@ run.names.forEach((name, i) => {
   b.append(node("span", signal(name)), node("strong", ""));
   b.onclick = () => {
     selected = i;
+    if (elastic && name === "stress_kPa") showStress(true);
     show(frame);
   };
   $("sensors").append(b);

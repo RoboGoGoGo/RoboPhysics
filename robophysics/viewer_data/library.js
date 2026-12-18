@@ -19,6 +19,7 @@ const categoryIcons = {
 const filters = {
   "Contact force": (k) => k.endsWith("_N") && !["load_N", "reaction_N", "peak_N"].includes(k),
   Speed: (k) => k.endsWith("_m_s") || k.endsWith("_rad_s") || k === "speed",
+  Stress: (k) => k === "stress_kPa",
   Energy: (k) => k.endsWith("_mJ") || k.endsWith("_J"),
   Load: (k) => ["load_N", "reaction_N", "peak_N"].includes(k),
   Position: (k) =>

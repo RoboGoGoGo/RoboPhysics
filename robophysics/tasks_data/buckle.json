@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "buckle",
+  "instruction": "Close the end plates until the middle bows 32 mm away from the axis.",
+  "control_hz": 100,
+  "max_steps": 25,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "buckle",
+      "goal": {
+        "field": "bow_mm",
+        "target": 32,
+        "tolerance": 5
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.14,
+            -0.54,
+            0.28
+          ],
+          "target": [
+            0,
+            0,
+            0.095
+          ]
+        }
+      }
+    }
+  }
+}

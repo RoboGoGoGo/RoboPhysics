@@ -117,6 +117,7 @@ class ExperimentBatch:
     device = "cpu"
 
     def __init__(self, scene, size, *, control_hz, device="cpu", seed=0):
+        from .elastic_trials import PressTest, ToolTest
         from .grain_trials import GrainTrial
         from .material_trials import Cloth, Rubber, Water
         from .rigid_trials import Rigid
@@ -129,7 +130,12 @@ class ExperimentBatch:
         if not isinstance(name, str) or type(seed) is not int or seed < 0:
             raise ValueError("Expected an experiment name and nonnegative integer seed")
         self.solver = next(
-            (cls for cls in (Water, Cloth, Rubber, Rigid, GrainTrial) if name in cls.controls), None
+            (
+                cls
+                for cls in (Water, Cloth, Rubber, Rigid, GrainTrial, PressTest, ToolTest)
+                if name in cls.controls
+            ),
+            None,
         )
         if self.solver is None:
             raise ValueError("Unknown experiment")
@@ -141,8 +147,10 @@ class ExperimentBatch:
         ).hexdigest()
         self.model_id = _model_id(self.solver, name)
         self._cameras = scene["cameras"]
-        action, low, high, unit = self.solver.controls[name]
-        self.action_names, self.units, self.low, self.high = (action,), (unit,), (low,), (high,)
+        controls = self.solver.controls[name]
+        if isinstance(controls[0], str):
+            controls = (controls,)
+        self.action_names, self.low, self.high, self.units = zip(*controls, strict=True)
         self.reset()
         self.state_names = tuple(self.lanes[0].measure())
         self.goal = scene["goal"]
@@ -171,13 +179,13 @@ class ExperimentBatch:
     def step(self, actions):
         a = np.asarray(actions)
         if (
-            a.shape != (self.size, 1)
+            a.shape != (self.size, len(self.action_names))
             or a.dtype.kind not in "iuf"
             or not (np.isfinite(a) & (a >= self.low) & (a <= self.high)).all()
         ):
             raise ValueError("Invalid experiment controls")
-        for lane, value in zip(self.lanes, a[:, 0], strict=True):
-            lane.advance(float(value))
+        for lane, values in zip(self.lanes, a, strict=True):
+            lane.advance(*values.tolist())
         self.sample += 1
         state = self.observe()
         error = abs(state[:, self.index] - self.goal["target"])

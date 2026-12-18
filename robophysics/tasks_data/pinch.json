@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "pinch",
+  "instruction": "Lift the foam cube 70 mm clear of the table. Try a weaker grip with the same lift speed.",
+  "control_hz": 100,
+  "max_steps": 31,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "pinch",
+      "goal": {
+        "field": "clearance_mm",
+        "target": 70,
+        "tolerance": 4
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.14,
+            -0.5,
+            0.24
+          ],
+          "target": [
+            0,
+            0,
+            0.08
+          ]
+        }
+      }
+    }
+  }
+}

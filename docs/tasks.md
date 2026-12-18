@@ -47,13 +47,13 @@ Studio draws round particles and the RGB, depth and ID cameras use
 octahedral proxies.
 
 Fabric uses an XPBD sheet with pinned vertices and no self-contact.
-Elastic solids use tetrahedra with either clamped faces or a floor.
+Elastic solids use tetrahedra with clamps, moving planes, floor or robot contact.
 Rigid scenes sample contacts at the last physics step of each control
 interval. The track and table mark a region of the infinite floor.
 These small experiments are intended for comparing controls and sensor
 responses at the given resolution.
 
-The examples below use a single control. A short pulse returns to zero
+The first group of examples uses a single control. A short pulse returns to zero
 for the rest of the episode.
 
 | Experiment | Control | Example input | Goal |
@@ -105,6 +105,45 @@ beads passed through in either run.
 | [mixer](../robophysics/tasks_data/mixer.json) | rake speed | 0.26 m/s | Move 46 beads across the center with the opposing rakes. |
 | [pins](../robophysics/tasks_data/pins.json) | lateral acceleration | 1.45 m/s² | Bias the falling shot to move its center of mass 45 mm to the right. |
 | [shaker](../robophysics/tasks_data/shaker.json) | stroke amplitude | 8 mm | Shake the bed to a mean bead height of 65 mm at the final sample. |
+
+### Elastic compression and shear
+
+The paired tests repeat the [elastic body study](elastic-bodies.md) with
+four subdivisions per axis. The two sides share the same platen travel.
+`squeeze` compares a sliding and a bonded cube. `stiffening` switches
+material laws at matched small-strain stiffness. `shear` first compresses
+the pad by 15% and then slides a frictional platen at 50 ms. In `buckle`
+a 1.5 mm initial lateral offset breaks the column's symmetry.
+
+| Experiment | Control | Example input | Goal |
+| --- | --- | --- | --- |
+| [squeeze](../robophysics/tasks_data/squeeze.json) | shortening | 15 % | Compress identical rubber cubes until the bonded pad on the right carries 1.66 N more. |
+| [stiffening](../robophysics/tasks_data/stiffening.json) | shortening | 30 % | Squeeze rubber on the left and foam on the right for a 6 N difference in load. |
+| [shear](../robophysics/tasks_data/shear.json) | slide speed | 0.14 m/s | Slide the loaded platen until it slips 3 mm relative to the top face. |
+| [buckle](../robophysics/tasks_data/buckle.json) | closing speed | 0.24 m/s | Close the end plates until the middle bows 32 mm away from the axis. |
+
+### Robot contact with elastic solids
+
+The spherical pads drive finite-mass slides, with equal and opposite
+impulses applied to the solid and robot. The carriage in `pinch` waits
+80 ms before lifting. The vertical actuator compensates for its own weight.
+The finger effort acts on each slide. In the other three tests gravity is
+disabled. The striker is driven only during the first 15 ms. The slide
+in the two slow loading tests has viscous damping.
+
+**Reaction force** sums normal impulse magnitudes on the driven probe
+or right finger over the 10 ms recording interval, divided by the interval.
+**Contacts** shows individual pads' resultant forces on the specimen at
+the last integration step. The table acts only on the specimen. Housings
+and finger shafts illustrate the moving joints. Only the colored spherical
+pads participate in tool contact.
+
+| Experiment | Control | Example input | Goal |
+| --- | --- | --- | --- |
+| [indent](../robophysics/tasks_data/indent.json) | probe force | 2 N | Press the probe 4.2 mm into the foam using a downward force. |
+| [flexure](../robophysics/tasks_data/flexure.json) | bending force | 0.65 N | Lower the center probe 4.8 mm as the beam bends over both supports. |
+| [strike](../robophysics/tasks_data/strike.json) | drive pulse | 1.8 N | Pulse the striker for 15 ms and rebound at 0.43 m/s. |
+| [pinch](../robophysics/tasks_data/pinch.json) | finger force, lift speed | 0.75 N, 0.35 m/s | Lift the foam cube 70 mm clear of the table. Try a weaker grip with the same lift speed. |
 
 ## Add a Studio example
 

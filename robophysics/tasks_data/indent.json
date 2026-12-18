@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "indent",
+  "instruction": "Press the probe 4.2 mm into the foam using a downward force.",
+  "control_hz": 100,
+  "max_steps": 15,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "indent",
+      "goal": {
+        "field": "probe_mm",
+        "target": 4.2,
+        "tolerance": 0.25
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.11,
+            -0.35,
+            0.18
+          ],
+          "target": [
+            0,
+            0,
+            0.05
+          ]
+        }
+      }
+    }
+  }
+}

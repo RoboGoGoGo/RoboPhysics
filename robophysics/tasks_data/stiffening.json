@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "stiffening",
+  "instruction": "Squeeze rubber on the left and foam on the right for a 6 N difference in load.",
+  "control_hz": 100,
+  "max_steps": 18,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "stiffening",
+      "goal": {
+        "field": "difference_N",
+        "target": 6,
+        "tolerance": 0.25
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.09,
+            -0.29,
+            0.12
+          ],
+          "target": [
+            0,
+            0,
+            0.02
+          ]
+        }
+      }
+    }
+  }
+}

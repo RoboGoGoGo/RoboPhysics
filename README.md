@@ -154,7 +154,7 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![RoboPhysics Studio showing liquid, fabric and elastic experiments](docs/studio-library.png)
 
-Explore 56 simulations across manipulation, mechanisms, dynamics, thermal
+Explore 64 simulations across manipulation, mechanisms, dynamics, thermal
 systems, fluid systems, liquid, fabric, grains and elastic solids. Search by task
 name or sensor, filter by category and bookmark simulations in your browser.
 Open [Parallel gripper](http://localhost:8767/scene/gripper)
@@ -176,6 +176,20 @@ chart to inspect a frame. The green band marks the goal tolerance. Use
   checkboxes in **Contacts** to hide or show individual shapes. The **Model**
   view adds illustrative housings and details to the recorded poses. These
   details do not affect simulation, camera observations or scores.
+
+Try [Soft grasp](http://localhost:8767/scene/pinch). Keep lift speed at
+0.35 m/s and reduce each finger from 0.75 N to 0.20 N. Compare **Carriage
+lift** with **Bottom clearance**. The fingers can rise while the cube stays
+on the table.
+
+In [Sliding vs bonded](http://localhost:8767/scene/squeeze), choose
+**Stress** and press **Play**. Both pads compress by 15%. The one bonded
+to both plates needs more force. The color scale in kPa stays fixed for
+the run. Click **Peak von Mises stress** to plot the largest value across
+all tetrahedra. The surface view colors each triangle by its adjacent
+element. The [elastic study](docs/elastic-bodies.md) explains mesh effects.
+
+![Sliding and bonded elastic cubes at the same compression](docs/studio-stress.png)
 
 In [Vibrating sieve](http://localhost:8767/scene/sieve), compare a 12 mm
 stroke amplitude with a stationary screen. Count how many gold beads pass
@@ -222,7 +236,7 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 2.3 N. Both close the switch, but only 1.2 N reaches the 12 mm goal.
 The default ball pusher overshoots its goal. Replay records the miss.
 
-[Download all 56 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 64 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs. A browser with WebGL 2 gives the smoothest
 playback. The viewer falls back to canvas rendering when needed.

@@ -37,6 +37,14 @@
               <button id="illustrated" aria-pressed="true" data-icon="cube" title="Illustrated hardware follows recorded motion">Model</button>
               <button id="collision" aria-pressed="false" data-icon="layers" title="Show the physical shapes used for simulation">Collisions</button>
             </div>
+            <div class="modes" id="material-mode" hidden>
+              <button id="shape" aria-pressed="true" data-icon="cube">Shape</button>
+              <button id="stress" aria-pressed="false" data-icon="layers">Stress</button>
+            </div>
+            <div id="stress-key" hidden>
+              <strong>von Mises · kPa</strong>
+              <span>0</span><i></i><span id="stress-limit"></span>
+            </div>
             <button id="full" data-icon="full" title="Toggle fullscreen" aria-label="Toggle fullscreen"></button>
           </div>
           <div id="camera">
@@ -63,7 +71,7 @@
             <button id="next" data-icon="next" aria-label="Next frame" title="Next frame (→)"></button>
             <span id="clock"></span><span id="duration"></span>
             <span id="step"></span>
-            <select id="speed" aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option><option value="2">2×</option></select>
+            <select id="speed" aria-label="Playback speed"><option value=".1">0.1×</option><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option><option value="2">2×</option></select>
           </div>
         </div>
       </section>

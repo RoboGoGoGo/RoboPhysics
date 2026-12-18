@@ -3,6 +3,7 @@
 import numpy as np
 
 from .elastic import Elastic, SoftBody
+from .elastic_trials import ElasticExperiment
 from .experiments import BLUE, GOLD, NAVY, RED, STEEL, TEAL, Experiment, Part
 from .flow import Current
 from .liquid import Boundary, Liquid
@@ -249,7 +250,7 @@ class Cloth(Experiment):
         }
 
 
-class Rubber(Experiment):
+class Rubber(ElasticExperiment):
     controls = {
         "beam": ("tip load", -1, 1, "N"),
         "twist": ("twisting speed", -6, 6, "rad/s"),
@@ -267,7 +268,11 @@ class Rubber(Experiment):
         origin = np.array((0, 0, 0.12 if horizontal else 0.09 if name == "bounce" else 0.02))
         mat = Elastic.blatz_ko(450, 6000) if name == "foam" else Elastic(750, 16000, 45000)
         b = self.body = SoftBody.block(
-            size, (8, 2, 2) if horizontal else (3, 3, 5), mat, origin=origin
+            size,
+            (8, 2, 2) if horizontal else (3, 3, 5),
+            mat,
+            origin=origin,
+            split="alternating" if name == "beam" else "diagonal",
         )
         self.axis = 0 if horizontal else 2
         edge = b.rest[:, self.axis]
@@ -279,19 +284,10 @@ class Rubber(Experiment):
             b.pinned[self.base] = True
             if name != "beam":
                 b.pinned[self.tip] = True
-        faces = b.cells[:, [[0, 1, 2], [1, 2, 3], [0, 2, 3], [0, 1, 3]]].reshape(-1, 3)
-        faces, counts = np.unique(np.sort(faces, axis=1), axis=0, return_counts=True)
-        faces = faces[counts == 1]
-        self.parts.append(
-            Part(
-                "Material",
-                {"beam": TEAL, "foam": GOLD, "stretch": RED, "twist": BLUE, "bounce": "#9c68d4"}[
-                    name
-                ],
-                b.x,
-                faces,
-                dynamic=True,
-            )
+        self.solid(
+            "Material",
+            {"beam": TEAL, "foam": GOLD, "stretch": RED, "twist": BLUE, "bounce": "#9c68d4"}[name],
+            b,
         )
         center = origin + np.array(size) / 2
         half = np.array(size) * 0.5 + 0.018
@@ -349,6 +345,7 @@ class Rubber(Experiment):
             tip_mm=b.x[self.tip, 2].mean() * 1000,
             span_mm=np.ptp(b.x[:, self.axis]) * 1000,
             energy_mJ=b.energy() * 1000,
+            stress_kPa=self.stress(),
             reaction_N=self.force,
             **({"twist_rad": self.travel} if self.name == "twist" else {}),
         )
