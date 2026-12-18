@@ -694,6 +694,7 @@ reaction impulse on the tool.
 
 | Model | Method | Scope |
 | --- | --- | --- |
+| [`Grains`](docs/grains.md) | Compliant sphere contacts with friction and spin | Dry grains of different sizes, translating tools and measured reaction impulses. |
 | `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | Elastic deformation, prescribed pins and floor contact. No fracture or permanent crushing. |
 | `Sheet` | Triangle mesh with stretch and bending constraints | Cloth, permanent folds, layer friction and robot contact. No tearing. |
 | `Current` | Prescribed velocity, drag and buoyancy | Loads on a sheet in moving air or water. |
