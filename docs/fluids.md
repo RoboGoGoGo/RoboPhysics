@@ -73,7 +73,10 @@ joint stops and dry friction are applied afterward.
 Use `sheet.step(dt, liquid=water, tank_origin=origin)` to exchange
 impulses between a flexible surface and the liquid grid. The same options
 on `robophysics.contact.step` include robot contact in the update.
-Interior nodes near the sheet project onto the nearest covering triangle.
+Interior nodes within one grid spacing of a thin sheet project onto
+the nearest covering triangle. To distinguish approach from separation,
+the solver uses the mass-weighted center of the particles contributing
+to each node. The nearest node can be across the sheet from its water.
 Barycentric weights distribute the normal impulse among its vertices.
 `sheet.liquid_impulses` records N s per vertex, including loads on pins.
 The method uses one pass before sheet strain and bending constraints.
@@ -82,10 +85,22 @@ or edges. Ambient flow and particle liquid are separate choices.
 
 `python -m benchmarks.wet_sheet` compares a 64 g liquid block hitting an
 80 mm square membrane. At eight sheet elements per side, center lift after
-20 ms was 7.35, 9.10 and 8.34 mm at four, eight and twelve liquid cells
+20 ms was 10.10, 9.59 and 9.08 mm at four, eight and twelve liquid cells
 per block width. Across six grid combinations the peak momentum error
-was below 7e-14 N s. Lift remains sensitive to resolution. This is a
+was below 8e-14 N s. Lift remains sensitive to resolution. This is a
 conservation and refinement check without measured membrane loads.
+
+`python -m benchmarks.liquid_barrier` fires a 64 g water block at a
+pinned panel at 0.75 m/s. It translates the pair together in 1 mm
+increments through a 10 mm grid cell and checks both faces at 0°, 30°
+and 45°. Over 85 ms, no particle crossed the plane in 60 runs, compared
+with 13 leaking cases at revision `c855000`. The support impulse along
+the impact direction ranged from 42.98 to 46.21 mN s. The final
+momentum residual was below 7e-16 N s. This test uses a 1 kPa tensile
+limit and a large panel away from the walls. The finite contact band
+can transfer momentum before the particle centers reach the surface.
+The grid stores one velocity per node, so it cannot resolve different
+streams on opposite sides of the same subcell sheet.
 
 Pass `liquid=water, tank_origin=origin` to `rigid.step` or
 `rigid.step_scene` to include free spheres, oriented boxes and compound

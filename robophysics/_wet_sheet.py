@@ -18,9 +18,11 @@ class Membrane(NamedTuple):
 
 
 @njit(cache=True)
-def project(grid, dx, sheet):
+def project(grid, dx, sheet, offsets):
     """Bind each nearby interior node to at most one projected triangle."""
-    half = 0.5 * (dx + sheet.thickness)
+    # Include the bracketing grid nodes even for subcell sheet thickness.
+    # At exact grid alignment the coincident layer alone suffices.
+    half = max(dx, 0.5 * (dx + sheet.thickness))
     best = np.full(grid.shape[:3], np.inf)
     owner = np.full(grid.shape[:3], -1, np.int32)
     normals = np.empty((len(sheet.faces), 3))
@@ -49,7 +51,7 @@ def project(grid, dx, sheet):
                         continue
                     r = ((i - 1) * dx - a[0], (j - 1) * dx - a[1], (k - 1) * dx - a[2])
                     distance = _dot(r, normals[f])
-                    if abs(distance) > half or abs(distance) >= best[i, j, k]:
+                    if abs(distance) >= half - 1e-12 * dx or abs(distance) >= best[i, j, k]:
                         continue
                     u = _dot(r, du) / (length * length)
                     v = _dot(r, dv) / (length * length)
@@ -70,9 +72,12 @@ def project(grid, dx, sheet):
             p = sheet.faces[f, a]
             relative -= weights[a] * _dot(sheet.velocity[p], normal)
             inv += weights[a] ** 2 * sheet.inverse[p]
-        if abs(distance) > 1e-13 and distance * relative >= 0:
+        # The nearest node may be beyond the surface even when all liquid
+        # contributing to it is on the approaching side.
+        side = distance + _dot(offsets[i, j, k], normal) / node[3]
+        if abs(side) > 1e-13 and side * relative >= 0:
             continue
-        # A node exactly on the surface shares its normal velocity.
+        # A centered liquid sample shares its normal velocity.
         for component in range(3):
             impulse = relative / inv * normal[component]
             node[component] -= impulse / node[3]

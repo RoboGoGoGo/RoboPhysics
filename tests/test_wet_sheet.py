@@ -5,6 +5,7 @@ from test_contact import slider
 from test_liquid import block
 
 from robophysics.contact import Sphere, step
+from robophysics.liquid import Liquid
 from robophysics.sheet import Material, Sheet
 
 
@@ -25,6 +26,27 @@ def momentum(s, w):
 
 
 class WetSheetTests(unittest.TestCase):
+    def test_off_grid_impacts_from_both_sides_and_separation(self):
+        for height in (0.05, 0.052, 0.056, 0.059):
+            for sign in (-1, 1):
+                with self.subTest(height=height, sign=sign):
+                    s = panel([0, 0, height - 0.054])
+                    s.pinned[:] = True
+                    point = [0.045, 0.045, height - sign * 0.003]
+                    w = Liquid([point], 0.005**3, (12, 12, 12), 0.01)
+                    w.v[0] = [0.1, 0, -0.2 * sign]
+                    # The support of a separating point extends across the sheet.
+                    s.step(0.0002, liquid=w, gravity=(0, 0, 0))
+                    np.testing.assert_allclose(w.v[0], [0.1, 0, -0.2 * sign], atol=1e-14)
+                    np.testing.assert_array_equal(s.liquid_impulses, 0)
+                    w.v[0, 2] *= -1
+                    initial = momentum(s, w)
+                    s.step(0.0002, liquid=w, gravity=(0, 0, 0))
+                    impulse = s.liquid_impulses.sum(0)
+                    self.assertGreater(impulse[2] * sign, 0.0)
+                    np.testing.assert_allclose(impulse[:2], 0, atol=1e-14)
+                    np.testing.assert_allclose(initial, momentum(s, w) + impulse, atol=1e-14)
+
     def test_impact_conserves_linear_and_angular_momentum(self):
         for reverse in [True, False]:
             w = block()

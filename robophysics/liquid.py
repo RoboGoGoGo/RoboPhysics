@@ -30,7 +30,7 @@ def _stencil(position, dx):
 
 
 @njit(cache=True)
-def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity, tensile_limit):
+def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity, tensile_limit, offsets):
     affine = np.empty((3, 3))
     mass = rho * volume
     for p in range(len(x)):
@@ -56,6 +56,13 @@ def _scatter(grid, x, v, C, J, dx, dt, volume, rho, bulk, viscosity, tensile_lim
                     correction = _add(xy, _scale(affine[:, 2], rz[k]))
                     node = grid[ix + i, iy + j, iz + k]
                     node[3] += w * mass
+                    if offsets is not None:
+                        # First moment of the material feeding this node,
+                        # relative to the node's own location.
+                        offset = offsets[ix + i, iy + j, iz + k]
+                        offset[0] -= w * mass * rx[i]
+                        offset[1] -= w * mass * ry[j]
+                        offset[2] -= w * mass * rz[k]
                     for a in range(3):
                         node[a] += w * (momentum[a] + correction[a])
 
@@ -421,6 +428,7 @@ class Liquid:
         ):
             raise ValueError("Acoustic or viscous timestep limit exceeded")
         self._grid.fill(0.0)
+        offsets = None if membrane is None else np.zeros((*self._grid.shape[:3], 3))
         _scatter(
             self._grid,
             *self._state(),
@@ -431,12 +439,13 @@ class Liquid:
             self.density * self.sound_speed**2,
             self.density * self.viscosity,
             self.tensile_limit,
+            offsets,
         )
         reaction = _project(self._grid, self.dx, dt, g, data, mobility, self.bed_drag, solids)
         if membrane is not None:
             from ._wet_sheet import project
 
-            project(self._grid, self.dx, membrane)
+            project(self._grid, self.dx, membrane, offsets)
         peak = _gather(self._grid, self.x, self.ratio, self.dx, dt, *self._buffers)
         if dt * (self.sound_speed + peak) > 0.4 * self.dx:
             raise FloatingPointError("Flow accelerated beyond stability limit. Reduce dt")
