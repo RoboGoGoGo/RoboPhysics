@@ -3,6 +3,7 @@
 import hashlib
 import json
 from dataclasses import asdict, dataclass
+from math import erfc, sqrt
 
 import numpy as np
 
@@ -52,6 +53,38 @@ class LoadCell:
     """Tared spring displacement on a downward slide, expressed as load in N."""
 
     spring: str
+
+
+def thermal_fraction(initial, readings, elapsed, *, depth, diffusivity, min_signal=0.1):
+    """Estimate object effusivity as a fraction of combined probe and object effusivity.
+
+    Two identical probes with different initial temperatures (K) touch
+    separate patches of the same initially uniform object. Supply a pair
+    of readings or an array ending in pairs, measured after elapsed seconds
+    at the same depth (m). Diffusivity is the probe's in m²/s. Assume ideal
+    contact and semi-infinite bodies. Return None for too little contrast.
+    """
+    start = np.asarray(initial, dtype=float)
+    measured = np.asarray(readings, dtype=float)
+    if (
+        start.shape != (2,)
+        or measured.shape[-1:] != (2,)
+        or not np.all((start >= 0) & (start < np.inf))
+        or not np.all((measured >= 0) & (measured < np.inf))
+        or not 0 <= depth < np.inf
+        or not 0 < diffusivity < np.inf
+        or not 0 <= elapsed < np.inf
+        or not 0 < min_signal < np.inf
+    ):
+        raise ValueError("Expected paired absolute temperatures and valid probe parameters")
+    if not elapsed:
+        return None
+    contrast = start[0] - start[1]
+    factor = contrast * erfc(depth / (2 * sqrt(diffusivity) * sqrt(elapsed)))
+    if abs(factor) < min_signal:
+        return None
+    # Subtracting the drops eliminates the unknown initial object temperature.
+    return (contrast - (measured[..., 0] - measured[..., 1])) / factor
 
 
 def mass_from_motion(

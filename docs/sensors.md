@@ -147,6 +147,31 @@ numerical momentum balance. A physical scale would also need to estimate
 the center of a splashing liquid and account for any load carried by the
 guide or lost with escaping water.
 
+## Sensing materials by touch
+
+A single heated probe can give the same reading on different materials
+when their starting temperatures differ. Following the two-temperature
+experiment of [Bhattacharjee et al.](https://arxiv.org/abs/2012.02176),
+touch two isolated patches with probes that differ only in initial
+temperature. Subtract the two temperature drops to cancel the unknown
+starting temperature of the object.
+
+```python
+from robophysics.sensors import thermal_fraction
+
+b = thermal_fraction([310, 298], [303.889, 294.945], 0.5,
+                     depth=0.00015, diffusivity=2.5e-7)
+print(b)  # About 1/3
+```
+
+For thermal effusivity e = √(conductivity × volumetric heat capacity),
+the estimate b is e_object / (e_probe + e_object). It assumes good
+contact and a time short enough that distant boundaries have negligible
+influence. It returns `None` if the starting contrast attenuated by
+diffusion to the sensing depth is below `min_signal` in K.
+The [thermal touch study](thermal-touch.md) tests this assumption across
+sensor depths, initial temperatures and contact resistances.
+
 ## RGB, depth and segmentation
 
 `WorldCamera` renders the current collision geometry through a calibrated
