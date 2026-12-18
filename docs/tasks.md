@@ -83,6 +83,29 @@ for the rest of the episode.
 | [tumble](../robophysics/tasks_data/tumble.json) | roll torque | 0.003 N m | Turn the spinning block’s local Y axis nearly vertical. |
 | [ramp](../robophysics/tasks_data/ramp.json) | uphill brake | 0.2 N | Brake the rolling ball to reach x = 20 cm at 0.64 s. |
 
+### Granular transport
+
+[Grains](grains.md) uses 40 µs contact steps and reports every 20 ms.
+A gate, rake or probe follows prescribed motion. Its load is the sum of
+the magnitudes of the moving tools' linear impulses over each sample
+divided by the interval. Peak load is the largest such reading so far.
+Front and rear guards appear as rails so the beads stay visible.
+The hopper counts mass below 95 mm. The sieve counts each size below
+100 mm, with 74 gold and 25 blue beads in total. On a local CPU run,
+halving the contact step changed the fine count from 61 to 64. No blue
+beads passed through in either run.
+
+| Experiment | Control | Example input | Goal |
+| --- | --- | --- | --- |
+| [hopper](../robophysics/tasks_data/hopper.json) | gate speed | 0.14 m/s | Slide the gate to dispense 100 g into the tray. |
+| [sieve](../robophysics/tasks_data/sieve.json) | screen amplitude | 12 mm | Screen out 62 small beads. Check for large beads below the bars. |
+| [plow](../robophysics/tasks_data/plow.json) | blade speed | 0.34 m/s | Push 216 g of beads past the red mark. |
+| [penetration](../robophysics/tasks_data/penetration.json) | probe speed | 0.13 m/s | Press the sphere into the bed for a peak load of 2 N. |
+| [avalanche](../robophysics/tasks_data/avalanche.json) | gate lift | 0.45 m/s | Lift the barrier until the leading bead reaches x = 86 mm. |
+| [mixer](../robophysics/tasks_data/mixer.json) | rake speed | 0.26 m/s | Move 46 beads across the center with the opposing rakes. |
+| [pins](../robophysics/tasks_data/pins.json) | lateral acceleration | 1.45 m/s² | Bias the falling shot to move its center of mass 45 mm to the right. |
+| [shaker](../robophysics/tasks_data/shaker.json) | stroke amplitude | 8 mm | Shake the bed to a mean bead height of 65 mm at the final sample. |
+
 ## Add a Studio example
 
 To try a task privately, run `python -m robophysics.viewer path/to/task.json`.

@@ -5,6 +5,7 @@ const node = (tag, text, cls) =>
   Object.assign(document.createElement(tag), { textContent: text || "", className: cls || "" });
 const categoryIcons = {
   "All simulations": "grid",
+  Granular: "grains",
   Liquid: "water",
   Fabric: "layers",
   "Elastic solids": "cube",
@@ -16,16 +17,17 @@ const categoryIcons = {
   Other: "cube",
 };
 const filters = {
-  "Contact force": (k) => k.endsWith("_N") && !["load_N", "reaction_N"].includes(k),
+  "Contact force": (k) => k.endsWith("_N") && !["load_N", "reaction_N", "peak_N"].includes(k),
   Speed: (k) => k.endsWith("_m_s") || k.endsWith("_rad_s") || k === "speed",
   Energy: (k) => k.endsWith("_mJ") || k.endsWith("_J"),
-  Load: (k) => k === "load_N" || k === "reaction_N",
+  Load: (k) => ["load_N", "reaction_N", "peak_N"].includes(k),
   Position: (k) =>
     /(_m|_mm)$/.test(k) ||
     /^(ball|striker|position)\./.test(k) ||
     ["slide", "pose.0", "joints.1"].includes(k),
   Angle: (k) => k.endsWith("_rad") || k.endsWith("_deg") || ["angle", "pose.1", "joints.0"].includes(k),
   "Switch state": (k) => ["pressed", "engaged", "opened"].includes(k),
+  Mass: (k) => k.endsWith("_g"),
   Volume: (k) => k.endsWith("_ml"),
   Flow: (k) => k.endsWith("_ml_s") || k === "air_L_s",
   Temperature: (k) => k.endsWith("_K"),

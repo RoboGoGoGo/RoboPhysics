@@ -6,6 +6,14 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    sieve: ["Vibrating sieve", "Granular", -1.32, 0.39],
+    hopper: ["Hopper dosing", "Granular", -1.27, 0.35],
+    mixer: ["Counter-moving rakes", "Granular", -1.33, 1.15],
+    pins: ["Pegboard", "Granular", -1.46, 0.2],
+    plow: ["Grain plow", "Granular", -1.26, 0.68],
+    penetration: ["Bed resistance", "Granular", -1.15, 0.59],
+    avalanche: ["Granular collapse", "Granular", -1.34, 0.32],
+    shaker: ["Vibrating platform", "Granular", -1.28, 0.34],
     dam: ["Dam break", "Liquid", -1.2, 0.37],
     dominoes: ["Domino cascade", "Dynamics", -1.2, 0.39],
     curtain: ["Wind curtain", "Fabric", -1.2, 0.47],
@@ -909,6 +917,7 @@ const UI = (() => {
     clamp: "M5 4h14v4H5zm7 0V1m-6 7-3 6 4 7m11-13 3 6-4 7m-9-5a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
     settings:
       "M3 7h8m4 0h6M3 17h3m4 0h11m-10-10a2 2 0 1 1 4 0 2 2 0 1 1-4 0m-5 10a2 2 0 1 1 4 0 2 2 0 1 1-4 0",
+    grains: "M9 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0m12 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
     water: "M12 2c-3 4-7 8-7 12a7 7 0 1 0 14 0c0-4-4-8-7-12zm-3 12a3 3 0 0 0 3 3",
     clock: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m9-5v6l4 2",
     arrow: "M5 12h14m-6-6 6 6-6 6",

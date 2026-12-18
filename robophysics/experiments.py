@@ -21,7 +21,7 @@ RED = "#e5614e"
 
 @dataclass
 class Part:
-    """Local surface, optionally with moving vertices or a cloud of liquid points."""
+    """Local surface, optionally with moving vertices or a cloud of particles."""
 
     name: str
     color: str
@@ -117,6 +117,7 @@ class ExperimentBatch:
     device = "cpu"
 
     def __init__(self, scene, size, *, control_hz, device="cpu", seed=0):
+        from .grain_trials import GrainTrial
         from .material_trials import Cloth, Rubber, Water
         from .rigid_trials import Rigid
 
@@ -128,7 +129,7 @@ class ExperimentBatch:
         if not isinstance(name, str) or type(seed) is not int or seed < 0:
             raise ValueError("Expected an experiment name and nonnegative integer seed")
         self.solver = next(
-            (cls for cls in (Water, Cloth, Rubber, Rigid) if name in cls.controls), None
+            (cls for cls in (Water, Cloth, Rubber, Rigid, GrainTrial) if name in cls.controls), None
         )
         if self.solver is None:
             raise ValueError("Unknown experiment")

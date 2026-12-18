@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "plow",
+  "instruction": "Push 216 g of beads past the red mark.",
+  "control_hz": 50,
+  "max_steps": 23,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "plow",
+      "goal": {
+        "field": "delivered_g",
+        "target": 216,
+        "tolerance": 16
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.22,
+            -0.77,
+            0.39
+          ],
+          "target": [
+            0,
+            0,
+            0.105
+          ]
+        }
+      }
+    }
+  }
+}

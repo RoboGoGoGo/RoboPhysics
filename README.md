@@ -152,10 +152,10 @@ NumPy and Numba or prepares them in `runs/studio-env` if missing. The first
 run of a material solver can take longer while Numba compiles its kernels.
 Run `make check` to verify a gripper contact without opening a browser.
 
-![RoboPhysics Studio showing the first 12 of 48 experiments](docs/studio-library.png)
+![RoboPhysics Studio showing liquid, fabric and elastic experiments](docs/studio-library.png)
 
-Explore 48 simulations across manipulation, mechanisms, dynamics, thermal
-systems, fluid systems, liquid, fabric and elastic solids. Search by task
+Explore 56 simulations across manipulation, mechanisms, dynamics, thermal
+systems, fluid systems, liquid, fabric, grains and elastic solids. Search by task
 name or sensor, filter by category and bookmark simulations in your browser.
 Open [Parallel gripper](http://localhost:8767/scene/gripper)
 and press **Play**. Select a sensor to plot it over time, then click the
@@ -176,6 +176,13 @@ chart to inspect a frame. The green band marks the goal tolerance. Use
   checkboxes in **Contacts** to hide or show individual shapes. The **Model**
   view adds illustrative housings and details to the recorded poses. These
   details do not affect simulation, camera observations or scores.
+
+In [Vibrating sieve](http://localhost:8767/scene/sieve), compare a 12 mm
+stroke amplitude with a stationary screen. Count how many gold beads pass
+through and check for large blue beads in the tray. In
+[Hopper dosing](http://localhost:8767/scene/hopper), try dispensing
+100 g by sliding a gate. [Grain dynamics](docs/grains.md) explains how the
+tools exchange momentum with individual beads.
 
 In [Dam break](http://localhost:8767/scene/dam), watch a column of water
 collapse. At 9.81 m/s², about 680 mL crosses into the right half by 0.32 s.
@@ -215,7 +222,7 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 2.3 N. Both close the switch, but only 1.2 N reaches the 12 mm goal.
 The default ball pusher overshoots its goal. Replay records the miss.
 
-[Download all 48 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 56 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs. A browser with WebGL 2 gives the smoothest
 playback. The viewer falls back to canvas rendering when needed.

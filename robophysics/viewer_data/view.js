@@ -29,6 +29,19 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  centroid_mm: "Center of mass X",
+  bed_height_mm: "Highest surface",
+  peak_N: "Peak tool load",
+  total_g: "Grain mass",
+  delivered_g: "Mass past mark",
+  dispensed_g: "Dispensed mass",
+  fines: "Small beads below",
+  oversize: "Large beads below",
+  depth_mm: "Probe travel",
+  runout_mm: "Leading bead X",
+  exchanged: "Beads across center",
+  right_count: "Right bin count",
+  mean_lift_mm: "Mean bead height",
   center_mm: "Water center X",
   center_crest_mm: "Center crest",
   crest_mm: "Highest particle",
@@ -44,6 +57,7 @@ const sensorNames = {
   edge_mm: "Moving edge X",
   tip_mm: "End height",
   span_mm: "Span",
+  kinetic_mJ: "Kinetic energy",
   energy_mJ: "Mechanical energy",
   twist_rad: "Twist",
   smooth_mm: "Smooth sled",
@@ -112,7 +126,7 @@ function unit(name) {
   if (name === "joints.0" || name === "pose.1") return " rad";
   if (name === "joints.1" || name === "pose.0") return " m";
   if (name === "circulation") return " m²/s";
-  if (name === "axis_z") return "";
+  if (name === "axis_z" || name === "right_count") return "";
   if (name === "rates.0" || name === "speed_m_s") return " m/s";
   if (name === "flow_ml_s") return " mL/s";
   if (name === "air_L_s") return " L/s";
