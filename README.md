@@ -701,6 +701,7 @@ reaction impulse on the tool.
 
 | Model | Method | Scope |
 | --- | --- | --- |
+| [`Cable`](docs/deformable-materials.md#elastic-cables) | Compliant line segments with bending and stretch | Driven pins, payloads, guide contact and support tension. |
 | [`Grains`](docs/grains.md) | Compliant sphere contacts with friction and spin | Dry grains of different sizes, translating tools and measured reaction impulses. |
 | `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | Elastic deformation, prescribed pins and floor contact. No fracture or permanent crushing. |
 | `Sheet` | Triangle mesh with stretch and bending constraints | Cloth, permanent folds, layer friction and robot contact. No tearing. |

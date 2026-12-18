@@ -149,3 +149,46 @@ state edits. A warm-started simulation has history beyond positions and
 velocities.
 
 [Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)
+
+## Elastic cables
+
+`robophysics.cable.Cable` is a discrete elastic line. Supply rest vertices
+in metres, linear mass in kg/m, axial stiffness EA in N, optional bending
+stiffness EI in N m² and a collision radius in metres. The constructor
+shares each segment's mass equally between its endpoints. To attach a
+payload, add its mass to the desired node.
+
+```python
+import numpy as np
+from robophysics.cable import Cable
+
+line = Cable(np.linspace([0, 0, 0.5], [0, 0, 0.3], 16), density=0.06, axial=30)
+line.mass[-1] += 0.05
+line.pinned[0] = True
+for _ in range(800):
+    drag = -30 * line.mass[:, None] * line.v
+    impulse = line.step(0.001, forces=drag, iterations=40)
+print(-impulse[0, 2] / 0.001, line.strain().mean())
+```
+
+The expected support load is 0.60822 N. In static equilibrium the mean
+strain is the weight of the payload plus half the cable weight, divided
+by EA. Here it is 0.018312. Vary iterations as well as step size to
+check constraint error. The support load alone can look accurate while
+stretch has yet to converge.
+
+Set `targets` for the driven nodes. The returned impulse acts on the
+attachment, including the inertia and weight of its node. Segment
+`tension` in N is signed, positive in extension. Both extension and
+compression are elastic. The bending term penalizes the difference of
+neighboring edge vectors normalized by their rest lengths. This
+approximates a straight, slender rod at small axial strain.
+
+Optional `guides` are stationary `scene.Fixed` spheres. The solver projects
+the closest point along each segment and records the equal and opposite
+`guide_impulses` in N s. An optional horizontal `floor` supports friction
+at free nodes. Guides are frictionless. This XPBD model omits twist,
+self-contact, continuous collision detection and finite-size payload
+contact. Start with separated surfaces and resolve fast motion with small
+steps. [Tests](../tests/test_cable.py) cover support reactions, bending,
+guide impulses, floor friction and temporal refinement.
