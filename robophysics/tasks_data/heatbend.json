@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "heatbend",
+  "instruction": "Heat both strips from above for 3 s. Make the front strip reverse direction and finish 1.6 mm above its starting point.",
+  "control_hz": 10,
+  "max_steps": 50,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "heatbend",
+      "goal": {
+        "field": "bend_mm",
+        "target": 1.6,
+        "tolerance": 0.15
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.05,
+            -0.103,
+            0.05
+          ],
+          "target": [
+            0.017,
+            0,
+            0.01
+          ]
+        }
+      }
+    }
+  }
+}

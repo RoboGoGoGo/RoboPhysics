@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "insulation",
+  "instruction": "Heat both samples for 2 s. Keep the coated core 4 K cooler than the bare core at 3.5 s.",
+  "control_hz": 10,
+  "max_steps": 35,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "insulation",
+      "goal": {
+        "field": "core_gap_K",
+        "target": 4,
+        "tolerance": 0.3
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.035,
+            -0.067,
+            0.041
+          ],
+          "target": [
+            0,
+            0,
+            0.006
+          ]
+        }
+      }
+    }
+  }
+}

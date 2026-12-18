@@ -145,6 +145,7 @@ class ExperimentBatch:
         from .material_trials import Cloth, Rubber, Water
         from .oscillator_trials import Vibration
         from .rigid_trials import Rigid
+        from .thermal_trials import Brake, HeatFlow, HeatStrip, TouchBench
         from .visco_trials import DrivenPad, ForceGrip, FreePad, Probe
         from .wet_elastic_trials import WetDrive, WetImpact
         from .wet_trials import BasinTest, JetTest
@@ -174,6 +175,10 @@ class ExperimentBatch:
                     WetImpact,
                     Vibration,
                     AirBench,
+                    Brake,
+                    HeatFlow,
+                    HeatStrip,
+                    TouchBench,
                     Drive,
                     DrivenPad,
                     ForceGrip,

@@ -155,12 +155,13 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![Studio library with a soft grasp, water relay and differential drive](docs/studio-library.png)
 
-Explore 120 simulations across manipulation, mechanisms, dynamics, electric
+Explore 128 simulations across manipulation, mechanisms, dynamics, electric
 drives, vibrations, thermal systems, fluid systems, pneumatics, liquid,
 fabric, grains, cables, elastic solids and viscoelasticity. Search by task,
 control or sensor, filter by category and bookmark simulations in your browser.
-Copy the library URL to reopen a filtered group, such as the
-[eight water and elastic solid experiments](http://localhost:8767/#group=Liquid&signal=Stress).
+Copy the library URL to reopen a filtered group, such as
+[water and elastic solids](http://localhost:8767/#group=Liquid&signal=Stress)
+or [temperature maps](http://localhost:8767/#group=Thermal&signal=Temperature+map).
 Open [Parallel gripper](http://localhost:8767/scene/gripper)
 and press **Play**. Select a sensor to plot it over time, then click the
 chart to inspect a frame. The green band marks the goal tolerance. Use
@@ -213,6 +214,16 @@ all tetrahedra. The surface view colors each triangle by its adjacent
 element. The [elastic study](docs/elastic-bodies.md) explains mesh effects.
 
 ![Sliding and bonded elastic cubes at the same compression](docs/studio-stress.png)
+
+In [Thermal touch](http://localhost:8767/scene/heatprobe), two warm tips
+give almost identical readings on different materials. The second pair,
+initially 12 K cooler, separates them by 4.28 K in half a second. Choose
+**Match tip temperatures** to see what information disappears. The
+[touch study](docs/thermal-touch.md) tests the method with imperfect
+contact. The [thermal experiments](docs/tasks.md#heat-transfer-and-actuation)
+also use heat to bend a strip, squeeze a pin and open a circuit.
+
+![Thermal touch with four probe readings and temperatures in kelvin](docs/studio-heatprobe.png)
 
 In [Flexible servo arm](http://localhost:8767/scene/servo), select **Arm angle**
 and **Remove speed feedback**. The command stays at 48°. The peak angle
@@ -304,7 +315,7 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 The [Ball pusher](http://localhost:8767/scene/push) overshoots its 22 cm
 goal with 2 N. Choose **Push with 0.28 N** to reach 21.92 cm.
 
-[Download all 120 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 128 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs for both trials. Each pair changes one input
 channel and ends with one trial inside the goal band and one outside.
@@ -792,6 +803,7 @@ reaction impulse on the tool.
 | --- | --- | --- |
 | [`Oscillator`](docs/oscillator.md) | Coupled vibration and inductive drives | Modal and frequency response, transients, electrical work and dissipation. |
 | [`Pneumatic`](docs/pneumatics.md) | Ideal gas chambers, valves and pistons | Air flow, heat transfer, compression work and end stops. |
+| [`Slab`](docs/conduction.md) | Layered heat conduction | Heat flux, thermal contact, tip temperature and strip bending. |
 | [`Cable`](docs/deformable-materials.md#elastic-cables) | Compliant line segments with bending and stretch | Driven pins, payloads, guide contact and support tension. |
 | [`Grains`](docs/grains.md) | Compliant sphere contacts with friction and spin | Dry grains of different sizes, translating tools and measured reaction impulses. |
 | `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | [Articulated pads and moving planes](docs/deformable-materials.md#robot-and-platen-contact), pins and floor contact. No fracture or permanent crushing. |

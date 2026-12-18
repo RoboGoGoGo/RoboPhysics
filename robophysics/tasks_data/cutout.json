@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "cutout",
+  "instruction": "Heat the trace until its 360 K cutoff opens at 1.54 s. Check the current as the wire cools.",
+  "control_hz": 10,
+  "max_steps": 30,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "cutout",
+      "goal": {
+        "field": "trip_s",
+        "target": 1.54,
+        "tolerance": 0.08
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.045,
+            -0.098,
+            0.05
+          ],
+          "target": [
+            0.02,
+            0,
+            0.008
+          ]
+        }
+      }
+    }
+  }
+}

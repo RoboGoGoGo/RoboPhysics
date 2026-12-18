@@ -404,6 +404,59 @@ stop on rebound. Opening it fully gives little rebound but loses 381 mJ
 at the lower stop. The 45% setting avoids both impacts over the 190 ms
 observation window. The load is still moving at the end of that window.
 
+### Heat transfer and actuation
+
+Open the [eight temperature maps](http://localhost:8767/#group=Thermal&signal=Temperature+map)
+in Studio. **Temperature** colors the simulated material in kelvin. The
+legend spans both trials when comparing inputs. **Shape** restores the
+part colors. Other frames, supports and motor housings retain their
+display colors. The policy camera records shape and part colors. For
+thermal sensing, read the state channels.
+
+| Experiment | Example input | What to compare |
+| --- | --- | --- |
+| [heatprobe](../robophysics/tasks_data/heatprobe.json) | 12 K initial contrast | The two warm readings agree within 0.002 K. The cooler tips differ by 4.28 K after 500 ms. |
+| [insulation](../robophysics/tasks_data/insulation.json) | 6 W per sample for 2 s | At 3.5 s, the coating is hotter than the bare surface but its core is 3.99 K cooler. |
+| [scanheat](../robophysics/tasks_data/scanheat.json) | 32 mm/s | Sweep a 45 W heater past the gold marks. At half speed, the same 112.5 J creates a hotter spot but barely affects the sensor at 70 mm. |
+| [fin](../robophysics/tasks_data/fin.json) | 180 W/(m² K) extra cooling | The front tip cools to 318.06 K in 5 s. The passive tip is still at 348.03 K. |
+| [cutout](../robophysics/tasks_data/cutout.json) | 1.2 V | The center of the resistive trace reaches 360 K and trips the cutoff at 1.54 s. At 1 V it opens at 2.205 s. |
+| [heatbend](../robophysics/tasks_data/heatbend.json) | 8 W per strip for 3 s | The bonded strip bends down and then up as heat diffuses. After 5 s it has risen 1.60 mm while the uniform strip is still 0.70 mm below its start. |
+| [heatgrip](../robophysics/tasks_data/heatgrip.json) | 6 W per finger | Watch the gap close to the 6 mm pin. Force reaches 0.656 N per finger after 5 s. At half power the fingers never reach it. |
+| [brakeheat](../robophysics/tasks_data/brakeheat.json) | 40 N | The flywheel stops after 13 turns. The brake absorbs 24.2 J and the lining temperature rises by 0.94 K at its peak. |
+
+The [layered heat model](conduction.md) uses one spatial dimension in
+each part. Readouts come from the cell temperatures or interpolation at
+the sensing depth. Sample A in the [touch study](thermal-touch.md) is
+on the left and sample B is on the right. The rear tips start at 310 K
+and the first input lowers the front tips' starting temperature. Ignore
+the two effusivity fractions while `observed` is zero. The untriggered
+cutoff similarly stores zero in `trip_s` until `opened` becomes one.
+
+The scan heater deposits power in proportion to the rail length it
+overlaps. The fin bases stay at 350 K in 293.15 K air. Both fins have a
+baseline heat transfer coefficient of 8 W/(m² K). The cooling control
+adds to this coefficient on the front fin. The trace has 0.3 Ω resistance
+at 293.15 K and a temperature coefficient of 0.0039 per K. Current and
+Joule heating update every 5 ms with both terminals held at 293.15 K.
+
+The two strip experiments share a temperature field between identical
+thermal specimens and report energy **per specimen**. The bending test
+heats the top face. The grip test heats each finger throughout its volume.
+The free tip motion and the cantilever stiffness determine the reaction
+at a rigid stop. The model omits heat transfer through the pin, friction,
+thermal feedback from strain and large rotations.
+
+The brake assumes constant friction and uniform annular pressure.
+Friction work enters the interface between the rotor and lining. The
+solver splits the heat according to the two adjacent half-cell
+conductances and follows diffusion through both rings. These examples
+use illustrative properties and omit wear, temperature-dependent friction
+and lateral temperature variations.
+
+The [tests](../tests/test_viewer_heat.py) repeat all eight trials at
+half the internal timestep. They check the goals, energy balances,
+probe contrast, cutoff, tip forces and heat-map geometry.
+
 ## Add a Studio example
 
 To try a task privately, run `python -m robophysics.viewer path/to/task.json`.

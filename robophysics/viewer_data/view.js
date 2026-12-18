@@ -20,7 +20,8 @@ let run = original,
   busy = false;
 const experiment = !!original.frames[0].vertices;
 const elastic = !!original.frames[0].stress;
-let stressLimit = 0;
+const thermal = !!original.frames[0].temperature;
+let fieldRange;
 const illustrated = !experiment && Object.hasOwn(Studio.featured, original.example);
 let mode = illustrated ? "illustrated" : "collision",
   focus = null;
@@ -31,6 +32,45 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  warm_a_K: "Warm tip A",
+  warm_b_K: "Warm tip B",
+  second_a_K: "Second tip A",
+  second_b_K: "Second tip B",
+  warm_gap_K: "Warm tip difference",
+  second_gap_K: "Second tip difference",
+  start_gap_K: "Initial contrast",
+  fraction_a_pct: "Effusivity fraction A",
+  fraction_b_pct: "Effusivity fraction B",
+  bare_K: "Bare core",
+  coated_K: "Coated core",
+  bare_skin_K: "Bare surface cell",
+  coating_K: "Coating surface cell",
+  core_gap_K: "Core difference",
+  head_mm: "Heater center",
+  track_K: "Sensor at 70 mm",
+  hottest_K: "Hottest point",
+  first_K: "Sensor at 9 mm",
+  passive_K: "Passive tip",
+  forced_K: "Front tip",
+  cooling_K: "Tip difference",
+  center_K: "Trace center",
+  peak_K: "Highest temperature",
+  trip_s: "Cutoff time",
+  heat_J: key === "heatgrip" ? "Heat per finger" : key === "heatbend" ? "Heat per strip" : "Thermal energy change",
+  supplied_J: key === "heatgrip" ? "Input per finger" : key === "heatbend" ? "Input per strip" : "Input energy",
+  rejected_J: "Heat removed",
+  uniform_mm: "Uniform tip lift",
+  top_K: "Top cell",
+  base_K: "Bottom cell",
+  finger_K: "Finger temperature",
+  free_mm: "Free tip travel",
+  braking_Nm: "Brake torque",
+  turns: "Total revolutions",
+  kinetic_J: "Rotational energy",
+  friction_J: "Friction work",
+  rotor_K: "Rotor contact cell",
+  lining_K: "Lining contact cell",
+  lining_rise_K: "Peak lining rise",
   probe_m_s: "Probe velocity",
   root_uNms: "Impulse about the root",
   diverted_mm: "Water displacement X",
@@ -69,7 +109,7 @@ const sensorNames = {
   follower_mm: "Follower travel",
   pumped_mg: "Air added to tank",
   wall_mJ: "Heat into gas",
-  grip_N: key === "airclamp" ? "Pad reaction" : "Mean load per jaw",
+  grip_N: key === "airclamp" ? "Pad reaction" : key === "heatgrip" ? "Force per finger" : "Mean load per jaw",
   weight_N: "Pad weight",
   loss_mJ: key === "wetbeam" ? "Wet beam loss" : "Material loss",
   fade_N: "Drop from peak",
@@ -170,7 +210,7 @@ const sensorNames = {
   sag_mm: "Center drop",
   amplitude_mm: "Peak amplitude",
   minimum_mm: "Lowest right height",
-  bend_mm: "Center lag",
+  bend_mm: key === "heatbend" ? "Bonded tip lift" : "Center lag",
   tow_mm: "Load travel",
   payload_mm: "Payload height",
   offset_mm: "Side offset",
@@ -244,7 +284,7 @@ const sensorNames = {
   power_W: "Hydraulic power",
   key_mm: "Key travel",
   engaged: "Catch engaged",
-  opened: "Valve switch",
+  opened: key === "cutout" ? "Circuit" : "Valve switch",
   "joints.0": "Base angle",
   "joints.1": "Extension",
   "pose.0": "Cart position",
@@ -257,7 +297,7 @@ const sensorNames = {
   tilt_deg: "Pendulum angle",
   swing_rad_s: "Angular velocity",
   roller_rad: "Roller angle",
-  spin_rad_s: "Roller speed",
+  spin_rad_s: key === "brakeheat" ? "Flywheel speed" : "Roller speed",
   shaft_rad_s: "Shaft speed",
   "position.0": "Lateral travel",
   "position.1": "Forward travel",
@@ -272,7 +312,7 @@ const sensorNames = {
   joint_rad: "Arm angle",
   travel_m: "Travel",
   travel_mm: "Travel",
-  current_A: "Motor current",
+  current_A: key === "cutout" ? "Trace current" : "Motor current",
   temperature_K: "Temperature",
   volume_ml: "Volume",
   slide_m: "Slide",
@@ -307,13 +347,17 @@ function unit(name) {
   return name.includes("_") ? " " + name.split("_").at(-1) : "";
 }
 function readingAt(f, i) {
+  if (key === "heatprobe" && run.names[i].startsWith("fraction_") && !f.state[run.names.indexOf("observed")])
+    return null;
+  if (key === "cutout" && run.names[i] === "trip_s" && !f.state[run.names.indexOf("opened")])
+    return null;
   if (key === "softscale" && run.names[i] === "estimated_g" && !f.state[run.names.indexOf("observed")])
     return null;
   return f.state[i];
 }
 function measured(i, v) {
-  if (v == null) return "Waiting";
-  if (key === "softscale" && run.names[i] === "observed") return v ? "Yes" : "No";
+  if (v == null) return key === "heatprobe" ? "Low contrast" : "Waiting";
+  if ((key === "softscale" || key === "heatprobe") && run.names[i] === "observed") return v ? "Yes" : "No";
   if (run.example && run.names[i] === "pressed") return v ? "Closed" : "Open";
   if (run.example && run.names[i] === "engaged") return v ? "Yes" : "No";
   if (run.example && run.names[i] === "opened") return v ? "Open" : "Closed";
@@ -336,7 +380,8 @@ function draw() {
   const collision = mode === "collision";
   display.draw(f, {
     grid: pressed("grid"),
-    stress: pressed("stress") ? stressLimit : 0,
+    field: pressed("stress") ? f.stress || f.temperature : null,
+    range: fieldRange,
     muted: collision ? muted : null,
     focus: collision ? focus : null,
   });
@@ -387,6 +432,8 @@ function model(next = mode) {
     "caption",
     elastic
       ? "Stress shows von Mises stress in the element under each face. Peak stress also includes interior elements."
+      : thermal
+      ? "Temperature maps the simulated cells in kelvin. The scale stays fixed across both trials. Choose Shape to see the parts."
       : experiment
       ? "Recorded geometry follows the solver. Drag to orbit or step through individual samples."
       : mode === "illustrated"
@@ -658,8 +705,23 @@ function load(data) {
     const peak = Math.max(0.01, ...run.frames.map((f) => f.state[index]),
       ...original.frames.map((f) => f.state[index]));
     const step = 10 ** (Math.floor(Math.log10(peak)) - 1);
-    stressLimit = Math.ceil(peak / step) * step;
-    text("stress-limit", fmt(stressLimit));
+    fieldRange = [0, Math.ceil(peak / step) * step];
+  } else if (thermal) {
+    let low = Infinity, high = -Infinity;
+    for (const trial of new Set([original, run]))
+      for (const f of trial.frames)
+        for (const values of Object.values(f.temperature))
+          for (const t of values) {
+            if (t < low) low = t;
+            if (t > high) high = t;
+          }
+    const step = high - low < 5 ? 0.1 : 1;
+    const start = Math.floor(low / step) * step;
+    fieldRange = [start, Math.max(start + step, Math.ceil(high / step) * step)];
+  }
+  if (fieldRange) {
+    $("stress-key").querySelector("span").textContent = fmt(fieldRange[0]);
+    text("stress-limit", fmt(fieldRange[1]));
   }
   frame = 0;
   $("error").hidden = true;
@@ -742,17 +804,24 @@ if (library) {
 $("editor").hidden = !live;
 $("models").hidden = !illustrated;
 if (!illustrated) text("geometry", "Check a body to show its geometry.");
-function showStress(active) {
+function showField(active) {
   press("shape", !active);
   press("stress", active);
   $("stress-key").hidden = !active;
   draw();
 }
-if (elastic) {
+if (elastic || thermal) {
   $("material-mode").hidden = false;
-  $("stress-key").querySelector("i").style.background = "linear-gradient(to right," + Studio.stressColors.join(",") + ")";
-  $("shape").onclick = () => showStress(false);
-  $("stress").onclick = () => showStress(true);
+  $("stress-key").querySelector("i").style.background = "linear-gradient(to right," + Studio.fieldColors.join(",") + ")";
+  $("shape").onclick = () => showField(false);
+  $("stress").onclick = () => showField(true);
+  if (thermal) {
+    $("stress").lastChild.textContent = "Temperature";
+    $("stress-key").querySelector("strong").textContent = "K";
+    $("stress-key").hidden = false;
+    press("shape", false);
+    press("stress", true);
+  }
   press("contacts", false);
 }
 if (experiment) {
@@ -779,7 +848,7 @@ run.names.forEach((name, i) => {
   b.append(node("span", signal(name)), node("strong", ""));
   b.onclick = () => {
     selected = i;
-    if (elastic && name === "stress_kPa") showStress(true);
+    if ((elastic && name === "stress_kPa") || (thermal && name.endsWith("_K"))) showField(true);
     show(frame);
   };
   $("sensors").append(b);

@@ -14,9 +14,17 @@ const Studio = (() => {
     pulley: ["Cable pulley", "Cables", -1.24, 0.28],
     airclamp: ["Soft pad air clamp", "Pneumatics", -1.26, 0.24],
     touchjet: ["Water impact sensor", "Liquid", -1.12, 0.4],
-    servo: ["Flexible servo arm", "Electric drives", -1.22, 0.87],
+    heatprobe: ["Thermal touch", "Thermal", -1.2, 0.50],
     forcehold: ["Force feedback grip", "Viscoelasticity", -1.25, 0.27],
     wetbeam: ["Wet and dry beams", "Liquid", -1.05, 0.64],
+    heatgrip: ["Heated gripper", "Thermal", -1.29, 0.26],
+    servo: ["Flexible servo arm", "Electric drives", -1.22, 0.87],
+    brakeheat: ["Brake heating", "Thermal", -1.10, 0.62],
+    heatbend: ["Reversing strip", "Thermal", -1.17, 0.45],
+    scanheat: ["Moving heater", "Thermal", -1.17, 0.62],
+    cutout: ["Thermal cutoff", "Thermal", -1.28, 0.4],
+    insulation: ["Insulating coat", "Thermal", -1.30, 0.38],
+    fin: ["Cooling fins", "Thermal", -1.10, 0.42],
     rebound: ["Rebound loss", "Viscoelasticity", -1.38, 0.28],
     softscale: ["Weighing falling water", "Liquid", -1.22, 0.21],
     deflector: ["Rubber deflector", "Liquid", -1.18, 0.33],
@@ -612,8 +620,8 @@ const Studio = (() => {
   }
 
   // The same continuous color scale is used in both renderers and the legend.
-  const stressColors = ["#283e98", "#087dda", "#0abfae", "#f2dc55", "#fa8732", "#cb293f"];
-  const stops = stressColors.map(rgb);
+  const fieldColors = ["#283e98", "#087dda", "#0abfae", "#f2dc55", "#fa8732", "#cb293f"];
+  const stops = fieldColors.map(rgb);
   function heat(value) {
     const u = clamp(value, 0, 1) * (stops.length - 1);
     const i = Math.min(Math.floor(u), stops.length - 2);
@@ -689,7 +697,7 @@ const Studio = (() => {
       in vec3 n;
       flat in vec3 field;
       in vec3 bary;
-      uniform bool mapped;
+      uniform bool mapped, outline;
       flat in float tint;
       uniform float diameter, depthRadius;
       uniform vec3 color,eye;
@@ -713,7 +721,7 @@ const Studio = (() => {
         if(mapped) {
           vec3 edges=smoothstep(vec3(0.),fwidth(bary),bary);
           float line=min(edges.x,min(edges.y,edges.z));
-          pixel=vec4(field*(.84+.17*l)*(.82+.18*line),1.);
+          pixel=vec4(field*(.84+.17*l)*(outline ? .82+.18*line : 1.),1.);
           return;
         }
         float spec=.17*pow(max(0.,dot(normalize(eye+light),N)),25.);
@@ -869,17 +877,19 @@ const Studio = (() => {
           mat(mul(right, (2 * scale) / w), mul(up, (2 * scale) / h), mul(eye, -0.6 / this.radius)),
         );
         gl.uniform3fv(loc("eye"), eye);
+        gl.uniform1i(loc("outline"), f.stress ? 1 : 0);
       }
-      const stress = options.stress && f.stress;
-      if (gl && stress) {
-        // One constant stress value per boundary triangle from the adjacent tetrahedron.
-        if (this.lastStress !== stress || this.lastLimit !== options.stress) {
+      const { field, range } = options;
+      const mappedColor = (v) => heat((v - range[0]) / (range[1] - range[0]));
+      if (gl && field) {
+        // Both renderers use one measured value per surface triangle.
+        if (this.lastField !== field || this.lastRange !== range) {
           const colors = new Float32Array(this.vertices.length / 2);
           for (const part of this.parts) {
-            if (!stress[part.id]) continue;
+            if (!field[part.id]) continue;
             let j = part.start * 3;
-            for (const v of stress[part.id]) {
-              const color = heat(v / options.stress);
+            for (const v of field[part.id]) {
+              const color = mappedColor(v);
               for (let k = 0; k < 3; k++, j += 3) colors.set(color, j);
             }
           }
@@ -887,8 +897,8 @@ const Studio = (() => {
           gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW);
           gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
           gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-          this.lastStress = stress;
-          this.lastLimit = options.stress;
+          this.lastField = field;
+          this.lastRange = range;
         }
         gl.enableVertexAttribArray(2);
       } else if (gl) gl.disableVertexAttribArray(2);
@@ -914,7 +924,7 @@ const Studio = (() => {
           part.last = xyz;
         }
         if (gl) {
-          gl.uniform1i(loc("mapped"), stress?.[part.id] ? 1 : 0);
+          gl.uniform1i(loc("mapped"), field?.[part.id] ? 1 : 0);
           gl.uniform1i(loc("fabricStart"), xyz && mesh.name === "Fabric" ? part.start : -1);
           gl.uniform1f(loc("diameter"), part.radius ? 2 * scale * part.radius : 0);
           gl.uniform1f(loc("depthRadius"), part.radius ? (0.3 * part.radius) / this.radius : 0);
@@ -941,8 +951,8 @@ const Studio = (() => {
               return translate(local, pose);
             });
             const n = unit(cross(sub(tri[1], tri[0]), sub(tri[2], tri[0])));
-            const values = stress?.[part.id];
-            const tint = values ? heat(values[(i - part.start * 6) / 18] / options.stress) : color;
+            const values = field?.[part.id];
+            const tint = values ? mappedColor(values[(i - part.start * 6) / 18]) : color;
             const light = (values ? 0.92 : 0.68) + (values ? 0.1 : 0.34) * Math.abs(dot(n, [-0.32, -0.55, 0.79]));
             faces.push([
               dot(eye, add(tri[0], add(tri[1], tri[2]))),
@@ -1015,7 +1025,7 @@ const Studio = (() => {
       c.restore();
     }
   }
-  return { View, data, featured, catalog, palette, stressColors, clamp, dot, mul };
+  return { View, data, featured, catalog, palette, fieldColors, clamp, dot, mul };
 })();
 
 // Shared controls use inline vector icons so exports also work offline.

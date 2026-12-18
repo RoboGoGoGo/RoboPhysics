@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "heatprobe",
+  "instruction": "The warm tips agree on A (left) and B (right). Change the starting temperature of the front tips to separate their readings by 4.3 K.",
+  "control_hz": 50,
+  "max_steps": 25,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "heatprobe",
+      "goal": {
+        "field": "second_gap_K",
+        "target": 4.3,
+        "tolerance": 0.2
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.055,
+            -0.078,
+            0.062
+          ],
+          "target": [
+            0,
+            0,
+            0.012
+          ]
+        }
+      }
+    }
+  }
+}

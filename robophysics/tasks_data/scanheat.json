@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "scanheat",
+  "instruction": "Move the 45 W heater along the rail. Bring the sensor at 70 mm to 322 K, then compare the hottest spot.",
+  "control_hz": 10,
+  "max_steps": 25,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "scanheat",
+      "goal": {
+        "field": "track_K",
+        "target": 322,
+        "tolerance": 2
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.125,
+            -0.19,
+            0.13
+          ],
+          "target": [
+            0.06,
+            0,
+            0.011
+          ]
+        }
+      }
+    }
+  }
+}

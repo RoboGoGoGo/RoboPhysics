@@ -43,6 +43,7 @@ const filters = {
   Volume: (k) => k.endsWith("_ml"),
   Flow: (k) => k.endsWith("_ml_s") || k === "air_L_s" || k === "flow_g_s",
   Temperature: (k) => k.endsWith("_K"),
+  "Temperature map": (_, run) => !!run.frames[0].temperature,
   Torque: (k) => k.endsWith("_Nm") || k.endsWith("_mNm"),
   Voltage: (k) => k.endsWith("_V"),
   Current: (k) => k.endsWith("_A"),
@@ -53,7 +54,7 @@ let category = "All simulations",
   list = false;
 const entries = Object.entries(Studio.catalog).map(([id, [title, group]]) => {
   const run = library.find((r) => r.example === id);
-  const tags = Object.keys(filters).filter((name) => run.names.some(filters[name]));
+  const tags = Object.keys(filters).filter((name) => run.names.some((k) => filters[name](k, run)));
   return { id, title, group, run, tags, duration: run.steps / run.hz };
 });
 
