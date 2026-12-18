@@ -4,6 +4,9 @@ Run the benchmark commands from a [source checkout](../CONTRIBUTING.md#local-set
 
 ## Volumetric elastic solids
 
+See [elastic bodies under load](elastic-bodies.md) for the compression
+study, stress fields, mesh choices and a static and modal analysis example.
+
 `robophysics.elastic.SoftBody` integrates linear tetrahedral elements with
 finite-strain stress, lumped mass and symplectic Euler. Supply a rest mesh
 as `SoftBody(vertices, tetrahedra, material)` or generate a rectangular block.

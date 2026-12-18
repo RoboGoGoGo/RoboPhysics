@@ -694,6 +694,11 @@ contact work grows quadratically with the number of free spheres in a world.
 
 ## Materials and fluids
 
+The [elastic body study](docs/elastic-bodies.md) compares grip forces under
+sliding and bonded contact and checks beam bending and vibration against
+mesh resolution. Two models with the same initial stiffness needed 10.54 N
+and 16.51 N to compress a simulated 40 mm cube by 30%.
+
 Choose the solver based on what needs to move or deform. A tank and a
 load cell are enough to test when a pump should shut off. To study how a
 tool pushes through water, use the free-surface solver and measure the

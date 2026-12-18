@@ -1,0 +1,556 @@
+{
+  "beam": [
+    {
+      "split": "diagonal",
+      "across": 1,
+      "cells": 48,
+      "down_mm": 0.32989286743607077,
+      "side_mm": 0.09209278336757734,
+      "modes_Hz": [
+        1.2093998159060475,
+        1.58990744534316
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    },
+    {
+      "split": "alternating",
+      "across": 1,
+      "cells": 40,
+      "down_mm": 0.5620081710851752,
+      "side_mm": -0.026299941298891773,
+      "modes_Hz": [
+        1.0278746356649924,
+        1.0869971385169934
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    },
+    {
+      "split": "diagonal",
+      "across": 2,
+      "cells": 384,
+      "down_mm": 0.765361608074478,
+      "side_mm": 0.1438821718566494,
+      "modes_Hz": [
+        0.8356682065822332,
+        1.0059353280169654
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    },
+    {
+      "split": "alternating",
+      "across": 2,
+      "cells": 320,
+      "down_mm": 1.0699900185746078,
+      "side_mm": -4.713837596600075e-13,
+      "modes_Hz": [
+        0.7726781464670868,
+        0.7726781464674802
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    },
+    {
+      "split": "diagonal",
+      "across": 4,
+      "cells": 3072,
+      "down_mm": 1.2289774207461643,
+      "side_mm": 0.09803858512633593,
+      "modes_Hz": [
+        0.6937842227500632,
+        0.7505380918511126
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    },
+    {
+      "split": "alternating",
+      "across": 4,
+      "cells": 2560,
+      "down_mm": 1.4146896258133557,
+      "side_mm": 6.998062943760147e-13,
+      "modes_Hz": [
+        0.6723763647918705,
+        0.672376364796928
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    },
+    {
+      "split": "diagonal",
+      "across": 6,
+      "cells": 10368,
+      "down_mm": 1.4014687418953167,
+      "side_mm": 0.05706879605082604,
+      "modes_Hz": [
+        0.6619083522169342,
+        0.6890606843611707
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    },
+    {
+      "split": "alternating",
+      "across": 6,
+      "cells": 8640,
+      "down_mm": 1.5065092351398772,
+      "side_mm": 6.819206249046714e-13,
+      "modes_Hz": [
+        0.651426170398764,
+        0.6514261704040801
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    },
+    {
+      "split": "diagonal",
+      "across": 8,
+      "cells": 24576,
+      "down_mm": 1.4769729824275313,
+      "side_mm": 0.035705373673087404,
+      "modes_Hz": [
+        0.6499392634202549,
+        0.6656590477779103
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    },
+    {
+      "split": "alternating",
+      "across": 8,
+      "cells": 20480,
+      "down_mm": 1.5421598992352308,
+      "side_mm": 1.6545457137881823e-11,
+      "modes_Hz": [
+        0.6437521797576565,
+        0.6437521797630923
+      ],
+      "beam_theory_mm": 1.5907818930041153,
+      "beam_theory_Hz": 0.6364252910669373
+    }
+  ],
+  "compression": [
+    {
+      "law": "rubber",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 2,
+      "force_N": 12.288188022167416,
+      "energy_mJ": 34.67018203929379,
+      "volume_ratio": 0.9490475556651207,
+      "peak_von_mises_kPa": 6.878581837219158,
+      "free_residual_N": 3.2317736266435544e-07
+    },
+    {
+      "law": "rubber",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 2,
+      "force_N": 15.024794164082222,
+      "energy_mJ": 43.01971652947636,
+      "volume_ratio": 0.8946513255948111,
+      "peak_von_mises_kPa": 7.0344223842687255,
+      "free_residual_N": 4.163995814820964e-09
+    },
+    {
+      "law": "matched",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 2,
+      "force_N": 4.270162258590111,
+      "energy_mJ": 12.076703485918044,
+      "volume_ratio": 0.9175913593355167,
+      "peak_von_mises_kPa": 2.472259941130699,
+      "free_residual_N": 1.364578415416055e-07
+    },
+    {
+      "law": "matched",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 2,
+      "force_N": 4.570131921304133,
+      "energy_mJ": 13.0928700237894,
+      "volume_ratio": 0.8762679587146704,
+      "peak_von_mises_kPa": 2.4547634695087495,
+      "free_residual_N": 1.0832272578920055e-12
+    },
+    {
+      "law": "foam",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 2,
+      "force_N": 5.219334632290001,
+      "energy_mJ": 13.804958956773211,
+      "volume_ratio": 0.9219544454472257,
+      "peak_von_mises_kPa": 3.0074938327857947,
+      "free_residual_N": 2.6066711228400763e-07
+    },
+    {
+      "law": "foam",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 2,
+      "force_N": 5.721142040967797,
+      "energy_mJ": 15.195050270797372,
+      "volume_ratio": 0.8787799911130281,
+      "peak_von_mises_kPa": 3.0205027643161935,
+      "free_residual_N": 6.679309882962059e-13
+    },
+    {
+      "law": "rubber",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 4,
+      "force_N": 12.288188441681836,
+      "energy_mJ": 34.67018203930091,
+      "volume_ratio": 0.9490475436654411,
+      "peak_von_mises_kPa": 6.878586742265737,
+      "free_residual_N": 3.4717159569375156e-07
+    },
+    {
+      "law": "rubber",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 4,
+      "force_N": 13.950242344663382,
+      "energy_mJ": 39.5570175742582,
+      "volume_ratio": 0.9175481982224021,
+      "peak_von_mises_kPa": 8.055528831163965,
+      "free_residual_N": 1.6694808518437354e-07
+    },
+    {
+      "law": "matched",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 4,
+      "force_N": 4.270162323994385,
+      "energy_mJ": 12.076703485935674,
+      "volume_ratio": 0.9175913832781796,
+      "peak_von_mises_kPa": 2.4722684551699605,
+      "free_residual_N": 2.8945011074782423e-07
+    },
+    {
+      "law": "matched",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 4,
+      "force_N": 4.47295686931968,
+      "energy_mJ": 12.739626848978384,
+      "volume_ratio": 0.890765522515389,
+      "peak_von_mises_kPa": 2.775973684982611,
+      "free_residual_N": 3.880297295283386e-08
+    },
+    {
+      "law": "foam",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 4,
+      "force_N": 5.219334499445524,
+      "energy_mJ": 13.804958956796797,
+      "volume_ratio": 0.9219544798787564,
+      "peak_von_mises_kPa": 3.00749833247566,
+      "free_residual_N": 1.3028662954744918e-07
+    },
+    {
+      "law": "foam",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 4,
+      "force_N": 5.5562211397882715,
+      "energy_mJ": 14.711825472659232,
+      "volume_ratio": 0.8936617123248349,
+      "peak_von_mises_kPa": 3.4612722449906177,
+      "free_residual_N": 1.296479237439252e-07
+    },
+    {
+      "law": "rubber",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 6,
+      "force_N": 12.288187126176329,
+      "energy_mJ": 34.67018203934346,
+      "volume_ratio": 0.9490475735768346,
+      "peak_von_mises_kPa": 6.878606418137386,
+      "free_residual_N": 1.961270332806464e-07
+    },
+    {
+      "law": "rubber",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 6,
+      "force_N": 13.655872581550119,
+      "energy_mJ": 38.67925954195055,
+      "volume_ratio": 0.9233812644243874,
+      "peak_von_mises_kPa": 9.145352481044993,
+      "free_residual_N": 1.3540368272446646e-07
+    },
+    {
+      "law": "matched",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 6,
+      "force_N": 4.270162088955317,
+      "energy_mJ": 12.076703486057658,
+      "volume_ratio": 0.9175913723274941,
+      "peak_von_mises_kPa": 2.4722770195064756,
+      "free_residual_N": 9.935275560243872e-08
+    },
+    {
+      "law": "matched",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 6,
+      "force_N": 4.441495814858597,
+      "energy_mJ": 12.636642732440245,
+      "volume_ratio": 0.8950108683047789,
+      "peak_von_mises_kPa": 3.0999210176549,
+      "free_residual_N": 2.1291162861231117e-07
+    },
+    {
+      "law": "foam",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 6,
+      "force_N": 5.219335191441512,
+      "energy_mJ": 13.804958956800728,
+      "volume_ratio": 0.9219544467859131,
+      "peak_von_mises_kPa": 3.007508693991706,
+      "free_residual_N": 1.7663276166007824e-07
+    },
+    {
+      "law": "foam",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 6,
+      "force_N": 5.507198322832589,
+      "energy_mJ": 14.576263453000674,
+      "volume_ratio": 0.8979109516383817,
+      "peak_von_mises_kPa": 3.914210053473058,
+      "free_residual_N": 2.3790841485391012e-07
+    },
+    {
+      "law": "rubber",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 8,
+      "force_N": 12.288189983914101,
+      "energy_mJ": 34.67018203951287,
+      "volume_ratio": 0.949047542997557,
+      "peak_von_mises_kPa": 6.878671422035257,
+      "free_residual_N": 7.685236771137749e-07
+    },
+    {
+      "law": "rubber",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 8,
+      "force_N": 13.519011718109054,
+      "energy_mJ": 38.28749128802661,
+      "volume_ratio": 0.9260029158587706,
+      "peak_von_mises_kPa": 10.250792443823704,
+      "free_residual_N": 8.06225537441918e-08
+    },
+    {
+      "law": "matched",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 8,
+      "force_N": 4.270162344911404,
+      "energy_mJ": 12.076703486000264,
+      "volume_ratio": 0.9175913901056971,
+      "peak_von_mises_kPa": 2.4722996986297017,
+      "free_residual_N": 7.003393252824619e-08
+    },
+    {
+      "law": "matched",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 8,
+      "force_N": 4.426276234058537,
+      "energy_mJ": 12.589198112620357,
+      "volume_ratio": 0.8969777067576277,
+      "peak_von_mises_kPa": 3.4078105433113324,
+      "free_residual_N": 2.9737749098271427e-08
+    },
+    {
+      "law": "foam",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 8,
+      "force_N": 5.2193342357881685,
+      "energy_mJ": 13.80495895687829,
+      "volume_ratio": 0.9219544721407085,
+      "peak_von_mises_kPa": 3.0075543746381133,
+      "free_residual_N": 9.513207017627923e-08
+    },
+    {
+      "law": "foam",
+      "stretch": 0.85,
+      "bonded": true,
+      "across": 8,
+      "force_N": 5.483502782519874,
+      "energy_mJ": 14.513502971856104,
+      "volume_ratio": 0.8999001078123395,
+      "peak_von_mises_kPa": 4.353778082308318,
+      "free_residual_N": 2.6553756261871175e-07
+    }
+  ],
+  "matched_stiffness": [
+    {
+      "law": "matched",
+      "stretch": 0.99,
+      "bonded": false,
+      "across": 4,
+      "force_N": 0.2424960429134928,
+      "energy_mJ": 0.04833178433909997,
+      "volume_ratio": 0.9949732395751969,
+      "peak_von_mises_kPa": 0.15080778892398114,
+      "free_residual_N": 5.038528454966682e-07
+    },
+    {
+      "law": "foam",
+      "stretch": 0.99,
+      "bonded": false,
+      "across": 4,
+      "force_N": 0.2454943567898813,
+      "energy_mJ": 0.04872941445559499,
+      "volume_ratio": 0.9949874410550702,
+      "peak_von_mises_kPa": 0.1526712803499172,
+      "free_residual_N": 2.790210831443748e-07
+    },
+    {
+      "law": "matched",
+      "stretch": 0.95,
+      "bonded": false,
+      "across": 4,
+      "force_N": 1.2654582645800638,
+      "energy_mJ": 1.242985965587693,
+      "volume_ratio": 0.9742936564681997,
+      "peak_von_mises_kPa": 0.7711997073102906,
+      "free_residual_N": 1.503431415680878e-07
+    },
+    {
+      "law": "foam",
+      "stretch": 0.95,
+      "bonded": false,
+      "across": 4,
+      "force_N": 1.3475748909096776,
+      "energy_mJ": 1.2961879528460798,
+      "volume_ratio": 0.9746794618877949,
+      "peak_von_mises_kPa": 0.8209227949017357,
+      "free_residual_N": 1.8248675309230633e-07
+    },
+    {
+      "law": "matched",
+      "stretch": 0.9,
+      "bonded": false,
+      "across": 4,
+      "force_N": 2.6788010002463065,
+      "energy_mJ": 5.160291437139855,
+      "volume_ratio": 0.9469591571198234,
+      "peak_von_mises_kPa": 1.5912293109339204,
+      "free_residual_N": 2.2176877517016136e-07
+    },
+    {
+      "law": "foam",
+      "stretch": 0.9,
+      "bonded": false,
+      "across": 4,
+      "force_N": 3.0494340835135363,
+      "energy_mJ": 5.62580993996822,
+      "volume_ratio": 0.9486833280184287,
+      "peak_von_mises_kPa": 1.8081185723921591,
+      "free_residual_N": 1.1668574313311586e-06
+    },
+    {
+      "law": "matched",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 4,
+      "force_N": 4.270162323994385,
+      "energy_mJ": 12.076703485935674,
+      "volume_ratio": 0.9175913832781796,
+      "peak_von_mises_kPa": 2.4722684551699605,
+      "free_residual_N": 2.8945011074782423e-07
+    },
+    {
+      "law": "foam",
+      "stretch": 0.85,
+      "bonded": false,
+      "across": 4,
+      "force_N": 5.219334499445524,
+      "energy_mJ": 13.804958956796797,
+      "volume_ratio": 0.9219544798787564,
+      "peak_von_mises_kPa": 3.00749833247566,
+      "free_residual_N": 1.3028662954744918e-07
+    },
+    {
+      "law": "matched",
+      "stretch": 0.8,
+      "bonded": false,
+      "across": 4,
+      "force_N": 6.0771750291520785,
+      "energy_mJ": 22.38450434837857,
+      "volume_ratio": 0.8856341445900727,
+      "peak_von_mises_kPa": 3.4310010146993712,
+      "free_residual_N": 1.668355798387089e-06
+    },
+    {
+      "law": "foam",
+      "stretch": 0.8,
+      "bonded": false,
+      "across": 4,
+      "force_N": 8.016873246217193,
+      "energy_mJ": 26.920082687965415,
+      "volume_ratio": 0.8944272271285204,
+      "peak_von_mises_kPa": 4.481577545889627,
+      "free_residual_N": 1.3675863816149244e-07
+    },
+    {
+      "law": "matched",
+      "stretch": 0.75,
+      "bonded": false,
+      "across": 4,
+      "force_N": 8.146575336684094,
+      "energy_mJ": 36.56009490406921,
+      "volume_ratio": 0.8502994880869954,
+      "peak_von_mises_kPa": 4.491017907112306,
+      "free_residual_N": 1.3195353777833985e-06
+    },
+    {
+      "law": "foam",
+      "stretch": 0.75,
+      "bonded": false,
+      "across": 4,
+      "force_N": 11.670429505741247,
+      "energy_mJ": 46.44084343983178,
+      "volume_ratio": 0.8660254299069119,
+      "peak_von_mises_kPa": 6.31681729072809,
+      "free_residual_N": 1.7159924980830743e-06
+    },
+    {
+      "law": "matched",
+      "stretch": 0.7,
+      "bonded": false,
+      "across": 4,
+      "force_N": 10.535210995274737,
+      "energy_mJ": 55.183425086298726,
+      "volume_ratio": 0.8104214627246925,
+      "peak_von_mises_kPa": 5.687361586091731,
+      "free_residual_N": 4.4223390906206195e-07
+    },
+    {
+      "law": "foam",
+      "stretch": 0.7,
+      "bonded": false,
+      "across": 4,
+      "force_N": 16.51414381080055,
+      "energy_mJ": 74.39163507207977,
+      "volume_ratio": 0.8366599977762653,
+      "peak_von_mises_kPa": 8.635468821576824,
+      "free_residual_N": 2.2351480249982458e-07
+    }
+  ]
+}
