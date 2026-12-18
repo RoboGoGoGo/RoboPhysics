@@ -31,6 +31,22 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  probe_m_s: "Probe velocity",
+  root_uNms: "Impulse about the root",
+  diverted_mm: "Water displacement X",
+  compression_mm: "Stop compression",
+  apparent_g: "40 ms scale reading",
+  estimated_g: "Mass from motion",
+  observed: "Estimate available",
+  water_shift_mm: "Water center rise",
+  pad_shift_mm: "Pad center rise",
+  plate_mm: "Plate travel",
+  apex_mm: "Peak water rise",
+  dry_mm: "Dry tip lift",
+  wet_mm: "Wet tip lift",
+  gap_tip_mm: "Tip height difference",
+  blade_mm: "Blade tip travel",
+  lag_mm: "Blade tip lag",
   chamber_kPa: "Chamber pressure (abs.)",
   second_kPa: key === "compressor" ? "Tank pressure (abs.)" : "Second pressure (abs.)",
   air_K: "Gas temperature",
@@ -55,7 +71,7 @@ const sensorNames = {
   wall_mJ: "Heat into gas",
   grip_N: key === "airclamp" ? "Pad reaction" : "Mean load per jaw",
   weight_N: "Pad weight",
-  loss_mJ: "Material loss",
+  loss_mJ: key === "wetbeam" ? "Wet beam loss" : "Material loss",
   fade_N: "Drop from peak",
   fast_deg: "Fast rod angle",
   slow_deg: "Slow rod angle",
@@ -113,7 +129,7 @@ const sensorNames = {
   reduction_pct: "RMS reduction",
   first_mm: "First mass",
   mid_mm: "Center mass",
-  twist_deg: "Relative angle",
+  twist_deg: key === "twistflow" ? "Top twist" : "Relative angle",
   peak_twist_deg: "Peak angle",
   heave_mm: "Center travel",
   peak_acceleration: "Peak acceleration",
@@ -172,11 +188,11 @@ const sensorNames = {
   probe_mm: "Probe travel",
   clearance_mm: "Bottom clearance",
   gap_mm: "Finger gap",
-  carriage_mm: "Carriage lift",
+  carriage_mm: key === "wetpaddle" ? "Carriage travel" : "Carriage lift",
   vertical_m_s: key === "pinch" ? "Carriage speed" : "Vertical speed",
   centroid_mm: "Center of mass X",
   bed_height_mm: "Highest surface",
-  peak_N: "Peak tool load",
+  peak_N: key === "hammer" ? "Peak stop load" : "Peak tool load",
   total_g: "Grain mass",
   delivered_g: "Mass past mark",
   dispensed_g: "Dispensed mass",
@@ -235,7 +251,7 @@ const sensorNames = {
   "pose.1": "Swing angle",
   "rates.0": "Cart speed",
   "rates.1": "Swing rate",
-  load_N: "Scale load",
+  load_N: key === "softscale" ? "Tared support force" : "Scale load",
   shaft_rad: "Shaft angle",
   stroke_mm: key === "press" ? "Platen travel" : "Piston position",
   tilt_deg: "Pendulum angle",
@@ -290,7 +306,14 @@ function unit(name) {
   if (name.endsWith("_ml")) return " mL";
   return name.includes("_") ? " " + name.split("_").at(-1) : "";
 }
+function readingAt(f, i) {
+  if (key === "softscale" && run.names[i] === "estimated_g" && !f.state[run.names.indexOf("observed")])
+    return null;
+  return f.state[i];
+}
 function measured(i, v) {
+  if (v == null) return "Waiting";
+  if (key === "softscale" && run.names[i] === "observed") return v ? "Yes" : "No";
   if (run.example && run.names[i] === "pressed") return v ? "Closed" : "Open";
   if (run.example && run.names[i] === "engaged") return v ? "Yes" : "No";
   if (run.example && run.names[i] === "opened") return v ? "Open" : "Closed";
@@ -384,7 +407,8 @@ function chart() {
   let lo = goal ? goal.target - goal.tolerance : Infinity,
     hi = goal ? goal.target + goal.tolerance : -Infinity;
   const sample = (f) => {
-    const v = f.state[selected];
+    const v = readingAt(f, selected);
+    if (v == null) return null;
     lo = Math.min(lo, v);
     hi = Math.max(hi, v);
     return v;
@@ -416,12 +440,14 @@ function chart() {
   if (reference.length) {
     ctx.beginPath();
     ctx.setLineDash([5, 4]);
-    reference.forEach((v, i) => ctx.lineTo(x(i), y(v)));
+    reference.forEach((v, i) => {
+      if (v != null) ctx.lineTo(x(i), y(v));
+    });
     ctx.strokeStyle = "#b54d18";
     ctx.lineWidth = 1.75;
     ctx.stroke();
     ctx.setLineDash([]);
-    if (frame < reference.length) {
+    if (reference[frame] != null) {
       ctx.beginPath();
       ctx.arc(x(frame), y(reference[frame]), 3.5, 0, 2 * Math.PI);
       ctx.fillStyle = "#b54d18";
@@ -429,26 +455,31 @@ function chart() {
     }
   }
   ctx.beginPath();
-  values.forEach((v, i) => ctx.lineTo(x(i), y(v)));
+  values.forEach((v, i) => {
+    if (v != null) ctx.lineTo(x(i), y(v));
+  });
   ctx.strokeStyle = "#2460da";
   ctx.lineWidth = 2;
   ctx.stroke();
   const px = x(frame);
   ctx.fillStyle = "#2561da";
   ctx.fillRect(px - 0.55, 1, 1.1, h - 2);
-  ctx.beginPath();
-  ctx.arc(px, y(values[frame]), 4.5, 0, 2 * Math.PI);
-  ctx.fill();
-  ctx.strokeStyle = "#fff";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  if (values[frame] != null) {
+    ctx.beginPath();
+    ctx.arc(px, y(values[frame]), 4.5, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
   text("metric", signal(name));
   text("reading", measured(selected, values[frame]));
   const before = reference[frame];
-  text("reference", before == null ? "" : measured(selected, before));
+  text("reference", frame < reference.length ? measured(selected, before) : "");
   const delta = values[frame] - before;
   const deltaUnit = unit(name) === "%" ? " pp" : unit(name);
-  text("delta", before == null ? "" : "Δ " + (delta > 1e-8 ? "+" : "") + fmt(delta) + deltaUnit);
+  text("delta", before == null || values[frame] == null ? "" :
+    "Δ " + (delta > 1e-8 ? "+" : "") + fmt(delta) + deltaUnit);
   text(
     "target",
     goal
@@ -506,12 +537,13 @@ function show(i) {
   $("next").disabled = frame === last;
   text("clock", f.time.toFixed(run.hz > 100 ? 3 : 2) + " s");
   text("step", `Frame ${frame} / ${last}`);
-  text("reward", f.reward == null ? "" : "Reward " + fmt(f.reward));
-  text("status", !run.goal ? "Unscored" : f.success ? "On target" : frame ? "Off target" : "Initial");
-  $("status").className = f.success ? "ok" : frame && run.goal ? "miss" : "";
+  const waiting = key === "softscale" && !f.state[run.names.indexOf("observed")];
+  text("reward", f.reward == null || waiting ? "" : "Reward " + fmt(f.reward));
+  text("status", !run.goal ? "Unscored" : waiting ? "Waiting" : f.success ? "On target" : frame ? "Off target" : "Initial");
+  $("status").className = f.success ? "ok" : frame && run.goal && !waiting ? "miss" : "";
   [...$("sensors").children].forEach((btn, j) => {
     btn.setAttribute("aria-pressed", String(selected === j));
-    btn.lastChild.textContent = measured(j, f.state[j]);
+    btn.lastChild.textContent = measured(j, readingAt(f, j));
   });
   run.actions.forEach((_, j) => text("actual" + j, f.action ? fmt(f.action[j]) + " " + run.units[j] : "—"));
   if (!$("contact").hidden) contactList();
@@ -559,7 +591,8 @@ function fields(container, action, phase) {
   return run.actions.map((name, i) => {
     const input = node("input", ""),
       value = node("input", "");
-    const range = { min: run.low[i], max: run.high[i], step: "any", value: action[i] };
+    const step = run.units[i] === "doses" ? 1 : "any";
+    const range = { min: run.low[i], max: run.high[i], step, value: action[i] };
     Object.assign(input, { type: "range", ...range });
     Object.assign(value, { type: "number", ...range, required: true });
     input.setAttribute("aria-label", phase + name);
@@ -691,6 +724,7 @@ if (library) {
   $("nav").hidden = $("bookmark").hidden = $("picker").hidden = $("back").hidden = false;
   $("kind").hidden = true;
   $("brand").href = "/library";
+  $("back").href = "/library" + location.hash;
   $("bookmark").onclick = () => {
     UI.bookmark(key);
     savedState();
@@ -699,7 +733,7 @@ if (library) {
   for (const s of scenes) $("scene").add(new Option(catalog[s]?.[0] || s, s));
   $("scene").value = key;
   $("scene").onchange = () => {
-    location.href = "/scene/" + encodeURIComponent($("scene").value);
+    location.href = "/scene/" + encodeURIComponent($("scene").value) + location.hash;
   };
 } else {
   text("kind", live ? "Local simulation" : "Offline replay");

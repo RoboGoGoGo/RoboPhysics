@@ -64,6 +64,14 @@ def _sample(camera, state, reward, info, action):
 
 # Initial input, optionally followed by a second input at a control step.
 _DEMOS = {
+    "touchjet": ([0.85],),
+    "twistflow": ([0.85],),
+    "deflector": ([0.8],),
+    "hammer": ([0.8],),
+    "softscale": ([7],),
+    "splashpad": ([0.82],),
+    "wetbeam": ([1.05],),
+    "wetpaddle": ([0.36],),
     "airlift": ([65],),
     "airclamp": ([72],),
     "vacuum": ([72],),
@@ -221,6 +229,7 @@ _ALTERNATIVES = {
     "servo": ("Remove speed feedback", 1, 0),
     "sieve": ("Stop shaking", 0, 0),
     "slosh": ("Reverse acceleration", 0, -4),
+    "softscale": ("Add 3 doses", 0, 3),
     "squeeze": ("Shorten by 5%", 0, 5),
     "stiffening": ("Shorten by 10%", 0, 10),
     "stir": ("Reverse rotation", 0, -11),

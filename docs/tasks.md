@@ -38,10 +38,11 @@ print(state[:, spec["state_names"].index("right_ml")])
 ```
 
 The water scenes use coarse, weakly compressible APIC particles. Volume
-reports reference volume, with 0.512 mL per particle. Inlets add a layer
+reports reference volume. The first eight water scenes below use
+0.512 mL per particle and prescribed tool paths. Inlets add a layer
 of nine particles per nozzle at most every 10 ms. Below 0.8 m/s the rate
 scales with speed. The center crest samples a 16 mm strip midway between
-the nozzles. Spherical tools follow prescribed paths. Reaction force sums
+the nozzles. Reaction force in this group sums
 impulse magnitudes over the control interval and divides by its duration.
 Studio draws round particles and the RGB, depth and ID cameras use
 octahedral proxies.
@@ -259,6 +260,42 @@ Physical drag and impact loads would require calibration.
 | [raft](../robophysics/tasks_data/raft.json) | edge force | 0.55 N | Load the marked edge for 40 ms to reach a peak pitch of 11°. |
 | [oar](../robophysics/tasks_data/oar.json) | drive force | 1.2 N | Pull the carriage across the water to accumulate 132 mN s of opposing horizontal impulse. |
 | [relay](../robophysics/tasks_data/relay.json) | launch force | 1.6 N | Drive the left slider for 50 ms. Move the right slider 11 mm through water alone. |
+
+### Water and elastic solids
+
+Open [Liquid with Stress](http://localhost:8767/#group=Liquid&signal=Stress)
+in Studio. Each drop, jet or paddle pushes on a deformable tetrahedral
+mesh. The mesh pushes back on the water. **Stress** colors each face
+by its adjacent element's von Mises stress. **Net water force** takes
+the magnitude of the total water impulse on the solid during each 4 ms
+interval and divides by 4 ms. Opposing jets can give a small net force
+even while twisting the fin.
+
+| Experiment | Input | What to compare |
+| --- | --- | --- |
+| [touchjet](../robophysics/tasks_data/touchjet.json) | 0.85 m/s | Follow a 64 mL slug through the rubber's response to 12.86 mm of travel by a 55 g probe. |
+| [twistflow](../robophysics/tasks_data/twistflow.json) | 0.85 m/s per jet | Two opposite 30 mL jets twist the fin 20.84°. Compare net impulse with angular impulse at the clamp. |
+| [deflector](../robophysics/tasks_data/deflector.json) | 0.8 m/s downward | Redirect a drop with a rubber pad inclined at 32°. The water center shifts 29.14 mm horizontally. |
+| [hammer](../robophysics/tasks_data/hammer.json) | 0.8 m/s | Compare the 11.57 N peak backing load with the force on the front of the stop and watch 128 mL reverse direction. |
+| [softscale](../robophysics/tasks_data/softscale.json) | 7 extra doses | Start with 8 mL and add 56 mL. Compare a [motion-based estimate](sensors.md#weighing-falling-water) with the last 40 ms of support force. |
+| [splashpad](../robophysics/tasks_data/splashpad.json) | 0.82 m/s peak | A 32 ms pulse lifts the plate by 13.12 mm. The water center rises 19.50 mm. |
+| [wetbeam](../robophysics/tasks_data/wetbeam.json) | 1.05 N per tip | Apply equal forces for 20 ms. At 76 ms the dry tip has risen 49.12 mm and the tip carrying 27 mL has risen 36.56 mm. |
+| [wetpaddle](../robophysics/tasks_data/wetpaddle.json) | 0.36 m/s | The drive ramps up for 24 ms. After 72 ms the carriage has moved 21.60 mm and the tip trails by 19.79 mm. |
+
+The first four trials set the initial water velocity once. The scale
+accepts a whole number of extra 8 mL doses at launch. The beam drive
+ends after five control intervals and the splash plate stops after eight.
+Gravity acts in the drop, scale, launcher and submerged paddle. The other
+experiments isolate the imposed motion without gravity. The probe in
+`touchjet` contacts the rubber, with no separate water load on its shaft.
+
+Halving the internal timestep kept all eight examples within their goal
+tolerances. The tip difference changed from 12.57 to 13.02 mm. The grid
+uses 10 mm cells, or 15 mm for the submerged paddle. Peak loads depend on
+the discretization and the reduced sound speed of 10 m/s. The channel
+impact illustrates impulse transfer. Predicting a pipe pressure surge
+would require different acoustic parameters and independent validation.
+See the [contact and refinement tests](fluids.md#water-and-elastic-solids).
 
 ### Vibration and isolation
 

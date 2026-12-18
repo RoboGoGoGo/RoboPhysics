@@ -49,13 +49,39 @@ const filters = {
 };
 let category = "All simulations",
   signals = new Set(),
-  favorites = location.hash === "#saved",
+  favorites = false,
   list = false;
 const entries = Object.entries(Studio.catalog).map(([id, [title, group]]) => {
   const run = library.find((r) => r.example === id);
   const tags = Object.keys(filters).filter((name) => run.names.some(filters[name]));
   return { id, title, group, run, tags, duration: run.steps / run.hz };
 });
+
+// Keep library selections in the fragment so a comparison set can be
+// reopened or shared without sending search terms to the local server.
+function restoreFilters() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const group = params.get("group");
+  category = entries.some((e) => e.group === group) ? group : "All simulations";
+  signals = new Set(params.getAll("signal").filter((s) => Object.hasOwn(filters, s)));
+  favorites = params.has("saved");
+  $("search").value = params.get("q") || "";
+  list = params.has("list");
+  const order = params.get("order");
+  $("order").value = ["name", "duration"].includes(order) ? order : "featured";
+  render();
+}
+function saveFilters() {
+  const params = new URLSearchParams();
+  if (category !== "All simulations") params.set("group", category);
+  for (const name of signals) params.append("signal", name);
+  if ($("search").value) params.set("q", $("search").value);
+  if ($("order").value !== "featured") params.set("order", $("order").value);
+  const hash = [favorites && "saved", list && "list", params.toString()].filter(Boolean).join("&");
+  if (location.hash.slice(1) !== hash) {
+    history.replaceState(null, "", location.pathname + location.search + (hash ? "#" + hash : ""));
+  }
+}
 const model = node("canvas"),
   base = node("canvas");
 model.width = base.width = 680;
@@ -122,7 +148,7 @@ function card(item) {
   const el = node("article"),
     link = node("a"),
     image = node("div", null, "image");
-  link.href = "/scene/" + item.id;
+  link.href = "/scene/" + item.id + location.hash;
   image.previewRun = item.run;
   observer.observe(image);
   const meta = node("div", null, "meta"),
@@ -169,6 +195,7 @@ function render() {
   );
   $("grid-view").setAttribute("aria-pressed", !list);
   $("list-view").setAttribute("aria-pressed", list);
+  saveFilters();
   $("cards").classList.toggle("list", list);
   observer.disconnect();
   $("cards").replaceChildren(...visible.map(card));
@@ -188,7 +215,6 @@ function reset() {
 }
 function tab(which) {
   favorites = which;
-  history.replaceState(null, "", location.pathname + (which ? "#saved" : ""));
   reset();
 }
 $("all").onclick = $("show-all").onclick = () => tab(false);
@@ -209,4 +235,5 @@ document.addEventListener("keydown", (e) => {
     $("search").focus();
   }
 });
-render();
+window.addEventListener("hashchange", restoreFilters);
+restoreFilters();

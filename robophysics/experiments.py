@@ -146,6 +146,7 @@ class ExperimentBatch:
         from .oscillator_trials import Vibration
         from .rigid_trials import Rigid
         from .visco_trials import DrivenPad, ForceGrip, FreePad, Probe
+        from .wet_elastic_trials import WetDrive, WetImpact
         from .wet_trials import BasinTest, JetTest
 
         if device != "cpu" or type(size) is not int or size < 1:
@@ -169,6 +170,8 @@ class ExperimentBatch:
                     CableTrial,
                     BasinTest,
                     JetTest,
+                    WetDrive,
+                    WetImpact,
                     Vibration,
                     AirBench,
                     Drive,

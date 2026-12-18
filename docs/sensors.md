@@ -112,6 +112,41 @@ Align the force and motion timestamps before estimating. Short intervals,
 offsets, missing reaction paths and uncertain center positions can bias
 the result. The function leaves negative estimates visible for diagnosis.
 
+### Weighing falling water
+
+In [Studio](http://localhost:8767/scene/softscale), water falls 30 mm
+onto a rubber pad in a vertical guide. Both start at rest. The pad
+deforms and the water rebounds. At 260 ms, the mean force over the last
+40 ms divided by gravity suggests 7.34 g for 64 g of water. Including
+the motion of both centers of mass gives 64.01 g.
+
+The estimator uses the tared support force every 4 ms, the known pad mass
+and the two vertical displacements. Only the evaluation uses the true
+water mass. The chart shows **Waiting** until the motion departs from free
+fall by 5 mm. When using the CSV or policy state, ignore `estimated_g`
+while `observed` is zero. The stored zero is a placeholder.
+
+Run `python -m benchmarks.dynamic_scale` with the `fast` extra to compare
+eleven water masses from 8 to 88 g in 8 g increments. Each method observes
+the same drop. Errors below are absolute differences from the mass added.
+
+| Method | Mean error (g) | Largest error (g) |
+| --- | ---: | ---: |
+| Mean force over the final 40 ms divided by gravity | 28.82 | 80.50 |
+| Mean force over all 260 ms divided by gravity | 1.46 | 4.35 |
+| Force and motion, synchronized | 0.0037 | 0.0078 |
+| Force arrives 8 ms late, delay ignored | 3.07 | 5.55 |
+| Match delayed force to motion at 252 ms | 0.0035 | 0.0084 |
+| Synchronized with synthetic sensor noise | 0.30 | 1.16 |
+
+The last row uses 64 independent draws per drop (704 total, seed 131).
+Zero-mean Gaussian noise has a standard deviation of 0.02 N on each
+force sample and 1 mm on each displacement. The other rows use the
+simulator's exact center positions. The synchronized error tests the
+numerical momentum balance. A physical scale would also need to estimate
+the center of a splashing liquid and account for any load carried by the
+guide or lost with escaping water.
+
 ## RGB, depth and segmentation
 
 `WorldCamera` renders the current collision geometry through a calibrated

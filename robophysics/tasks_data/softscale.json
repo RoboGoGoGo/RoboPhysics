@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "softscale",
+  "instruction": "Start with 8 mL and add 8 mL doses. Estimate 64 g during rebound, then compare the 40 ms scale reading.",
+  "control_hz": 250,
+  "max_steps": 65,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "softscale",
+      "goal": {
+        "field": "estimated_g",
+        "target": 64,
+        "tolerance": 0.5
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.1,
+            -0.31,
+            0.16
+          ],
+          "target": [
+            0.02,
+            0.02,
+            0.08
+          ]
+        }
+      }
+    }
+  }
+}

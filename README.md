@@ -155,10 +155,12 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![Studio library with a soft grasp, water relay and differential drive](docs/studio-library.png)
 
-Explore 112 simulations across manipulation, mechanisms, dynamics, electric
+Explore 120 simulations across manipulation, mechanisms, dynamics, electric
 drives, vibrations, thermal systems, fluid systems, pneumatics, liquid,
 fabric, grains, cables, elastic solids and viscoelasticity. Search by task,
 control or sensor, filter by category and bookmark simulations in your browser.
+Copy the library URL to reopen a filtered group, such as the
+[eight water and elastic solid experiments](http://localhost:8767/#group=Liquid&signal=Stress).
 Open [Parallel gripper](http://localhost:8767/scene/gripper)
 and press **Play**. Select a sensor to plot it over time, then click the
 chart to inspect a frame. The green band marks the goal tolerance. Use
@@ -251,6 +253,19 @@ impulse**. Two offset jets can turn the paddle with very little net push.
 The [liquid experiments](docs/tasks.md#liquid-impacts) include timestep
 checks and explain where grid resolution affects the result.
 
+In [Wet and dry beams](http://localhost:8767/scene/wetbeam), a 20 ms pulse
+lifts two identical rubber beams. The one carrying 27 mL of water rises
+12.57 mm less at the tip. Select **Stress** to see how the load travels
+back to each clamp. Use **Try half input** to repeat at half the force.
+
+![Water lifting off the rubber beam alongside the dry beam, with stress in kPa](docs/studio-wet.png)
+
+[Weighing falling water](http://localhost:8767/scene/softscale) asks how
+soon a robot can weigh a bouncing load. At 260 ms the **40 ms scale reading**
+is just 7.34 g for 64 g of water. **Mass from motion** uses force and
+displacement together to estimate 64.01 g. The [scale study](docs/sensors.md#weighing-falling-water)
+shows what changes with sensor noise and timing errors.
+
 In [Dam break](http://localhost:8767/scene/dam), watch a column of water
 collapse. At 9.81 m/s², about 680 mL crosses into the right half by 0.32 s.
 Try 3 m/s² and **Right half volume** drops to 227 mL at the same time. In
@@ -289,7 +304,7 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 The [Ball pusher](http://localhost:8767/scene/push) overshoots its 22 cm
 goal with 2 N. Choose **Push with 0.28 N** to reach 21.92 cm.
 
-[Download all 112 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 120 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs for both trials. Each pair changes one input
 channel and ends with one trial inside the goal band and one outside.
