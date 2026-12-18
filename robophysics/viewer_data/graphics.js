@@ -6,6 +6,14 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    entry: ["Water entry", "Liquid", -1.35, 0.47],
+    raft: ["Float stability", "Liquid", -1.14, 0.55],
+    oar: ["Water resistance", "Liquid", -1.29, 0.38],
+    relay: ["Water relay", "Liquid", -1.28, 0.4],
+    jetspin: ["Opposing water jets", "Liquid", -1.25, 1.12],
+    liftfilm: ["Water lifting a film", "Liquid", -1.12, 0.37],
+    shield: ["Splash curtain", "Liquid", -1.88, 0.34],
+    waterbrake: ["Water brake", "Liquid", -1.32, 0.38],
     pulley: ["Cable pulley", "Cables", -1.24, 0.28],
     sag: ["Suspended load", "Cables", -1.28, 0.36],
     tow: ["Elastic towline", "Cables", -1.34, 0.9],

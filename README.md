@@ -154,7 +154,7 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![RoboPhysics Studio showing liquid, fabric and elastic experiments](docs/studio-library.png)
 
-Explore 72 simulations across manipulation, mechanisms, dynamics, thermal
+Explore 80 simulations across manipulation, mechanisms, dynamics, thermal
 systems, fluid systems, liquid, fabric, grains, cables and elastic solids. Search by task
 name or sensor, filter by category and bookmark simulations in your browser.
 Open [Parallel gripper](http://localhost:8767/scene/gripper)
@@ -205,6 +205,14 @@ through and check for large blue beads in the tray. In
 100 g by sliding a gate. [Grain dynamics](docs/grains.md) explains how the
 tools exchange momentum with individual beads.
 
+In [Water relay](http://localhost:8767/scene/relay), a 50 ms push on
+one tool moves a second, passive slider through the water. In
+[Opposing water jets](http://localhost:8767/scene/jetspin), watch
+**Paddle rotation** and compare **Net water impulse** with **Angular
+impulse**. Two offset jets can turn the paddle with very little net push.
+The [liquid experiments](docs/tasks.md#liquid-impacts) include timestep
+checks and explain where grid resolution affects the result.
+
 In [Dam break](http://localhost:8767/scene/dam), watch a column of water
 collapse. At 9.81 m/s², about 680 mL crosses into the right half by 0.32 s.
 Try 3 m/s² and **Right half volume** drops to 227 mL at the same time. In
@@ -243,7 +251,7 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 2.3 N. Both close the switch, but only 1.2 N reaches the 12 mm goal.
 The default ball pusher overshoots its goal. Replay records the miss.
 
-[Download all 72 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 80 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs. A browser with WebGL 2 gives the smoothest
 playback. The viewer falls back to canvas rendering when needed.

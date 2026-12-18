@@ -31,6 +31,28 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  wet_N: "Net water force",
+  peak_wet_N: "Peak water force",
+  transfer_mNs: "Net water impulse",
+  dilation_pct: "Volume change",
+  striker_m_s: "Striker speed X",
+  water_m_s: "Mean water speed X",
+  yaw_deg: "Paddle rotation",
+  angular_uNms: "Angular impulse",
+  turn_rad_s: "Paddle speed",
+  film_mm: "Center travel",
+  edge_mm: "Mean edge travel",
+  film_m_s: "Center speed",
+  solid_mm: "Body height",
+  low_mm: "Lowest center",
+  upward_N: "Water force Z",
+  pitch_deg: "Float pitch",
+  max_pitch_deg: "Peak tilt",
+  driver_mm: "Driver travel",
+  driver_m_s: "Driver speed",
+  drag_mNs: "Opposing impulse",
+  receiver_mm: "Receiver travel",
+  received_mNs: "Receiver impulse X",
   tension_N: "Highest tension",
   peak_tension_N: "Peak tension so far",
   strain_pct: "Largest axial strain",
@@ -159,6 +181,8 @@ function unit(name) {
   if (/^(ball|striker|position)\./.test(name) || name === "slide") return " m";
   if (name === "joints.0" || name === "pose.1") return " rad";
   if (name === "joints.1" || name === "pose.0") return " m";
+  if (name.endsWith("_mNs")) return " mN s";
+  if (name.endsWith("_uNms")) return " µN m s";
   if (name.endsWith("_pct")) return "%";
   if (name.endsWith("_m_s")) return " m/s";
   if (name === "circulation") return " m²/s";
@@ -362,7 +386,7 @@ function show(i) {
   $("timeline").style.setProperty("--progress", (100 * frame) / last + "%");
   $("prev").disabled = frame === 0;
   $("next").disabled = frame === last;
-  text("clock", f.time.toFixed(2) + " s");
+  text("clock", f.time.toFixed(run.hz > 100 ? 3 : 2) + " s");
   text("step", `Frame ${frame} / ${last}`);
   text("reward", f.reward == null ? "" : "Reward " + fmt(f.reward));
   text("status", !run.goal ? "Unscored" : f.success ? "On target" : frame ? "Off target" : "Initial");
@@ -457,7 +481,7 @@ function load(data) {
   frame = 0;
   $("error").hidden = true;
   $("timeline").max = run.frames.length - 1;
-  text("duration", "/ " + run.frames.at(-1).time.toFixed(2) + " s");
+  text("duration", "/ " + run.frames.at(-1).time.toFixed(run.hz > 100 ? 3 : 2) + " s");
   const first = run.frames.findIndex((f) => f.contacts.length > 0);
   $("jump").disabled = first < 0;
   $("jump").onclick = () => seek(first);
@@ -547,7 +571,7 @@ if (elastic) {
   press("contacts", false);
 }
 if (experiment) {
-  $("speed").value = elastic ? ".1" : ".25";
+  $("speed").value = run.hz >= 250 ? ".025" : elastic || run.hz >= 100 ? ".1" : ".25";
   const hasImpacts = original.frames.some((f) => f.contacts.length);
   if (!hasImpacts && !["bowling", "friction", "dominoes", "stack", "ramp"].includes(key)) {
     $("contacts").hidden = true;

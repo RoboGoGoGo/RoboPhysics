@@ -9,6 +9,7 @@ from importlib.resources import files
 import numpy as np
 
 from ._geometry import _Geometry
+from .arm import Arm
 from .camera import Pinhole
 
 BLUE = "#2975c9"
@@ -17,6 +18,25 @@ STEEL = "#95afc3"
 TEAL = "#1c9e99"
 GOLD = "#ffb43d"
 RED = "#e5614e"
+
+
+def sliders(parent, axes, masses, gravity):
+    """A prismatic tree with Cartesian joint axes, point masses and vertical gravity."""
+    count = len(axes) + 1
+    return Arm(
+        np.array([0, *parent]),
+        np.arange(-1, count - 1),
+        np.zeros((count, 3)),
+        np.tile(np.eye(3), (count, 1, 1)),
+        np.array(axes, dtype=float),
+        np.zeros((count, 3)),
+        np.zeros((count, 3, 3)),
+        np.array([0.0, *masses]),
+        np.zeros(count - 1),
+        np.zeros(count - 1),
+        np.array([0.0, 0.0, gravity]),
+        np.ones(count - 1, dtype=bool),
+    )
 
 
 @dataclass
@@ -122,6 +142,7 @@ class ExperimentBatch:
         from .grain_trials import GrainTrial
         from .material_trials import Cloth, Rubber, Water
         from .rigid_trials import Rigid
+        from .wet_trials import BasinTest, JetTest
 
         if device != "cpu" or type(size) is not int or size < 1:
             raise ValueError("Experiments require CPU and a positive batch size")
@@ -142,6 +163,8 @@ class ExperimentBatch:
                     PressTest,
                     ToolTest,
                     CableTrial,
+                    BasinTest,
+                    JetTest,
                 )
                 if name in cls.controls
             ),

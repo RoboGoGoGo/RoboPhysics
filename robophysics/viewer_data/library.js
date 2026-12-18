@@ -25,6 +25,7 @@ const filters = {
   Stress: (k) => k === "stress_kPa",
   Energy: (k) => k.endsWith("_mJ") || k.endsWith("_J"),
   Load: isLoad,
+  Impulse: (k) => k.endsWith("_mNs") || k.endsWith("_uNms"),
   Position: (k) =>
     /(_m|_mm)$/.test(k) ||
     /^(ball|striker|position)\./.test(k) ||

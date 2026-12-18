@@ -2,10 +2,9 @@
 
 import numpy as np
 
-from .arm import Arm
 from .contact import Sphere, step_elastic
 from .elastic import Elastic, Plane, SoftBody
-from .experiments import BLUE, GOLD, NAVY, RED, STEEL, TEAL, Experiment, Part
+from .experiments import BLUE, GOLD, NAVY, RED, STEEL, TEAL, Experiment, Part, sliders
 
 RUBBER = Elastic(750, 16000, 45000)
 FOAM = Elastic.blatz_ko(450, 6000)
@@ -173,25 +172,6 @@ class PressTest(ElasticExperiment):
         return result
 
 
-def _sliders(parent, axes, masses, gravity):
-    """A prismatic tree for pad load and lift tests."""
-    count = len(axes) + 1
-    return Arm(
-        np.array([0, *parent]),
-        np.arange(-1, count - 1),
-        np.zeros((count, 3)),
-        np.tile(np.eye(3), (count, 1, 1)),
-        np.array(axes, dtype=float),
-        np.zeros((count, 3)),
-        np.zeros((count, 3, 3)),
-        np.array([0.0, *masses]),
-        np.zeros(count - 1),
-        np.zeros(count - 1),
-        np.array([0.0, 0.0, gravity]),
-        np.ones(count - 1, dtype=bool),
-    )
-
-
 class ToolTest(ElasticExperiment):
     hz = 100
     controls = {
@@ -208,7 +188,7 @@ class ToolTest(ElasticExperiment):
         self.tools = []
         self.contact_floor = -np.inf
         if name == "pinch":
-            self.arm = _sliders(
+            self.arm = sliders(
                 [0, 1, 1], [[0, 0, 1], [1, 0, 0], [-1, 0, 0]], [0.08, 0.04, 0.04], -9.81
             )
             self.q = np.array([0.025, 0.0, 0.0])
@@ -239,7 +219,7 @@ class ToolTest(ElasticExperiment):
                 "Lift carriage", NAVY, (0, 0, 0.097), half=(0.069, 0.016, 0.007)
             )
         else:
-            self.arm = _sliders([0], [[0, 0, 1]], [0.09 if name != "strike" else 0.05], 0.0)
+            self.arm = sliders([0], [[0, 0, 1]], [0.09 if name != "strike" else 0.05], 0.0)
             if name == "flexure":
                 self.b = SoftBody.block(
                     (0.18, 0.044, 0.032),

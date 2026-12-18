@@ -64,6 +64,14 @@ def _sample(camera, state, reward, info, action):
 
 # Initial input, optionally followed by a second input at a control step.
 _DEMOS = {
+    "entry": ([1.8],),
+    "raft": ([0.55],),
+    "oar": ([1.2],),
+    "relay": ([1.6],),
+    "jetspin": ([1.0],),
+    "liftfilm": ([0.7],),
+    "shield": ([1.05],),
+    "waterbrake": ([6.4],),
     "pulley": ([0.11],),
     "sag": ([0.7],),
     "tow": ([0.47],),

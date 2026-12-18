@@ -1,0 +1,39 @@
+{
+  "backend": "robophysics",
+  "task": "entry",
+  "instruction": "Push the ball down for 20 ms. Reach a lowest center height of 46 mm.",
+  "control_hz": 100,
+  "max_steps": 19,
+  "cameras": [
+    "front"
+  ],
+  "camera_size": [
+    120,
+    160
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.experiment/1",
+      "experiment": "entry",
+      "goal": {
+        "field": "low_mm",
+        "target": 46,
+        "tolerance": 3
+      },
+      "cameras": {
+        "front": {
+          "eye": [
+            0.27,
+            -0.42,
+            0.33
+          ],
+          "target": [
+            0.128,
+            0.08,
+            0.105
+          ]
+        }
+      }
+    }
+  }
+}

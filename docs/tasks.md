@@ -177,6 +177,59 @@ final instantaneous position shifted by 3 mm.
 | [route](../robophysics/tasks_data/route.json) | anchor speed | 0.36 m/s | Drive the clamps past the guide until the center lags 100 mm behind them. |
 | [swing](../robophysics/tasks_data/swing.json) | side impulse force | 1.3 N | Push the hanging mass for 50 ms to reach a final offset of 100 mm. |
 
+### Liquid impacts
+
+The 500 Hz replays use eight 250 µs steps per frame. Playback starts
+at 0.025×. The launch speed sets the initial velocity of a free block
+of water on the first step. The striker instead receives a 10 ms drive
+pulse. Only the hanging curtain test uses gravity.
+
+Each [two-way contact](fluids.md#two-way-interaction) changes the motion
+of both the water and the target. Net water force is the magnitude of the
+average resultant over one sample. Peak force is the largest such sample.
+Net water impulse is the magnitude of the accumulated vector. The two
+opposing streams exert almost no net force, yet the paddle turns because
+the forces act at different points. Compare angular and linear impulse.
+The free film and pinned curtain report travel along the launch axis.
+These tests use 10 mm grid spacing, a 1 kPa tensile limit and a 10 m/s
+numerical sound speed. They keep the material points clear of tank walls.
+In the brake trial, the 64 g striker slowed from 1 to 0.645 m/s as
+64 g of liquid accelerated to a mean speed of 0.355 m/s.
+
+| Experiment | Control | Example input | Goal |
+| --- | --- | --- | --- |
+| [waterbrake](../robophysics/tasks_data/waterbrake.json) | drive force | 6.4 N | Drive a 64 g striker for 10 ms. Transfer 23 mN s to the same mass of water in zero gravity. |
+| [jetspin](../robophysics/tasks_data/jetspin.json) | launch speed | 1.0 m/s | Set the initial speed of two offset water jets to rotate the paddle 25° in zero gravity. |
+| [liftfilm](../robophysics/tasks_data/liftfilm.json) | launch speed | 0.7 m/s | Launch the water upward in zero gravity to raise the center of the sheet 23 mm. |
+| [shield](../robophysics/tasks_data/shield.json) | launch speed | 1.05 m/s | Set the initial stream speed to deflect the center of the hanging curtain by 37 mm. |
+
+### Floating bodies and driven tools
+
+The tank runs at 2.5 kHz with gravity, 16 mm grid cells, a 1 kPa
+tensile limit and a [2 ms transfer residual](fluids.md#controlling-transfer-damping).
+It reports every 10 ms. Total water is the reference volume computed from
+mass. Volume change is the average change in particle volume relative to
+that reference. The rail constrains the two tools to horizontal motion.
+Only the spherical ends interact with water. The driver resists the net
+horizontal water impulse. In the relay trial the receiver has a separate
+passive joint and the travel stops keep the spheres apart.
+
+Halving the step changed the ball's minimum center height from 45.15 to
+46.15 mm, peak float tilt from 11.20° to 10.97°, the opposing impulse
+from 132.43 to 132.67 mN s and receiver travel from 11.10 to 10.84 mm.
+These goals refer to the packaged discretizations. Grid resolution matters
+too. For example, in the 1.2 N slider trial after 190 ms, changing
+from 16 mm cells and 400 µs steps to 8 mm cells and 200 µs steps changed
+driver travel from 123 to 166 mm. Use this for controlled comparisons.
+Physical drag and impact loads would require calibration.
+
+| Experiment | Control | Example input | Goal |
+| --- | --- | --- | --- |
+| [entry](../robophysics/tasks_data/entry.json) | launch force | 1.8 N | Push the ball down for 20 ms. Reach a lowest center height of 46 mm. |
+| [raft](../robophysics/tasks_data/raft.json) | edge force | 0.55 N | Load the marked edge for 40 ms to reach a peak pitch of 11°. |
+| [oar](../robophysics/tasks_data/oar.json) | drive force | 1.2 N | Pull the carriage across the water to accumulate 132 mN s of opposing horizontal impulse. |
+| [relay](../robophysics/tasks_data/relay.json) | launch force | 1.6 N | Drive the left slider for 50 ms. Move the right slider 11 mm through water alone. |
+
 ## Add a Studio example
 
 To try a task privately, run `python -m robophysics.viewer path/to/task.json`.

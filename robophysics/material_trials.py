@@ -10,11 +10,32 @@ from .liquid import Boundary, Liquid
 from .sheet import Material, Sheet
 
 
-def _grid(shape, offset=(0, 0, 0)):
-    return (np.indices(shape).reshape(3, -1).T + 0.5) * 0.008 + offset
+def _grid(shape, offset=(0, 0, 0), spacing=0.008):
+    return (np.indices(shape).reshape(3, -1).T + 0.5) * spacing + offset
 
 
-class Water(Experiment):
+class Tank(Experiment):
+    def tank(self):
+        self.cloud = Part(
+            "Water",
+            "#208dec",
+            self.water.x,
+            np.empty((0, 3), int),
+            dynamic=True,
+            radius=0.4 * self.water.dx,
+        )
+        self.parts.append(self.cloud)
+        x, y, z = self.water.extent
+        self.primitive(
+            "Bed", NAVY, (x / 2, y / 2, -0.006), half=(x / 2 + 0.008, y / 2 + 0.008, 0.006)
+        )
+        for i, (cx, cy) in enumerate(((0, 0), (x, 0), (0, y), (x, y))):
+            self.primitive(f"Corner {i + 1}", STEEL, (cx, cy, z / 2), half=(0.002, 0.002, z / 2))
+        for i, cy in enumerate((0, y)):
+            self.primitive(f"Rim {i + 1}", STEEL, (x / 2, cy, z), half=(x / 2, 0.002, 0.002))
+
+
+class Water(Tank):
     controls = {
         "dam": ("gravity", 0, 12, "m/s²"),
         "slosh": ("lateral acceleration", -6, 6, "m/s²"),
@@ -52,18 +73,8 @@ class Water(Experiment):
             center = (0.047, 0.048, 0.038) if name == "paddle" else (0.17, 0.112, 0.031)
             points = points[np.linalg.norm(points - center, axis=1) >= 0.031]
         self.water = Liquid(points, 0.008**3, cells, 0.016, bed_drag=0.08)
-        self.cloud = Part(
-            "Water", "#208dec", self.water.x, np.empty((0, 3), int), dynamic=True, radius=0.0064
-        )
-        self.parts.append(self.cloud)
-        x, y, z = self.water.extent
-        self.primitive(
-            "Bed", NAVY, (x / 2, y / 2, -0.006), half=(x / 2 + 0.008, y / 2 + 0.008, 0.006)
-        )
-        for i, (cx, cy) in enumerate(((0, 0), (x, 0), (0, y), (x, y))):
-            self.primitive(f"Corner {i + 1}", STEEL, (cx, cy, z / 2), half=(0.002, 0.002, z / 2))
-        for i, cy in enumerate((0, y)):
-            self.primitive(f"Rim {i + 1}", STEEL, (x / 2, cy, z), half=(x / 2, 0.002, 0.002))
+        self.tank()
+        x = self.water.extent[0]
         if name == "jets":
             for i, cx in enumerate((0, x)):
                 self.primitive(
