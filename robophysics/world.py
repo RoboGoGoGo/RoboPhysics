@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections import Counter
 from copy import deepcopy
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -95,6 +96,25 @@ def _check(key, value, shape=(), flag=False):
     return bool(x) if flag else float(x)
 
 
+@dataclass(frozen=True)
+class JointDrive:
+    """Per-joint proportional and derivative gains in joint order."""
+
+    kp: np.ndarray
+    kd: np.ndarray
+
+    def _bind(self, shape):
+        kp = _check("kp", self.kp, shape)
+        kd = _check("kd", self.kd, shape)
+        if (kp < 0).any() or (kd < 0).any():
+            raise ValueError("Expected nonnegative joint gains")
+        return JointDrive(kp, kd)
+
+    def _effort(self, xp, cap, q, v, target_q, target_v, feedforward):
+        command = feedforward + self.kp * (target_q - q) + self.kd * (target_v - v)
+        return xp.maximum(-cap, xp.minimum(cap, command))
+
+
 class World:
     """Own a copy of a machine, optional rigid bodies and an optional arm.
 
@@ -114,6 +134,7 @@ class World:
         v=None,
         spheres=(),
         effort_limits=None,
+        joint_drive=None,
         aliases=None,
         **options,
     ):
@@ -126,6 +147,10 @@ class World:
         if machine.time or len(set(bodies)) != len(bodies):
             raise ValueError("Use a fresh machine and distinct rigid bodies")
         allowed = {"floor", "floor_friction", "iterations", "scene", "fixture_contacts"}
+        if joint_drive is not None and (
+            not isinstance(joint_drive, JointDrive) or effort_limits is None
+        ):
+            raise ValueError("A JointDrive requires joint effort limits")
         if arm is None:
             if q is not None or v is not None or spheres or effort_limits is not None:
                 raise ValueError("Robot state, effort limits and probes require an arm")
@@ -154,6 +179,7 @@ class World:
         self._fields = {}
         self._extra = {}
         self._effort_limits = None
+        self._drive = None
         self._actions = set()
         self._counts = Counter()
         self._config = {}
@@ -176,7 +202,14 @@ class World:
             self._extra["arm.q"] = np.zeros(shape) if q is None else _array(q, shape).copy()
             self._extra["arm.v"] = np.zeros(shape) if v is None else _array(v, shape).copy()
             self._extra["arm.effort"] = np.zeros(shape)
-            self._actions.add("arm.effort")
+            if joint_drive is None:
+                self._actions.add("arm.effort")
+            else:
+                self._drive = joint_drive._bind(shape)
+                self._extra["arm.target_q"] = self._extra["arm.q"].copy()
+                self._extra["arm.target_v"] = np.zeros(shape)
+                self._extra["arm.feedforward"] = np.zeros(shape)
+                self._actions.update(("arm.target_q", "arm.target_v", "arm.feedforward"))
         if bodies:
             for key in ("forces", "torques"):
                 self._extra[key] = np.zeros((len(bodies), 3))
@@ -184,6 +217,8 @@ class World:
         model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
         if self._effort_limits is not None:
             model = (*model, {"effort_limits": self._effort_limits})
+        if self._drive is not None:
+            model = (*model, self._drive)
         self._aliases = {}
         for alias, obj in names.items():
             if (
@@ -282,7 +317,7 @@ class World:
     def _validated_field(self, key, value):
         if key in self._extra:
             value = _check(key, value, self._extra[key].shape)
-            if key == "arm.effort" and self._effort_limits is not None:
+            if key in ("arm.effort", "arm.feedforward") and self._effort_limits is not None:
                 if (abs(value) > self._effort_limits).any():
                     raise ValueError("Joint effort limit exceeded")
             return value
@@ -391,6 +426,16 @@ class World:
                     if self._arm is None:
                         hits = self._machine.step(self.dt, bodies=self._bodies, **opts)
                     else:
+                        if self._drive is not None:
+                            self._extra["arm.effort"] = self._drive._effort(
+                                np,
+                                self._effort_limits,
+                                self._extra["arm.q"],
+                                self._extra["arm.v"],
+                                self._extra["arm.target_q"],
+                                self._extra["arm.target_v"],
+                                self._extra["arm.feedforward"],
+                            )
                         if speed is not None:
                             pos = self._extra["arm.q"]
                             lo, hi = pos - speed * self.dt, pos + speed * self.dt

@@ -23,7 +23,7 @@ from .functional import (
     Vent,
 )
 from .hydraulic import _DENSITY, _SPECIFIC_WEIGHT
-from .world import _VERSION, World
+from .world import _VERSION, JointDrive, World
 
 
 def _paths(circuit):
@@ -118,6 +118,9 @@ class WorldBatch:
         self._effort_limits = (
             None if world._effort_limits is None else self._array(world._effort_limits)
         )
+        self._drive = None
+        if world._drive is not None:
+            self._drive = JointDrive(self._array(world._drive.kp), self._array(world._drive.kd))
         self._initial = initial
         self._ticks = np.full(size, initial["tick"], dtype=np.int64)
         self._keys = world._fields.copy()
@@ -291,7 +294,7 @@ class WorldBatch:
             raise ValueError(f"Invalid action shape or value for {key}")
         if key.endswith(".opening") and ((x < 0) | (x > 1)).any():
             raise ValueError("Expected valve opening in [0,1]")
-        if key == "arm.effort" and self._effort_limits is not None:
+        if key in ("arm.effort", "arm.feedforward") and self._effort_limits is not None:
             if (abs(x) > self._effort_limits).any():
                 raise ValueError("Joint effort limit exceeded")
         return x
@@ -363,6 +366,16 @@ class WorldBatch:
     def _advance(self):
         xp = self._xp
         x = self._state
+        if self._drive is not None:
+            x[None, "arm.effort"][:] = self._drive._effort(
+                xp,
+                self._effort_limits,
+                x[None, "arm.q"],
+                x[None, "arm.v"],
+                x[None, "arm.target_q"],
+                x[None, "arm.target_v"],
+                x[None, "arm.feedforward"],
+            )
         y = x.copy()
         for t in self._parts(Trigger):
             sensor = x[t.sensor, "q" if isinstance(t.sensor, Fixture) else "temperature"]

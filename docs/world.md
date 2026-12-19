@@ -31,7 +31,8 @@ Arrays are detached copies. All controls persist until changed or reset.
 | `thermalmass.0.power` | External heater power in W |
 | `tank.0.pressure` | Applied gauge pressure in Pa |
 | `valve.0.opening` | Fraction from 0 through 1 |
-| `arm.effort` | Vector of joint forces or torques |
+| `arm.effort` | Joint forces or torques, read-only when using a joint drive |
+| `arm.target_q`, `arm.target_v`, `arm.feedforward` | Drive position, velocity and extra effort commands |
 | `forces`, `torques` | World-frame arrays of shape (body count, 3) |
 
 `world.step(actions, steps=n)` advances n steps with the given controls and
@@ -48,6 +49,33 @@ Body-only worlds accept a gravity vector. Arm worlds use model gravity and
 accept joint limits, friction loss, slip speed, compliant pads and link
 pairs. The full sheet, mesh deformation and particle fluid solvers retain
 their own stepping APIs. Use `Tank` for lumped water systems here.
+
+## Position and velocity drives
+
+Use `JointDrive` with an effort-rated arm in `World` or `WorldBatch`.
+Gains and targets follow the robot's joint order. This example drives
+the shoulder toward an angle and controls the elbow's velocity.
+
+```python
+from robophysics.urdf import load_urdf
+from robophysics.world import JointDrive, World
+
+robot = load_urdf("benchmarks/validation/two_link.urdf")
+drive = JointDrive(kp=[80, 0], kd=[8, 1])
+world = World(dt=0.001, joint_drive=drive, **robot.world_options())
+state = world.step({"arm.target_q": [0.5, 0], "arm.target_v": [0, -0.25]}, steps=10)
+print(state["arm.q"], state["arm.v"], state["arm.effort"])
+```
+
+Each tick computes `feedforward + kp * (target_q - q) + kd * (target_v - v)`
+and clips the result to the joint effort ratings. The solver then applies
+gravity, friction, stops and contact forces. Targets can extend beyond a
+stop to maintain pressure. Continuous angles use unwrapped radians.
+Position targets start at the initial pose. Velocity and feedforward start
+at zero. Use zero position gain for velocity control or zero gains for
+direct feedforward. Feedforward inputs must stay within the joint ratings.
+Choose gains for the joint inertia and timestep. Excessive gains can
+cause oscillation. This model omits motor lag and electrical dynamics.
 
 ## Reproducible rollouts
 

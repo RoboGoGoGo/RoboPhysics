@@ -12,7 +12,7 @@ from robophysics.fixture import Fixture
 from robophysics.functional import Battery, Circuit, Machine, Spring, Switch, Trigger
 from robophysics.rigid import Body, LinkPairs
 from robophysics.scene import Fixed, StaticScene
-from robophysics.world import World
+from robophysics.world import JointDrive, World
 from robophysics.world_batch import WorldBatch
 
 
@@ -58,7 +58,7 @@ def tree():
     )
 
 
-def paired_jaws(*, reverse=False):
+def paired_jaws(*, reverse=False, joint_drive=None):
     probes = [Sphere(i, (0, 0, 0), 0.01) for i in (1, 2)]
     return World(
         dt=0.001,
@@ -67,8 +67,13 @@ def paired_jaws(*, reverse=False):
         spheres=probes[::-1] if reverse else probes,
         link_pairs=LinkPairs(probes, [(1, 0), (0, 1)]),
         effort_limits=[2, 2],
+        joint_drive=joint_drive,
         iterations=8,
     )
+
+
+def driven_jaws():
+    return paired_jaws(joint_drive=JointDrive(kp=[400, 400], kd=[6, 6]))
 
 
 def rolling():
@@ -89,6 +94,7 @@ def verify(case, device):
         (tree, {"arm.effort": [[0.5, 0.2, 0.05], [-0.2, 0.4, 0.3]]}),
         (pushed_key, {"arm.effort": [[2, 0], [-2, 0]]}),
         (paired_jaws, {"arm.effort": [[2, -1], [-1, 2]]}),
+        (driven_jaws, {"arm.target_q": [[0, 0], [-0.02, 0.02]]}),
         (rolling, {"torques": np.full((2, 2, 3), 0.001), "forces": np.zeros((2, 2, 3))}),
     ):
         with case.subTest(device=device, model=factory.__name__):
@@ -144,6 +150,19 @@ def fill_check(case, device):
 
 
 class BatchContactTests(unittest.TestCase):
+    def test_drive_stalls_at_contact_and_reports_applied_effort(self):
+        world = driven_jaws()
+        self.assertNotIn("arm.effort", world.action_keys)
+        state = world.step({"arm.target_q": [0, 0]}, steps=5)
+        np.testing.assert_allclose(state["arm.q"], [-0.01, 0.01])
+        np.testing.assert_allclose(state["arm.effort"], [2, -2])
+        np.testing.assert_allclose(world.contacts[0].impulse, [-0.002, 0, 0])
+        state = world.step({"arm.target_q": [-0.01, 0.01], "arm.target_v": [-0.1, 0.1]})
+        np.testing.assert_allclose(state["arm.effort"], [-0.6, 0.6])
+        self.assertLess(state["arm.v"][0], 0)
+        with self.assertRaises(ValueError):
+            world.step({"arm.feedforward": [3, 0]})
+
     def test_link_impulse_and_momentum_per_lane(self):
         world = paired_jaws()
         batch = WorldBatch(world, 2)
