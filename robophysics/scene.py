@@ -168,6 +168,35 @@ def _rays(
     return dist, ids
 
 
+def _hierarchy(lo, hi):
+    """Depth-first bounding volume hierarchy for collision or lighting queries."""
+    centers = (lo + hi) / 2
+    n = max(0, 2 * len(centers) - 1)
+    low = np.empty((n, 3))
+    high = np.empty((n, 3))
+    skip = np.empty(n, dtype=np.int32)
+    leaf = np.full(n, -1, dtype=np.int32)
+
+    def build(ids, i):
+        low[i] = lo[ids].min(axis=0)
+        high[i] = hi[ids].max(axis=0)
+        if len(ids) == 1:
+            leaf[i] = ids[0]
+            end = i + 1
+        else:
+            axis = np.argmax(np.ptp(centers[ids], axis=0))
+            order = ids[np.argsort(centers[ids, axis], kind="stable")]
+            mid = len(ids) // 2
+            right = build(order[:mid], i + 1)
+            end = build(order[mid:], right)
+        skip[i] = end
+        return end
+
+    if n:
+        build(np.arange(len(centers)), 0)
+    return low, high, skip, leaf
+
+
 class StaticScene:
     """Immutable shapes in stable input order. Build the hierarchy once per scene."""
 
@@ -207,29 +236,7 @@ class StaticScene:
         self._owners = np.array(owners, np.int32)
         self._faces = np.array(faces, np.int32)
         lo, hi = np.concatenate(lo), np.concatenate(hi)
-        centers = (lo + hi) / 2
-        n = 2 * len(centers) - 1
-        self._low = np.empty((n, 3))
-        self._high = np.empty((n, 3))
-        self._skip = np.empty(n, dtype=np.int32)
-        self._leaf = np.full(n, -1, dtype=np.int32)
-
-        def build(ids, i):
-            self._low[i] = lo[ids].min(axis=0)
-            self._high[i] = hi[ids].max(axis=0)
-            if len(ids) == 1:
-                self._leaf[i] = ids[0]
-                end = i + 1
-            else:
-                axis = np.argmax(np.ptp(centers[ids], axis=0))
-                order = ids[np.argsort(centers[ids, axis], kind="stable")]
-                mid = len(ids) // 2
-                right = build(order[:mid], i + 1)
-                end = build(order[mid:], right)
-            self._skip[i] = end
-            return end
-
-        build(np.arange(len(centers)), 0)
+        self._low, self._high, self._skip, self._leaf = _hierarchy(lo, hi)
 
     def _candidates(self, low, high):
         return _query(self._low, self._high, self._skip, self._leaf, low, high)

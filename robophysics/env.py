@@ -49,12 +49,15 @@ class TaskEnv:
         self._done = terminated or truncated
         return host(state)[0].copy(), float(reward[0]), terminated, truncated, self._info(success)
 
-    def render(self, camera=None):
+    def render(self, camera=None, *, lighting="flat"):
         """Read synchronized RGB, axial depth and instance IDs without advancing time."""
         if camera is None and self.config.cameras:
             camera = self.config.cameras[0]
         if camera not in self.config.cameras:
             raise ValueError("Select a camera declared in the task")
-        if camera not in self._cameras:
-            self._cameras[camera] = self.batch.camera(camera, *self.config.camera_size)
-        return self._cameras[camera].render(lane=0)
+        key = (camera, lighting)
+        if key not in self._cameras:
+            self._cameras[key] = self.batch.camera(
+                camera, *self.config.camera_size, lighting=lighting
+            )
+        return self._cameras[key].render(lane=0)

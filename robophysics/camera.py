@@ -119,6 +119,7 @@ class Pinhole:
         fovy=42.0,
         near=0.005,
         light=(0.45, -0.4, 1.0),
+        lighting="flat",
     ):
         if (
             not all(isinstance(n, int) and n > 0 for n in (width, height))
@@ -126,6 +127,9 @@ class Pinhole:
             or not 0 < near < np.inf
         ):
             raise ValueError("Invalid camera intrinsics")
+        if lighting not in ("flat", "studio"):
+            raise ValueError("Expected flat or studio lighting")
+        self.lighting = lighting
         self.width, self.height, self.near = width, height, near
         self.eye = _array(eye, (3,)).copy()
         forward = _unit(_array(target, (3,)) - self.eye)
@@ -220,11 +224,12 @@ class Pinhole:
         )
         return mask
 
-    def render(self, vertices, faces, colors, instances, *, samples=1):
+    def render(self, vertices, faces, colors, instances, *, samples=1, materials=None):
         """Rasterize indexed triangles with per-face RGB and positive instance IDs.
 
         Background has zero depth and ID. With samples=3 the center ray supplies
-        geometry and a 3 by 3 box filter supplies RGB.
+        geometry and a 3 by 3 box filter supplies RGB. In studio lighting,
+        materials maps instance IDs to "wood", "metal" or "matte" finishes.
         """
         v = np.asarray(vertices, dtype=float)
         f = np.asarray(faces)
@@ -253,12 +258,15 @@ class Pinhole:
         shape = (h * samples, w * samples)
         image = np.full((*shape, 3), 32, dtype=np.uint8)
         depth = np.full(shape, np.inf)
-        labels = np.zeros(shape, np.uint16)
+        studio = self.lighting == "studio"
+        # Retain the winning triangle for shading without changing the depth test.
+        labels = np.zeros(shape, np.int32 if studio else np.uint16)
+        face_ids = np.arange(1, len(f) + 1, dtype=np.int32) if studio else ids
         _draw(
             (v - self.eye) @ self.basis.T,
             np.ascontiguousarray(f, dtype=np.int32),
             rgb,
-            ids,
+            face_ids,
             self.focal * samples,
             self.near,
             self.light,
@@ -266,6 +274,11 @@ class Pinhole:
             depth,
             labels,
         )
+        if studio:
+            from ._studio import shade
+
+            shade(self, samples, v, f, rgb, ids, materials, labels, depth, image)
+            labels = np.concatenate(([0], ids)).astype(np.uint16)[labels]
         if samples == 3:
             image = (
                 (image.reshape(h, 3, w, 3, 3).sum(axis=(1, 3), dtype=np.uint16) + 4) // 9

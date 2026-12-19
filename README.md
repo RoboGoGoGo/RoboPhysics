@@ -722,6 +722,8 @@ The load cell lags by two samples, or 20 ms. Contact channels measure
 the most recent physics step. Use stride one for short impacts.
 Checkpoint the suite to preserve delayed samples and seeded noise.
 
+Use `env.render(lighting="studio")` for soft shadows and material highlights.
+[Compare the two lighting modes on Panda](docs/sensors.md#studio-lighting-for-camera-frames).
 The native CPU renderer returns three aligned arrays on demand.
 
 | Channel | Shape and dtype | Meaning |

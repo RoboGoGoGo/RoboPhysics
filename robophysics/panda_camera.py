@@ -115,6 +115,7 @@ class PandaCamera:
         if self.env.ground_plane:
             g.box(1, (0.35, 0, floor - 0.025), (0.25, 0.32, 0.025), _TABLE)
         self.background = None
+        studio = self.camera.lighting == "studio"
         if self.env.scene is not None:
             if len(self.env.scene.shapes) > 64536:
                 raise ValueError("Too many scene labels for uint16")
@@ -133,7 +134,8 @@ class PandaCamera:
                     ]
                     fixed.spindle(label, shape.position - dz, shape.position + dz, profile, _STEEL)
             fv, _, ff, fc, fl = fixed.pack()
-            self.background = self.camera.render(fv, ff, fc, fl, samples=self.samples)
+            if not studio:
+                self.background = self.camera.render(fv, ff, fc, fl, samples=self.samples)
         markers = _Geometry() if virtual_targets and targets is not None else g
         for idx, (key, color) in enumerate(
             (("blue", (19, 94, 243)), ("orange", (255, 116, 18))), 2
@@ -188,6 +190,18 @@ class PandaCamera:
             np.concatenate((colors, ac)),
             np.concatenate((labels, al + 100)),
         )
+        if studio:
+            # Fixed room surfaces share the light pass, with identity transforms.
+            if self.env.scene is not None:
+                v, frames, f, colors, labels = self.geometry
+                self.geometry = (
+                    np.concatenate((v, fv)),
+                    np.concatenate((frames, np.zeros(len(fv), np.int32))),
+                    np.concatenate((f, ff + len(v))),
+                    np.concatenate((colors, fc)),
+                    np.concatenate((labels, fl)),
+                )
+            self.geometry[3][self.geometry[4] == 1] = (197, 159, 117)
         self.rotations = np.repeat(np.eye(3)[None], 200 + len(self.env.fixtures), axis=0)
         self.origins = np.zeros((len(self.rotations), 3))
         self.casters = self.geometry[2][self.geometry[4] >= 10]
@@ -205,7 +219,16 @@ class PandaCamera:
         self.rotations[objects] = obs.get("body_rotation", obs["rotation"])
         v, frames, faces, colors, labels = self.geometry
         world = np.einsum("nij,nj->ni", self.rotations[frames], v) + self.origins[frames]
-        result = self.camera.render(world, faces, colors, labels, samples=self.samples)
+        result = self.camera.render(
+            world,
+            faces,
+            colors,
+            labels,
+            samples=self.samples,
+            materials={1: "wood", 2: "matte", 3: "matte"}
+            if self.camera.lighting == "studio"
+            else None,
+        )
         if self.background is not None:
             z = self.background.depth
             front = (z > 0) & ((result.depth == 0) | (z < result.depth))
@@ -216,6 +239,8 @@ class PandaCamera:
             z = self.overlay.depth
             marked = (z > 0) & ((result.depth == 0) | (z < result.depth))
             result.rgb[marked] = self.overlay.rgb[marked]
+        if self.camera.lighting == "studio":
+            return result
         # Project only the moving geometry onto the tabletop. The shadow
         # affects radiance alone, leaving depth and object identity intact.
         light = self.camera.basis.T @ self.camera.light

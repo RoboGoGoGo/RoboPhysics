@@ -234,9 +234,11 @@ class TaskBatch:
     def model_id(self):
         return self.world.model_id
 
-    def camera(self, name, height, width):
+    def camera(self, name, height, width, *, lighting="flat"):
         """Create a renderer. Call render(lane=index) between steps for synchronized frames."""
-        return WorldCamera(self.world, Pinhole(width, height, **self._cameras[name]))
+        return WorldCamera(
+            self.world, Pinhole(width, height, lighting=lighting, **self._cameras[name])
+        )
 
     def _state(self, values):
         return self._xp.concatenate([v.reshape(self.size, -1) for v in values.values()], 1)

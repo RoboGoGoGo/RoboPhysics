@@ -217,8 +217,10 @@ class ExperimentBatch:
             raise ValueError("Invalid experiment goal")
         self.index = self.state_names.index(self.goal["field"])
 
-    def camera(self, name, height, width):
-        return ExperimentCamera(self, Pinhole(width, height, **self._cameras[name]))
+    def camera(self, name, height, width, *, lighting="flat"):
+        return ExperimentCamera(
+            self, Pinhole(width, height, lighting=lighting, **self._cameras[name])
+        )
 
     def reset(self):
         self.lanes = [self.solver(self.name, self.control_hz) for _ in range(self.size)]

@@ -220,3 +220,40 @@ for a visible floor. The infinite contact plane, water inventories and
 electrical components without shapes have no rendered surface.
 
 [Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)
+
+## Studio lighting for camera frames
+
+![Same Panda pose and camera, flat lighting on the left and studio lighting on the right](camera-lighting.png)
+
+Use `lighting="studio"` for CPU renders with soft cast shadows, contact
+shading, highlights on curved surfaces and a neutral backdrop. Both modes
+use the same camera rays and triangle depth test. The backdrop has zero
+depth and instance ID. The Panda table has a procedural wood finish.
+Existing calls default to `"flat"` so recordings keep their original RGB.
+
+```python
+import robophysics
+
+env = robophysics.make("gripper")
+frame = env.render(lighting="studio")
+```
+
+For a batch, pass the same keyword to `batch.camera(name, height, width)`.
+For a custom view, pass it to `Pinhole` and use that lens with
+`WorldCamera` or `PandaCamera`. When rendering triangles directly,
+`lens.render(..., materials={1: "wood", 5: "metal", 7: "matte"})` selects
+finishes by instance ID. The default finish is paint. Wood grain uses
+world coordinates and is intended for stationary surfaces.
+
+This mode traces shadow and ambient rays on the CPU. Use the fast extra
+for full scenes and allow time for compilation on the first frame.
+It is intended for inspecting or exporting frames. Finishes and lighting
+are approximations. In particular, the renderer assumes opaque surfaces.
+Reproduce the comparison above from the source checkout with
+
+```sh
+python -m pip install -e '.[fast]' Pillow
+python -m scripts.camera_lighting comparison.png
+```
+
+The script asserts equal depth and instance arrays before saving the pair.
