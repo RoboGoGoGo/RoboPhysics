@@ -15,6 +15,7 @@ from .arm import _array
 from .contact import _jacobian, _prepare_step
 from .fixture import Fixture, _transmissions
 from .liquid import _hulls, _Solids
+from .mechanisms import equations
 from .mesh import surface_contacts
 from .scene import Fixed, StaticScene
 from .solid import Solid, sphere_contacts
@@ -328,6 +329,9 @@ def _solve(
     softness,
     tangent_k,
     joint_inv,
+    bilateral,
+    directions,
+    goals,
     lower,
     upper,
     dry_cap,
@@ -377,6 +381,12 @@ def _solve(
                 for k in range(len(local)):
                     v[columns[i, k]] = local[k]
             impulses[i] = next_pn * n + trial
+        for r in range(len(goals)):
+            delta = goals[r]
+            for j in range(bilateral.shape[1]):
+                delta -= bilateral[r, j] * v[j]
+            for j in range(bilateral.shape[1]):
+                v[j] += directions[r, j] * delta
         for j in range(len(dry)):
             if dry_cap[j] > 0:
                 # Implicit linear friction near zero, saturated at the dry limit.
@@ -481,6 +491,7 @@ def step_scene(
     fixture_contacts=False,
     surfaces=None,
     suction=(),
+    constraints=(),
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -512,6 +523,7 @@ def step_scene(
         fixture_contacts,
         surfaces,
         suction,
+        constraints,
     )
 
 
@@ -601,6 +613,7 @@ def _integrate(
     fixture_contacts=False,
     surfaces=None,
     suction=(),
+    constraints=(),
 ):
     if scene is not None and not isinstance(scene, StaticScene):
         raise ValueError("Expected a StaticScene")
@@ -1201,6 +1214,10 @@ def _integrate(
         twist, twist_response = _twist_rows(
             rows, arm, c, inertia, sparse, row_width, lever, fixtures, joint_inv
         )
+    bilateral, goals = equations(arm, constraints, c, q, dt)
+    directions = bilateral @ joint_inv[:robot_n, :robot_n]
+    effective = (directions * bilateral).sum(axis=1)
+    directions /= np.where(effective > 1e-14, effective, np.inf)[:, None]
     impulses, spin = _solve(
         velocity,
         columns,
@@ -1214,6 +1231,9 @@ def _integrate(
         np.array([row[9] for row in rows], dtype=float),
         kt,
         joint_inv,
+        bilateral,
+        directions,
+        goals,
         lower,
         upper,
         cap,
@@ -1226,6 +1246,8 @@ def _integrate(
         if previous_contacts
         else np.zeros((len(rows), 3)),
     )
+    if len(goals) and np.any(abs(bilateral @ velocity[:robot_n] - goals) > 1e-6):
+        raise FloatingPointError("Unresolved robot constraint. Check anchors, limits or iterations")
     if not np.isfinite(velocity).all():
         raise FloatingPointError("Invalid contact response")
     # Stage every orientation before committing the fluid or any body.

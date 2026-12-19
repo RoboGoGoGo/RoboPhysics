@@ -95,6 +95,7 @@ class WorldBatch:
             "limits",
             "speed_limits",
             "link_pairs",
+            "constraints",
             "surfaces",
             "pad_compliance",
             "frictionloss",

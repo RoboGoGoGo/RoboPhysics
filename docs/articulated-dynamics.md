@@ -61,7 +61,7 @@ its name. Pair it with `robot.body_names[robot.spheres[i].body]` to find
 the link, for example when labeling contacts or assigning pad friction.
 Select `geometry="visual"` explicitly to derive proxies from visual
 primitives or `geometry="none"` to skip geometry. The reader rejects
-mesh collision geometry, mimic joints, floating bases and closed chains.
+mesh collision geometry and cycles in the URDF tree.
 Continuous joints have unbounded angles and require speed and effort limits.
 
 ## Batched joint motion
@@ -173,3 +173,30 @@ The default import behavior stays unchanged. For manual models include
 same probe sequence as spheres. Here `half` is the vector of half extents.
 Box contacts use the robot point Jacobian at each contact, so an off-center
 hit can turn a joint. For sheet, liquid and elastic coupling use spheres.
+
+## Transmissions, closures and moving bases
+
+`load_urdf` imports linear `mimic` relations. The follower keeps its mass
+and joint coordinate. Its effort rating still applies. Set the follower's
+effort to zero for a passive follower. For a nonzero offset, provide an
+initial `q` satisfying the relation. Use `WorldBatch` for coupled rollouts.
+
+Pass a sequence of `constraints` to `World` or `rigid.step_scene`. The
+classes below are in `robophysics.mechanisms`.
+
+- `JointCoupling(driver, follower, ratio, offset)` uses zero-based joint
+  indices and enforces `q[follower] = ratio * q[driver] + offset`. Negative
+  ratios suit opposing fingers. Initialize both position and velocity in phase.
+- `PointClosure(first, second, a, b)` keeps two link-local points together
+  with a ball joint. Use body indices, with body zero for the world. Start
+  with coincident anchors. Each tick corrects a fraction of position error
+  (default 0.2) through the velocity solve. This is a linearized constraint
+  and can drift at large timesteps. The solver reports unresolved velocity
+  constraints instead of committing an inconsistent step.
+
+For a mobile tree, call `load_urdf(path, base_speed=(5.0, 10.0))` with
+linear and angular coordinate speed caps in m/s and rad/s. The root needs
+positive mass and inertia. Six unactuated coordinates precede the URDF
+joints in x, y, z, yaw, pitch, roll order. Contacts, gravity and internal
+joint reactions move the base. Pitch is limited to ±1.56 rad to avoid
+the Euler singularity. This representation is unsuitable for flips.

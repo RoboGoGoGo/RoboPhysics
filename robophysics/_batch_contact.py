@@ -8,6 +8,7 @@ from ._batch_arm import Tree, dot, mv, prepare_arm, rotation, skew
 from ._batch_boxes import box_contacts, drift
 from .arm import _array
 from .contact import LinkBox, Sphere
+from .mechanisms import JointCoupling
 from .rigid import LinkPairs, PadCompliance
 from .scene import Fixed, StaticScene
 from .surfaces import response as surface_response
@@ -112,6 +113,13 @@ class Contacts:
         if pairs is not None and (not isinstance(pairs, LinkPairs) or pairs.spheres != w._spheres):
             raise ValueError("Collision pairs must match the robot spheres")
         self.link_pairs = () if pairs is None else pairs.indices.tolist()
+        self.closures = []
+        for constraint in opts.get("constraints", ()):
+            if isinstance(constraint, JointCoupling):
+                data = batch._array(constraint.row(self.n))
+            else:
+                data = tuple(batch._array(np.array(p)) for p in (constraint.a, constraint.b))
+            self.closures.append((constraint, data))
         self.fixtures = []
         groups = {f: (self.n + i, r) for i, g in enumerate(batch._groups) for f, r in g}
         for i, f in enumerate(w._machine.fixtures):
@@ -353,13 +361,32 @@ class Contacts:
             record.normal[:] = n
         return rows
 
-    def _solve(self, velocity, inverse, rows, bounds):
+    def _bilateral(self, tree, q):
+        def anchor(i, offset):
+            p = tree.origins[i] + mv(tree.rotations[i], offset)
+            return p, tree.jacobian(i, p, self.n)[0]
+
+        for c, data in self.closures:
+            if isinstance(c, JointCoupling):
+                yield data, (c.offset - dot(data, q)) / self.dt
+            else:
+                a, ja = anchor(c.first, data[0])
+                b, jb = anchor(c.second, data[1])
+                for i in range(3):
+                    yield ja[:, i] - jb[:, i], (b[:, i] - a[:, i]) * (c.stabilization / self.dt)
+
+    def _solve(self, velocity, inverse, rows, bounds, bilateral):
         xp = self.xp
         z = self.batch._zero
         impulses = [self.zero3] * len(rows)
         dry = [z] * len(bounds)
         stops = [z] * len(bounds)
-        for _ in range(self.iterations if rows or bounds else 0):
+        equations = []
+        for row, target in bilateral:
+            response = mv(inverse[:, :, : self.n], row)
+            k = dot(row, response[:, : self.n])
+            equations.append((row, target, response / xp.where(k > 1e-14, k, np.inf)[:, None]))
+        for _ in range(self.iterations if rows or bounds or equations else 0):
             for i, (
                 jac,
                 response,
@@ -393,6 +420,8 @@ class Contacts:
                     impulses[i] = new[:, None] * n + trial
                 else:
                     impulses[i] = new[:, None] * n
+            for row, target, response in equations:
+                velocity = velocity + response * (target - dot(row, velocity[:, : self.n]))[:, None]
             for i, (j, lo, hi, cap) in enumerate(bounds):
                 response = inverse[:, :, j]
                 k = response[:, j]
@@ -406,6 +435,8 @@ class Contacts:
                     updated = (xp.maximum(lo, xp.minimum(hi, free)) - free) / k
                     velocity = velocity + response * (updated - stops[i])[:, None]
                     stops[i] = updated
+        for row, target, _ in equations:
+            self.batch._bad |= abs(target - dot(row, velocity[:, : self.n])) > 1e-6
         for record, p in zip(self.records, impulses, strict=True):
             record.impulse[:] = p
             self.batch._bad |= ~xp.isfinite(p).all(-1)
@@ -453,7 +484,8 @@ class Contacts:
                 inv_I, x[b, "angular_momentum"] + self.dt * torque
             )
         rows = self._constraints(x, tree, velocity, inverse)
-        velocity = self._solve(velocity, inverse, rows, bounds)
+        bilateral = self._bilateral(tree, x[None, "arm.q"]) if self.closures else ()
+        velocity = self._solve(velocity, inverse, rows, bounds, bilateral)
         if n:
             y[None, "arm.v"] = velocity[:, :n]
             q = x[None, "arm.q"] + self.dt * velocity[:, :n]

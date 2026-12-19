@@ -1,0 +1,91 @@
+"""Bilateral joint transmissions and point closures on rigid robot trees."""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .arm import _array
+from .contact import _jacobian
+
+
+@dataclass(frozen=True)
+class JointCoupling:
+    """Constrain a follower coordinate to ratio * driver + offset."""
+
+    driver: int
+    follower: int
+    ratio: float = 1.0
+    offset: float = 0.0
+
+    def __post_init__(self):
+        if not np.isfinite([self.ratio, self.offset]).all() or not self.ratio:
+            raise ValueError("Expected finite ratio and offset with nonzero ratio")
+
+    def row(self, n):
+        row = np.zeros(n)
+        row[self.driver] = -self.ratio
+        row[self.follower] = 1.0
+        return row
+
+
+@dataclass(frozen=True)
+class PointClosure:
+    """Ball joint between two link-local anchors. Body zero is the world."""
+
+    first: int
+    second: int
+    a: tuple
+    b: tuple
+    stabilization: float = 0.2
+
+    def __post_init__(self):
+        object.__setattr__(self, "a", tuple(_array(self.a, (3,))))
+        object.__setattr__(self, "b", tuple(_array(self.b, (3,))))
+        if not 0 < self.stabilization <= 1:
+            raise ValueError("Expected a closure correction fraction in (0,1]")
+
+
+def validate(arm, constraints):
+    followers = {}
+    for c in constraints:
+        if isinstance(c, JointCoupling):
+            i, j, size = c.driver, c.follower, len(arm.axis)
+            if j in followers:
+                raise ValueError("Multiple drivers for one joint")
+            followers[j] = i
+        elif isinstance(c, PointClosure):
+            i, j, size = c.first, c.second, len(arm.mass)
+        else:
+            raise ValueError("Unknown robot constraint")
+        if i == j or any(type(k) is not int or not 0 <= k < size for k in (i, j)):
+            raise ValueError("Expected distinct, valid constraint indices")
+    for j in followers:
+        seen = set()
+        while j in followers:
+            if j in seen:
+                raise ValueError("Cyclic joint coupling")
+            seen.add(j)
+            j = followers[j]
+
+
+def equations(arm, constraints, tree, q, dt):
+    """Point velocity targets include a fraction of the position residual."""
+    if constraints:
+        validate(arm, constraints)
+    rows, targets = [], []
+    for c in constraints:
+        if isinstance(c, JointCoupling):
+            row = c.row(len(q))
+            rows.append(row)
+            targets.append((c.offset - row @ q) / dt)
+        else:
+
+            def anchor(link, local):
+                p = tree.origins[link] + tree.rotations[link] @ local
+                return p, _jacobian(arm, tree.origins, tree.rotations, link, p)
+
+            a, ja = anchor(c.first, c.a)
+            b, jb = anchor(c.second, c.b)
+            rows.extend(ja - jb)
+            targets.extend((b - a) * (c.stabilization / dt))
+    return np.array(rows, dtype=float).reshape(len(rows), len(q)), np.asarray(targets, dtype=float)

@@ -8,6 +8,7 @@ import numpy as np
 from .arm import Arm, _array, _validate
 from .articulation import Articulation, _allow, _numbers
 from .contact import LinkBox, Sphere
+from .mechanisms import JointCoupling, validate
 from .rigid import step_scene
 
 
@@ -115,10 +116,11 @@ class Robot(Articulation):
     speed: np.ndarray
     spheres: tuple[Sphere | LinkBox, ...]
     sphere_names: tuple[str | None, ...] = ()
+    couplings: tuple[JointCoupling, ...] = ()
 
     def world_options(self):
         """Supply the imported dynamics, contacts and actuator ratings to World."""
-        return {
+        options = {
             "arm": self.arm,
             "spheres": self.spheres,
             "limits": self.limits,
@@ -126,6 +128,9 @@ class Robot(Articulation):
             "effort_limits": self.effort,
             "frictionloss": self.frictionloss,
         }
+        if self.couplings:
+            options["constraints"] = self.couplings
+        return options
 
     def step(self, q, v, effort, dt, *, bodies=(), scene=None, **options):
         """Step with effort checks and speed and position constraints in the solver."""
@@ -137,6 +142,7 @@ class Robot(Articulation):
         upper = np.minimum(self.limits[:, 1], q + dt * self.speed)
         if np.any(lower > upper):
             raise ValueError("State exceeds position and velocity bounds")
+        constraints = self.couplings + tuple(options.pop("constraints", ()))
         return step_scene(
             self.arm,
             q,
@@ -146,6 +152,7 @@ class Robot(Articulation):
             bodies,
             self.spheres,
             scene=scene,
+            constraints=constraints,
             limits=np.column_stack((lower, upper)),
             frictionloss=self.frictionloss,
             **options,
@@ -153,9 +160,15 @@ class Robot(Articulation):
 
 
 def load_urdf(
-    source, *, gravity=(0.0, 0.0, -9.81), geometry="collision", approximate=False, exact_boxes=False
+    source,
+    *,
+    gravity=(0.0, 0.0, -9.81),
+    geometry="collision",
+    approximate=False,
+    exact_boxes=False,
+    base_speed=None,
 ):
-    """Load a URDF path or XML element. The root link is fixed at the world origin.
+    """Load a URDF path or XML element. The default root is fixed. Supply base_speed=(m/s, rad/s) for a moving base.
 
     Accepts fixed, revolute, continuous and prismatic joints. Bounded
     joints and effort and velocity limits must be explicit. No CAD files
@@ -176,7 +189,9 @@ def load_urdf(
     incoming = {}
     labels = set()
     for joint in root.findall("joint"):
-        _allow(joint, "name type", ("origin", "parent", "child", "axis", "limit", "dynamics"))
+        _allow(
+            joint, "name type", ("origin", "parent", "child", "axis", "limit", "dynamics", "mimic")
+        )
         label = joint.get("name")
         parent = _one(joint, "parent").get("link")
         child = _one(joint, "child").get("link")
@@ -210,7 +225,34 @@ def load_urdf(
         [],
         [],
     )
-    pending = [(next(iter(roots)), 0)]
+    if base_speed is not None:
+        rates = _array(base_speed, (2,))
+        if np.any(rates <= 0):
+            raise ValueError("Base speed caps must be positive")
+        for i, key in enumerate(
+            ("base_x", "base_y", "base_z", "base_yaw", "base_pitch", "base_roll")
+        ):
+            if key in labels or key in links:
+                raise ValueError("Floating base name already in use")
+            names.append(key)
+            joints.append(key)
+            parents.append(i)
+            indices.append(i)
+            offsets.append(np.zeros(3))
+            rotations.append(np.eye(3))
+            masses.append(0.0)
+            com.append(np.zeros(3))
+            inertias.append(np.zeros((3, 3)))
+            axes.append(np.eye(3)[i if i < 3 else 5 - i])
+            slides.append(i < 3)
+            damping.append(0.0)
+            friction.append(0.0)
+            effort.append(0.0)
+            speed.append(rates[int(i >= 3)])
+            # Exclude the Euler-coordinate singularity at vertical pitch.
+            limits.append((-1.56, 1.56) if i == 4 else (-np.inf, np.inf))
+    pending = [(next(iter(roots)), len(names) - 1)]
+    mimics = []
     while pending:
         name, parent = pending.pop()
         index = len(names)
@@ -225,7 +267,15 @@ def load_urdf(
         offsets.append(p)
         rotations.append(R)
         moving = kind != "fixed"
-        mass, center, tensor = _inertial(links[name], moving)
+        mass, center, tensor = _inertial(
+            links[name], moving or (joint is None and base_speed is not None)
+        )
+        mimic = None if joint is None else _one(joint, "mimic", optional=True)
+        if mimic is not None:
+            _allow(mimic, "joint multiplier offset")
+            if not moving or mimic.get("joint") not in labels:
+                raise ValueError("Invalid mimic joint")
+            mimics.append((len(joints), mimic))
         masses.append(mass)
         com.append(center)
         inertias.append(tensor)
@@ -260,7 +310,7 @@ def load_urdf(
             or min(damping[-1], friction[-1]) < 0
         ):
             raise ValueError("Invalid joint limits or passive dynamics")
-    if not joints or len(names) != len(links) + 1:
+    if not joints or len(names) != len(links) + 1 + (6 if base_speed is not None else 0):
         raise ValueError("Expected a connected tree with moving joints")
     arm = Arm(
         np.array(parents, np.int32),
@@ -277,6 +327,16 @@ def load_urdf(
         np.array(slides),
     )
     _validate(arm)
+    couplings = tuple(
+        JointCoupling(
+            joints.index(m.get("joint")),
+            i,
+            _scalar(m, "multiplier", "1"),
+            _scalar(m, "offset", "0"),
+        )
+        for i, m in mimics
+    )
+    validate(arm, couplings)
     return Robot(
         arm,
         tuple(names),
@@ -287,4 +347,5 @@ def load_urdf(
         np.array(speed),
         tuple(probe for _, probe in probes),
         tuple(name for name, _ in probes),
+        couplings,
     )

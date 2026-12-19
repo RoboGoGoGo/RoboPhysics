@@ -96,6 +96,8 @@ def joint_rollout(model, q, v, torques, dt, *, refresh=1, iterations=32):
     Returns [batch, step, position/velocity, joint]. The default refreshes
     dynamics at each step. Larger intervals approximate inertia and bias.
     """
+    if getattr(model, "couplings", ()):
+        raise ValueError("Use WorldBatch for coupled robot joints")
     arm = model.arm
     _validate(arm)
     if not 0 < dt < np.inf or any(type(k) is not int or k < 1 for k in (refresh, iterations)):

@@ -32,6 +32,7 @@ from .functional import (
     Valve,
     Vent,
 )
+from .mechanisms import JointCoupling, validate
 from .rigid import Body
 from .surfaces import SuctionCup, Surface
 
@@ -190,8 +191,12 @@ class World:
                     "slip_speed",
                     "pad_compliance",
                     "link_pairs",
+                    "constraints",
                 )
             )
+        if arm is not None and "constraints" in options:
+            options["constraints"] = tuple(options["constraints"])
+            validate(arm, options["constraints"])
         if options.keys() - allowed:
             raise ValueError(f"Unsupported world options: {options.keys() - allowed}")
         if options and not (arm is not None or bodies or machine.fixtures):
@@ -390,6 +395,12 @@ class World:
                 or not np.all(bounds[:, 1] >= q - 1e-9)
             ):
                 raise ValueError("Arm state outside joint limits")
+        for constraint in self._options.get("constraints", ()):
+            if isinstance(constraint, JointCoupling):
+                q = values["arm.q"]
+                row = constraint.row(len(q))
+                if abs(row @ q - constraint.offset) > 1e-8 or abs(row @ values["arm.v"]) > 2e-6:
+                    raise ValueError("Robot joint coupling out of phase")
         for gear in self._machine.gears:
             if max(gear.driver, gear.driven) >= len(self._machine.fixtures):
                 raise ValueError("Unknown gear endpoint")
