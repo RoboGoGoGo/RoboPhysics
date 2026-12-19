@@ -650,6 +650,30 @@ const Studio = (() => {
     return out;
   }
 
+  // Reuse the light and camera depth targets across frames and library cards.
+  const shadowSize = 1024;
+  const keyLight = unit([-0.57, -0.43, 1]);
+  function shadowTarget(gl) {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, shadowSize, shadowSize);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const buffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    const ready = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (ready) return { buffer, texture };
+    gl.deleteFramebuffer(buffer);
+    gl.deleteTexture(texture);
+    return null;
+  }
+
   function program(gl) {
     const prog = gl.createProgram();
     function shader(type, src) {
@@ -673,11 +697,20 @@ const Studio = (() => {
       uniform float fill, level, diameter;
       uniform int fabricStart;
       flat out float tint;
-      out vec3 n;
+      uniform bool ground;
+      uniform float floorZ, radius;
+      out vec3 n, position, surface;
       void main(){
         vec3 local=xyz;
         if (fill>=0.) local.z=level+(xyz.z-level+.0005)*fill;
-        gl_Position=vec4(projection*(rotation*local+offset),1.);
+        surface=local;
+        position=rotation*local+offset;
+        if(ground){
+          vec2 corner=vec2(gl_VertexID==1 ? 3. : -1.,gl_VertexID==2 ? 3. : -1.);
+          position=vec3(corner*2.5*radius,floorZ);
+        }
+        gl_Position=vec4(projection*position,1.);
+        if(ground) gl_Position.z=0.;
         gl_PointSize=max(1.,diameter);
         n=rotation*normal;
         field=cellColor;
@@ -694,26 +727,128 @@ const Studio = (() => {
       gl.FRAGMENT_SHADER,
       `#version 300 es
       precision highp float;
-      in vec3 n;
+      in vec3 n, position, surface;
+      uniform mat3 lightView;
+      uniform highp sampler2D shadowMap, viewDepth;
+      uniform mat3 cameraView;
+      uniform bool casting, ground, lit;
+      uniform vec3 keyLight;
       flat in vec3 field;
       in vec3 bary;
       uniform bool mapped, outline;
       flat in float tint;
-      uniform float diameter, depthRadius;
+      uniform float diameter, depthRadius, radius;
       uniform vec3 color,eye;
       out vec4 pixel;
+
+      // Sample a disk in the light's image. Correct for receiver slope so
+      // a sloping plane does not shadow itself as the filter widens.
+      float shadow(vec3 point, vec3 normal) {
+        vec3 q=.5+.5*(lightView*point);
+        if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return 0.;
+        vec3 L=lightView*normal;
+        vec2 slope=-L.xy/min(-.1*length(L),L.z);
+        float texel=1./float(textureSize(shadowMap,0).x);
+        float bias=texel*(.55+.65*length(slope));
+        float gap=0.;
+        for(int i=0;i<4;i++){
+          vec2 d=vec2((i&1)==0 ? -.006 : .006, i<2 ? -.006 : .006);
+          gap=max(gap,q.z+dot(d,slope)-texture(shadowMap,q.xy+d).r);
+        }
+        float spread=clamp(gap*.19,1.65*texel,.032);
+        // A larger minimum footprint on the ground softens silhouette edges.
+        if(ground) spread=.019;
+        float angle=6.283*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+        vec2 dir=vec2(cos(angle),sin(angle));
+        float occluded=0.;
+        for(int i=0;i<20;i++){
+          vec2 d=spread*sqrt((float(i)+.5)/20.)*dir;
+          float depth=texture(shadowMap,q.xy+d).r;
+          if(depth<1.) occluded+=step(depth,q.z+dot(d,slope)-bias);
+          dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+        }
+        return occluded/20.;
+      }
+
+      // Orthographic depth differences reconstruct neighbours in world space.
+      // Only nearby surfaces above the local tangent plane reduce sky light.
+      float ambientOcclusion(vec3 point, vec3 N) {
+        vec3 q=.5+.5*(cameraView*point);
+        float angle=6.283*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+        vec2 dir=vec2(cos(angle),sin(angle));
+        float sum=0.;
+        for(int i=0;i<16;i++) {
+          vec2 d=dir*(.003+float(i)*.0027);
+          vec2 uv=q.xy+d;
+          if(all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.)))) {
+            float z=texture(viewDepth,uv).r;
+            vec3 delta=transpose(cameraView)*vec3(d,z-q.z)/length(cameraView[0]);
+            float distanceToSample=length(delta);
+            float cosine=dot(N,delta)/max(distanceToSample,.000001);
+            if(z<1.) sum+=max(0.,cosine-.08)*(1.-smoothstep(.01,.11,distanceToSample));
+          }
+          dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+        }
+        return min(.75,sum*.13);
+      }
+
+      // Long studio panels reflected in coated housings and brushed rails.
+      // Coordinates for the surface finish stay in the moving link's frame.
+      vec3 finish(vec3 point, vec3 N) {
+        vec3 V=normalize(eye-.21*point*length(lightView[0]));
+        vec3 R=reflect(-V,N);
+        float metal=1.-smoothstep(.11,.25,max(color.r,max(color.g,color.b))-min(color.r,min(color.g,color.b)));
+        metal*=smoothstep(.22,.6,color.b);
+        vec3 seed=fract(surface*vec3(1773.6,1924.1,1888.3));
+        seed+=dot(seed,seed.yzx+31.37);
+        float grain=fract((seed.x+seed.y)*seed.z)-.5;
+        float phase=dot(surface,vec3(65.,16400.,10900.));
+        float brush=sin(phase)/(1.+fwidth(phase));
+        vec3 base=pow(color,vec3(2.2))*(1.+grain*.10+metal*.15*brush);
+        float ndl=max(0.,dot(N,keyLight));
+        float visible=ndl>0. ? 1.-shadow(point,N) : 0.;
+        float facing=max(0.,dot(N,V));
+        float rim=pow(clamp(1.-facing,0.,1.),5.);
+        vec3 sky=mix(vec3(.23,.21,.19),vec3(.51,.59,.71),N.z*.5+.5);
+        vec3 direct=vec3(1.04,.965,.87)*visible*ndl;
+        vec3 diffuse=base*(sky+direct+.19*max(0.,N.x));
+        float key=pow(max(0.,dot(R,keyLight)),24.)*visible;
+        float panel=exp(-9.*R.x*R.x-32.*(R.z-.62)*(R.z-.62))*smoothstep(.0,.6,R.y);
+        float strip=exp(-45.*(R.y+.32)*(R.y+.32)-6.*(R.z-.4)*(R.z-.4))*smoothstep(.2,.8,R.x);
+        vec3 env=vec3(.09+.21*R.z*R.z+4.*key+3.*panel+1.8*strip);
+        vec3 spec=mix(vec3(.04),base*.47,metal);
+        vec3 rgb=diffuse*(1.-.42*metal)+env*mix(spec,vec3(.8),rim);
+        rgb*=1.-ambientOcclusion(point,N);
+        // Roll highlights off without lifting the black rubber pads.
+        rgb=min(rgb,vec3(.72))+.28*(1.-exp(-max(rgb-.72,vec3(0.))/.28));
+        return pow(rgb,vec3(1./2.2));
+      }
       void main(){
         gl_FragDepth=gl_FragCoord.z;
+        if(ground) {
+          vec3 up=vec3(0.,0.,1.);
+          float a=.29*shadow(position,up)+.37*ambientOcclusion(position,up);
+          pixel=vec4(vec3(.09,.115,.16)*a,a);
+          return;
+        }
         if(diameter>0.) {
           vec2 p=2.*gl_PointCoord-1.;
           float d=1.-dot(p,p);
           if(d<0.) discard;
           float z=sqrt(d);
           gl_FragDepth-=depthRadius*z;
+          if(casting) return;
+          if(lit) {
+            vec3 normal=transpose(cameraView)*vec3(p.x,-p.y,-z)/length(cameraView[0]);
+            vec3 point=position+normal*depthRadius*radius/.3;
+            pixel=vec4(finish(point,normal),1.);
+            return;
+          }
           float l=.71+.3*max(0.,dot(vec3(p,z),vec3(-.4,-.55,.72)));
           pixel=vec4(color*l+vec3(.16*pow(l,12.)),1.);
           return;
         }
+        if(casting) return;
         vec3 N=normalize(n);
         if(dot(N,eye)<0.)N=-N;
         vec3 light=normalize(vec3(-.38,-.58,1.));
@@ -722,6 +857,10 @@ const Studio = (() => {
           vec3 edges=smoothstep(vec3(0.),fwidth(bary),bary);
           float line=min(edges.x,min(edges.y,edges.z));
           pixel=vec4(field*(.84+.17*l)*(outline ? .82+.18*line : 1.),1.);
+          return;
+        }
+        if(lit) {
+          pixel=vec4(tint*finish(position,N),1.);
           return;
         }
         float spec=.17*pow(max(0.,dot(normalize(eye+light),N)),25.);
@@ -770,6 +909,15 @@ const Studio = (() => {
       this.gl = gl;
       if (gl) {
         this.program = program(gl);
+        this.shadow = shadowTarget(gl);
+        this.depth = shadowTarget(gl);
+        gl.uniform1i(gl.getUniformLocation(this.program, "viewDepth"), 1);
+        this.uniforms = new Map();
+        const count = gl.getProgramParameter(this.program, gl.ACTIVE_UNIFORMS);
+        for (let i = 0; i < count; i++) {
+          const { name } = gl.getActiveUniform(this.program, i);
+          this.uniforms.set(name, gl.getUniformLocation(this.program, name));
+        }
         this.fieldBuffer = gl.createBuffer();
         this.buffer = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
@@ -832,6 +980,7 @@ const Studio = (() => {
       this.half = mul(sub(hi, lo), 0.5);
       this.floor = skin.length ? lo[2] : (data.floor ?? lo[2]);
       this.radius = Math.max(0.001, Math.hypot(...this.half));
+      this.illustrated = mode === "illustrated";
       this.home();
     }
     home() {
@@ -866,19 +1015,6 @@ const Studio = (() => {
           (h * (options.preview ? 0.403 : 0.36)) / extent(up),
         ));
       if (this.base) this.ground(options);
-      let loc;
-      if (gl) {
-        gl.viewport(0, 0, w, h);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        loc = (name) => gl.getUniformLocation(this.program, name);
-        gl.uniformMatrix3fv(
-          loc("projection"),
-          false,
-          mat(mul(right, (2 * scale) / w), mul(up, (2 * scale) / h), mul(eye, -0.6 / this.radius)),
-        );
-        gl.uniform3fv(loc("eye"), eye);
-        gl.uniform1i(loc("outline"), f.stress ? 1 : 0);
-      }
       const { field, range } = options;
       const mappedColor = (v) => heat((v - range[0]) / (range[1] - range[0]));
       if (gl && field) {
@@ -902,7 +1038,7 @@ const Studio = (() => {
         }
         gl.enableVertexAttribArray(2);
       } else if (gl) gl.disableVertexAttribArray(2);
-      const faces = [];
+      const faces = [], draws = [];
       for (const part of this.parts) {
         const pose = displayPose(part, f);
         const value = f.state[this.data.names.indexOf(part.signal)];
@@ -924,20 +1060,11 @@ const Studio = (() => {
           part.last = xyz;
         }
         if (gl) {
-          gl.uniform1i(loc("mapped"), field?.[part.id] ? 1 : 0);
-          gl.uniform1i(loc("fabricStart"), xyz && mesh.name === "Fabric" ? part.start : -1);
-          gl.uniform1f(loc("diameter"), part.radius ? 2 * scale * part.radius : 0);
-          gl.uniform1f(loc("depthRadius"), part.radius ? (0.3 * part.radius) / this.radius : 0);
-          gl.uniformMatrix3fv(
-            loc("rotation"),
-            false,
-            mat(pose.slice(3, 6), pose.slice(6, 9), pose.slice(9, 12)),
-          );
-          gl.uniform3fv(loc("offset"), sub(pose.slice(0, 3), this.center));
-          gl.uniform3fv(loc("color"), color);
-          gl.uniform1f(loc("fill"), fill);
-          gl.uniform1f(loc("level"), level);
-          gl.drawArrays(part.radius ? gl.POINTS : gl.TRIANGLES, part.start, part.count);
+          draws.push({
+            part, color, fill, level, fabric: xyz && mesh.name === "Fabric",
+            rotation: mat(pose.slice(3, 6), pose.slice(6, 9), pose.slice(9, 12)),
+            offset: sub(pose.slice(0, 3), this.center),
+          });
         } else if (part.radius) {
           for (let i = 0; i < xyz.length; i += 3) {
             const point = xyz.slice(i, i + 3);
@@ -962,7 +1089,75 @@ const Studio = (() => {
           }
         }
       }
-      if (!gl) {
+      if (gl) {
+        // Resolve moving geometry once, then draw exactly the same parts from
+        // the light and the eye. Keep field colours and collision views unlit.
+        const lit = !!this.shadow && !!this.depth && !field && (this.illustrated || !!f.vertices);
+        const loc = (name) => this.uniforms.get(name);
+        const cameraView = mat(
+          mul(right, (2 * scale) / w), mul(up, (2 * scale) / h), mul(eye, -0.6 / this.radius),
+        );
+        const render = (casting) => {
+          gl.uniform1i(loc("casting"), casting);
+          for (const { part, rotation, offset, color, fill, level, fabric } of draws) {
+            if (!casting) {
+              gl.uniform1i(loc("mapped"), field?.[part.id] ? 1 : 0);
+              gl.uniform1i(loc("fabricStart"), fabric ? part.start : -1);
+              gl.uniform3fv(loc("color"), color);
+            }
+            const r = (part.radius || 0) / this.radius;
+            gl.uniform1f(loc("diameter"), casting ? .96 * shadowSize * r : 2 * scale * (part.radius || 0));
+            gl.uniform1f(loc("depthRadius"), (casting ? .48 : .3) * r);
+            gl.uniformMatrix3fv(loc("rotation"), false, rotation);
+            gl.uniform3fv(loc("offset"), offset);
+            gl.uniform1f(loc("fill"), fill);
+            gl.uniform1f(loc("level"), level);
+            gl.drawArrays(part.radius ? gl.POINTS : gl.TRIANGLES, part.start, part.count);
+          }
+        };
+        gl.uniform1i(loc("lit"), lit);
+        if (lit) {
+          const u = unit(cross([0, 0, 1], keyLight));
+          const lightView = mul(mat(u, cross(keyLight, u), mul(keyLight, -1)), .96 / this.radius);
+          gl.uniform3fv(loc("keyLight"), keyLight);
+          gl.uniformMatrix3fv(loc("lightView"), false, lightView);
+          // Both depth maps cover the swept sphere. Equal scale on all
+          // axes preserves point sprites and keeps distances independent of zoom.
+          const depthView = mul(mat(right, up, mul(eye, -1)), .96 / this.radius);
+          gl.uniformMatrix3fv(loc("cameraView"), false, depthView);
+          gl.uniform1f(loc("radius"), this.radius);
+          gl.viewport(0, 0, shadowSize, shadowSize);
+          for (const [target, unit, matrix] of [
+            [this.shadow, gl.TEXTURE0, lightView],
+            [this.depth, gl.TEXTURE1, depthView],
+          ]) {
+            gl.uniformMatrix3fv(loc("projection"), false, matrix);
+            gl.activeTexture(unit);
+            gl.bindTexture(gl.TEXTURE_2D, null);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, target.buffer);
+            gl.clear(gl.DEPTH_BUFFER_BIT);
+            render(true);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.bindTexture(gl.TEXTURE_2D, target.texture);
+          }
+          gl.activeTexture(gl.TEXTURE0);
+        }
+        gl.viewport(0, 0, w, h);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.uniformMatrix3fv(loc("projection"), false, cameraView);
+        gl.uniform3fv(loc("eye"), eye);
+        gl.uniform1i(loc("outline"), f.stress ? 1 : 0);
+        if (lit && s > 0 && this.vertices.length >= 18) {
+          // Receive shadows on a transparent plane behind the entire model.
+          gl.uniform1i(loc("ground"), 1);
+          gl.uniform1f(loc("floorZ"), this.floor - this.center[2]);
+          gl.depthMask(false);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.depthMask(true);
+          gl.uniform1i(loc("ground"), 0);
+        }
+        render(false);
+      } else {
         const ctx = this.fallback;
         ctx.clearRect(0, 0, w, h);
         for (const [, tri, style, radius] of faces.sort((a, b) => a[0] - b[0])) {

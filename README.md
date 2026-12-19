@@ -319,8 +319,12 @@ goal with 2 N. Choose **Push with 0.28 N** to reach 21.92 cm.
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs for both trials. Each pair changes one input
 channel and ends with one trial inside the goal band and one outside.
-A browser with WebGL 2 gives the smoothest
-playback. The viewer falls back to canvas rendering when needed.
+WebGL 2 adds [soft shadows and highlights](docs/studio-lighting.png) to
+the model. Orbit the gripper to see reflections shift across the rails
+and step forward to watch the shadow move with each jaw. The viewer
+keeps the original stress and temperature colours when a field is active.
+These effects change only the preview. Browsers without WebGL 2 use a
+simpler Canvas rendering.
 
 **Export actions** downloads one JSON array of control vectors. To run
 those controls again, use **Controls → Import actions** in the same live
