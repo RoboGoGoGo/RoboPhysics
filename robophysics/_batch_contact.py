@@ -7,6 +7,7 @@ import numpy as np
 from ._batch_arm import Tree, dot, mv, prepare_arm, rotation, skew
 from .arm import _array
 from .contact import Sphere
+from .rigid import LinkPairs
 from .scene import Fixed, StaticScene
 
 
@@ -82,6 +83,10 @@ class Contacts:
             if not isinstance(probe, Sphere) or probe.body >= len(self.arm.mass):
                 raise ValueError("Invalid arm probe")
             self.probes.append((probe, batch._array(np.array(probe.center))))
+        pairs = opts.get("link_pairs")
+        if pairs is not None and (not isinstance(pairs, LinkPairs) or pairs.spheres != w._spheres):
+            raise ValueError("Collision pairs must match the robot spheres")
+        self.link_pairs = () if pairs is None else pairs.indices.tolist()
         self.fixtures = []
         groups = {f: (self.n + i, r) for i, g in enumerate(batch._groups) for f, r in g}
         for i, f in enumerate(w._machine.fixtures):
@@ -181,7 +186,7 @@ class Contacts:
 
         def pair(a, b, probe=False):
             # A probe contacts a fixed or moving fixture at the probe surface.
-            # Free spheres use the midpoint of the two surface points.
+            # Free spheres and self-contact use the midpoint of both surfaces.
             distance, n = self._distance(b, a.center)
             gap = distance - a.radius
             radius = a.radius if probe else (0.5 * (distance + a.radius))[:, None]
@@ -195,6 +200,8 @@ class Contacts:
                 yield floor(p)
             for b in bodies:
                 yield pair(b, p)
+        for i, j in self.link_pairs:
+            yield pair(probes[i], probes[j])
         for p in probes:
             for static in self.fixed:
                 yield pair(p, static, True)
@@ -217,7 +224,8 @@ class Contacts:
             for site, sign in ((a, 1), (b, -1)):
                 if site is not None and site.jacobian is not None:
                     start, block = site.jacobian(point)
-                    jac[:, :, start : start + block.shape[-1]] = sign * block
+                    # Both links of a self-contact use the same joint columns.
+                    jac[:, :, start : start + block.shape[-1]] += sign * block
             response = inverse @ jac.swapaxes(-1, -2)
             k = jac @ response
             kn = dot(n, mv(k, n))

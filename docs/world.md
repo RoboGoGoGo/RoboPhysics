@@ -111,7 +111,8 @@ A numerical failure rolls back the whole call, including controls and time.
 | Articulated arms and probe contacts | Yes | Hinge, slide and welded links with spherical probes, joint limits and dry friction |
 | Free bodies | Spheres, boxes, convex and compound shapes | Spheres with translation and spin |
 | Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres and oriented boxes |
-| Compliance, self-contact and slip regularization | Yes | Use the scalar solver |
+| Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
+| Compliance and slip regularization | Yes | Use the scalar solver |
 
 Unsupported configurations raise an error during batch construction.
 CUDA graph capture records a fixed step without advancing time. It is

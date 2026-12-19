@@ -94,6 +94,7 @@ class WorldBatch:
             "iterations",
             "limits",
             "speed_limits",
+            "link_pairs",
             "frictionloss",
             "scene",
         }:

@@ -10,7 +10,7 @@ from robophysics.contact import Sphere
 from robophysics.fill import dispense, make_station, scale_ml
 from robophysics.fixture import Fixture
 from robophysics.functional import Battery, Circuit, Machine, Spring, Switch, Trigger
-from robophysics.rigid import Body
+from robophysics.rigid import Body, LinkPairs
 from robophysics.scene import Fixed, StaticScene
 from robophysics.world import World
 from robophysics.world_batch import WorldBatch
@@ -58,6 +58,19 @@ def tree():
     )
 
 
+def paired_jaws(*, reverse=False):
+    probes = [Sphere(i, (0, 0, 0), 0.01) for i in (1, 2)]
+    return World(
+        dt=0.001,
+        arm=jaws()._replace(gravity=np.zeros(3)),
+        q=[-0.01, 0.01],
+        spheres=probes[::-1] if reverse else probes,
+        link_pairs=LinkPairs(probes, [(1, 0), (0, 1)]),
+        effort_limits=[2, 2],
+        iterations=8,
+    )
+
+
 def rolling():
     a = Body(0.3, [0, 0, 0.03], radius=0.03)
     a.velocity[:] = [1, 0.3, -0.1]
@@ -75,6 +88,7 @@ def verify(case, device):
     for factory, commands in (
         (tree, {"arm.effort": [[0.5, 0.2, 0.05], [-0.2, 0.4, 0.3]]}),
         (pushed_key, {"arm.effort": [[2, 0], [-2, 0]]}),
+        (paired_jaws, {"arm.effort": [[2, -1], [-1, 2]]}),
         (rolling, {"torques": np.full((2, 2, 3), 0.001), "forces": np.zeros((2, 2, 3))}),
     ):
         with case.subTest(device=device, model=factory.__name__):
@@ -130,6 +144,24 @@ def fill_check(case, device):
 
 
 class BatchContactTests(unittest.TestCase):
+    def test_link_impulse_and_momentum_per_lane(self):
+        world = paired_jaws()
+        batch = WorldBatch(world, 2)
+        lanes = batch.state_dict()
+        lanes[0]["state"]["arm.v"] = [2, -1]
+        lanes[1]["state"]["arm.v"] = [-1, 2]
+        batch.restore(lanes)
+        world.restore(lanes[0])
+        world.step()
+        state = batch.step()
+        np.testing.assert_allclose(state["arm.v"], [[0.5, 0.5], [-1, 2]], atol=1e-12)
+        (hit,) = batch.contacts
+        self.assertEqual((hit.receiver, hit.other), ("probe.0", "probe.1"))
+        np.testing.assert_allclose(hit.impulse[0], world.contacts[0].impulse)
+        np.testing.assert_allclose(hit.impulse, [[-0.12, 0, 0], [0, 0, 0]], atol=1e-12)
+        with self.assertRaisesRegex(ValueError, "match"):
+            WorldBatch(paired_jaws(reverse=True), 2)
+
     def test_contact_and_dynamics(self):
         verify(self, "cpu")
 
