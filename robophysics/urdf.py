@@ -7,7 +7,7 @@ import numpy as np
 
 from .arm import Arm, _array, _validate
 from .articulation import Articulation, _allow, _numbers
-from .contact import Sphere
+from .contact import LinkBox, Sphere
 from .rigid import step_scene
 
 
@@ -67,7 +67,7 @@ def _inertial(link, moving):
     return mass, center, R @ raw @ R.T
 
 
-def _probes(link, body, geometry, approximate):
+def _probes(link, body, geometry, approximate, exact_boxes):
     if geometry == "none":
         return
     for shape in link.findall(geometry):
@@ -79,6 +79,9 @@ def _probes(link, body, geometry, approximate):
         part = geom[0]
         if part.tag == "sphere":
             yield name, Sphere(body, tuple(offset), _scalar(part, "radius"))
+            continue
+        if part.tag == "box" and exact_boxes:
+            yield name, LinkBox(body, offset, _numbers(part, "size", 3) / 2, R)
             continue
         if not approximate or part.tag not in ("box", "cylinder"):
             raise ValueError(f"Unsupported exact {part.tag} collision on {link.get('name')}")
@@ -110,7 +113,7 @@ def _probes(link, body, geometry, approximate):
 class Robot(Articulation):
     effort: np.ndarray
     speed: np.ndarray
-    spheres: tuple[Sphere, ...]
+    spheres: tuple[Sphere | LinkBox, ...]
     sphere_names: tuple[str | None, ...] = ()
 
     def world_options(self):
@@ -149,7 +152,9 @@ class Robot(Articulation):
         )
 
 
-def load_urdf(source, *, gravity=(0.0, 0.0, -9.81), geometry="collision", approximate=False):
+def load_urdf(
+    source, *, gravity=(0.0, 0.0, -9.81), geometry="collision", approximate=False, exact_boxes=False
+):
     """Load a URDF path or XML element. The root link is fixed at the world origin.
 
     Accepts fixed, revolute, continuous and prismatic joints. Bounded
@@ -224,7 +229,7 @@ def load_urdf(source, *, gravity=(0.0, 0.0, -9.81), geometry="collision", approx
         masses.append(mass)
         com.append(center)
         inertias.append(tensor)
-        probes.extend(_probes(links[name], index, geometry, approximate))
+        probes.extend(_probes(links[name], index, geometry, approximate, exact_boxes))
         indices.append(len(joints) if moving else -1)
         if not moving:
             continue

@@ -16,7 +16,7 @@ from .contact import _jacobian, _prepare_step
 from .fixture import Fixture, _transmissions
 from .liquid import _hulls, _Solids
 from .mesh import surface_contacts
-from .scene import StaticScene
+from .scene import Fixed, StaticScene
 from .solid import Solid, sphere_contacts
 
 _CORNERS = np.array(list(product((-1.0, 1.0), repeat=3)))
@@ -483,7 +483,7 @@ def step_scene(
     Body order determines impact indices. Forces and torques are world-space [bodies,3].
     An effort callback receives the current mass, bias, origins and rotations.
     """
-    q, c = _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss)
+    q, c = _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss, rigid=True)
     return _integrate(
         arm,
         q,
@@ -807,7 +807,30 @@ def _integrate(
             for point in points:
                 add(None, point, up, point[2] - floor, floor_friction, j)
     if spheres:
-        radii = np.array([s.radius for s in spheres], dtype=float)
+        boxes = {}
+        radii = np.array(
+            [s.radius if s.radius is not None else np.linalg.norm(s.half) for s in spheres]
+        )
+        for i, s in enumerate(spheres):
+            if s.radius is None:
+                if liquid is not None:
+                    raise ValueError("Liquid coupling requires spherical robot probes")
+                R = c.rotations[s.body]
+                boxes[i] = Fixed(
+                    c.origins[s.body] + R @ s.center,
+                    half_extents=s.half,
+                    rotation=R @ s.rotation,
+                    friction=s.friction,
+                )
+        # A conservative bound on the swept corner motion about each probe center.
+        sweep = np.zeros(len(spheres))
+        for i in boxes:
+            k = spheres[i].body
+            while k:
+                j = arm.joint[k]
+                if j >= 0 and not arm.slide[j]:
+                    sweep[i] += dt * radii[i] * abs(velocity[j])
+                k = arm.parent[k]
         points, active, speeds = _possible_contacts(
             arm,
             c.origins,
@@ -825,6 +848,24 @@ def _integrate(
         )
     for i, s in enumerate(spheres):
         center = points[i]
+        if i in boxes:
+            box = boxes[i]
+            if np.isfinite(floor) and s.floor_contact:
+                for p in center + (_CORNERS * box.half) @ box.rotation.T:
+                    add(i, p, up, p[2] - floor, s.friction, None)
+            for j, body in enumerate(bodies):
+                start = n + 6 * j
+                motion = dt * (velocity[start : start + 3] - speeds[i])
+                pad = sweep[i]
+                if body.radius is None:
+                    pad += (
+                        dt
+                        * np.linalg.norm(body.half)
+                        * np.linalg.norm(velocity[start + 3 : start + 6])
+                    )
+                for p, normal, gap in manifold(box, body, motion, pad):
+                    add(i, p, normal, gap, s.friction, j)
+            continue
         if active[i, -1] and s.floor_contact:
             add(i, center - up * s.radius, up, center[2] - s.radius - floor, s.friction, None)
         for j, body in enumerate(bodies):
@@ -852,6 +893,14 @@ def _integrate(
     if spheres and link_pairs is not None:
         for k in _link_candidates(points, speeds, radii, link_pairs.indices, dt):
             i, j = map(int, link_pairs.indices[k])
+            if i in boxes or j in boxes:
+                a = boxes.get(j) or Fixed(points[j], radius=radii[j])
+                b = boxes.get(i) or Fixed(points[i], radius=radii[i])
+                for p, normal, gap in manifold(
+                    a, b, dt * (speeds[i] - speeds[j]), sweep[i] + sweep[j]
+                ):
+                    add(i, p, normal, gap, spheres[i].friction, None, other_sphere=j)
+                continue
             axis = points[i] - points[j]
             length = np.linalg.norm(axis)
             if length < 1e-14:
@@ -868,7 +917,26 @@ def _integrate(
                 other_sphere=j,
             )
     if scene is not None and spheres:
-        for i, k, facets in scene._probe_groups(points, speeds, radii, dt):
+        for i, k, facets in scene._probe_groups(points, speeds, radii + sweep, dt):
+            if i in boxes:
+                box = boxes[i]
+                motion = speeds[i] * dt
+                contacts = (
+                    manifold(scene.shapes[k], box, motion, sweep[i])
+                    if facets is None
+                    else surface_contacts(
+                        scene._triangles,
+                        facets,
+                        box.position,
+                        None,
+                        motion,
+                        box=box,
+                        padding=sweep[i],
+                    )
+                )
+                for p, normal, gap in contacts:
+                    add(i, p, normal, gap, box.friction, None, fixed=k)
+                continue
             s = spheres[i]
             center = points[i]
             if facets is not None:
@@ -917,9 +985,26 @@ def _integrate(
                 moving_parts.append((lo, hi, fidx, part, shift, pad))
             if spheres:
                 delta = points - part.position
-                reach = bound + radii + np.linalg.norm(speeds * dt - shift, axis=1) + pad + 1e-7
+                reach = (
+                    bound + radii + sweep + np.linalg.norm(speeds * dt - shift, axis=1) + pad + 1e-7
+                )
                 for i in np.flatnonzero(np.einsum("ij,ij->i", delta, delta) <= reach**2):
                     s = spheres[i]
+                    if i in boxes:
+                        for p, normal, gap in manifold(
+                            part, boxes[i], dt * speeds[i] - shift, pad + sweep[i]
+                        ):
+                            add(
+                                int(i),
+                                p,
+                                normal,
+                                gap,
+                                s.friction,
+                                None,
+                                fixture=fidx,
+                                fixture_material=part.friction,
+                            )
+                        continue
                     distance, inward = part._distance(points[i])
                     add(
                         int(i),

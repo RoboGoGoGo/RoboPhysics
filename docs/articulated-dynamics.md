@@ -163,3 +163,13 @@ defaults. This check covers static loading only. Motion, grasp forces and
 closed-loop policy transfer require separate measurements.
 
 [Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)
+
+## Oriented link boxes
+
+Use `load_urdf(path, exact_boxes=True)` for one rigid `LinkBox` per box,
+including its local orientation. Add `approximate=True` for cylinders.
+The default import behavior stays unchanged. For manual models include
+`LinkBox(body, center, half, rotation)` from `robophysics.contact` in the
+same probe sequence as spheres. Here `half` is the vector of half extents.
+Box contacts use the robot point Jacobian at each contact, so an off-center
+hit can turn a joint. For sheet, liquid and elastic coupling use spheres.

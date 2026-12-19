@@ -34,6 +34,32 @@ class Sphere:
 
 
 @dataclass(frozen=True)
+class LinkBox:
+    """Oriented collision box in the local frame of a rigid robot link."""
+
+    body: int
+    center: tuple
+    half: tuple
+    rotation: tuple = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    friction: float = 0.5
+    compliant: bool = False
+    floor_contact: bool = True
+    radius = None
+
+    def __post_init__(self):
+        from .scene import Fixed
+
+        if not isinstance(self.body, (int, np.integer)) or self.body < 0:
+            raise ValueError("Invalid link index")
+        shape = Fixed(
+            self.center, half_extents=self.half, rotation=self.rotation, friction=self.friction
+        )
+        object.__setattr__(self, "center", tuple(shape.position))
+        object.__setattr__(self, "half", tuple(shape.half))
+        object.__setattr__(self, "rotation", tuple(map(tuple, shape.rotation)))
+
+
+@dataclass(frozen=True)
 class Contact:
     sphere: int
     face: int
@@ -300,11 +326,12 @@ class _Constraints:
                 self.dq += self.inv[:, j] * ((clipped - self.dq[j]) / k)
 
 
-def _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss):
+def _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss, *, rigid=False):
     n = len(arm.axis)
     q, v = (_array(a, (n,)) for a in (q, v))
     spheres = tuple(spheres)
-    if any(not isinstance(s, Sphere) or s.body >= len(arm.mass) for s in spheres):
+    allowed = (Sphere, LinkBox) if rigid else Sphere
+    if any(not isinstance(s, allowed) or s.body >= len(arm.mass) for s in spheres):
         raise ValueError("Invalid collision sphere")
     if limits is not None:
         limits = _array(limits, (n, 2))

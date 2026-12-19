@@ -90,7 +90,10 @@ class WorldCamera:
         for i, probe in enumerate(model._spheres):
             index, color = assign(f"probe.{i}")
             self._links.append((index, int(probe.body)))
-            geo.sphere(index, probe.center, probe.radius, color)
+            if probe.radius is None:
+                geo.box(index, probe.center, probe.half, color, np.asarray(probe.rotation))
+            else:
+                geo.sphere(index, probe.center, probe.radius, color)
         scene = model._options.get("scene")
         if scene is not None:
             for i, part in enumerate(scene.shapes):
