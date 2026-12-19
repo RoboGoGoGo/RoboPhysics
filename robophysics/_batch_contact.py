@@ -8,8 +8,9 @@ from ._batch_arm import Tree, dot, mv, prepare_arm, rotation, skew
 from ._batch_boxes import box_contacts, drift
 from .arm import _array
 from .contact import LinkBox, Sphere
-from .rigid import LinkPairs
+from .rigid import LinkPairs, PadCompliance
 from .scene import Fixed, StaticScene
+from .surfaces import response as surface_response
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,16 @@ class Contacts:
                 self.limits = _array(self.limits, (self.n, 2))
         if self.n:
             prepare_arm(self)
+        self.surfaces = opts.get("surfaces", {})
+        self.pad = opts.get("pad_compliance")
+        if self.pad is not None and (
+            not isinstance(self.pad, PadCompliance) or self.pad.patch_radius
+        ):
+            raise ValueError("WorldBatch supports pad compliance without patch spin")
+        self.cups = {
+            f"probe.{cup.probe}": (i, cup, batch._array(np.asarray(cup.axis)))
+            for i, cup in enumerate(w._cups)
+        }
         self.probes = []
         for probe in w._spheres:
             if not isinstance(probe, (Sphere, LinkBox)) or probe.body >= len(self.arm.mass):
@@ -270,6 +281,7 @@ class Contacts:
     def _constraints(self, x, tree, velocity, inverse):
         xp = self.xp
         rows = []
+        used = {}
         for a, b, point, n, gap in self._pairs(x, tree):
             jac = self.batch._zero[:, None, None] + self.jac_template
             for site, sign in ((a, 1), (b, -1)):
@@ -282,14 +294,52 @@ class Contacts:
             kn = dot(n, mv(k, n))
             kt = k[:, 0, 0] + k[:, 1, 1] + k[:, 2, 2] - kn
             closing = dot(n, mv(jac, velocity))
-            active = (kn >= 1e-14) & ((gap <= 1e-7) | (gap + self.dt * closing <= 0))
+            other = "floor" if b is None else b.name
+            adhesion = self.batch._zero
+            if other in self.cups and a.name.startswith("body.") and a.half is not None:
+                index, cup, axis = self.cups[other]
+                probe = self.probes[cup.probe][0]
+                rot = a.rotation.swapaxes(-1, -2)
+                local = mv(rot, b.center - a.center)
+                direction = mv(rot, mv(tree.rotations[probe.body], axis))
+                sealed = cup.sealed(xp, (local, a.half), direction, probe.radius)
+                if index in used:
+                    sealed = sealed & ~used[index]
+                    used[index] = used[index] | sealed
+                else:
+                    used[index] = sealed
+                adhesion = xp.where(
+                    sealed, x[None, "arm.vacuum"][:, index] * (cup.area * self.dt), 0.0
+                )
+            active = (kn >= 1e-14) & (
+                (gap <= 1e-7) | (gap + self.dt * closing <= 0) | (adhesion > 0)
+            )
             target = (
                 xp.where(gap > 0, -gap, 0.2 * xp.maximum(self.batch._zero, -gap - 1e-7)) / self.dt
             )
-            inv_n = 1 / xp.where(active, kn, 1.0)
+            pad = None
+            if self.pad and a.name.startswith("probe.") != other.startswith("probe."):
+                name = a.name if a.name.startswith("probe.") else other
+                if self.probes[int(name.split(".")[1])][0].compliant:
+                    pad = self.pad
+            label = other.rsplit(".", 1)[0] if other.startswith("fixture.") else other
+            mu, layer = surface_response(
+                self.surfaces,
+                a.name,
+                label,
+                a.friction,
+                self.floor_mu if b is None else b.friction,
+                pad,
+            )
+            softness = 0.0
+            if layer:
+                stiffness, damping = layer
+                denom = self.dt * stiffness + damping
+                softness = 1.0 / (self.dt * denom)
+                target = xp.where(gap <= 0.0, -gap * stiffness / denom, target)
+            inv_n = 1 / xp.where(active, kn + softness, 1.0)
             inv_t = xp.where(kt >= 1e-14, 1 / xp.where(kt >= 1e-14, kt, 1.0), 0.0)
-            mu = float(np.sqrt(a.friction * (self.floor_mu if b is None else b.friction)))
-            rows.append((jac, response, n, active, target, inv_n, inv_t, mu))
+            rows.append((jac, response, n, active, target, inv_n, inv_t, mu, softness, adhesion))
             if len(rows) > len(self.records):
                 self.records.append(
                     Contact(
@@ -310,11 +360,24 @@ class Contacts:
         dry = [z] * len(bounds)
         stops = [z] * len(bounds)
         for _ in range(self.iterations if rows or bounds else 0):
-            for i, (jac, response, n, active, target, inv_n, inv_t, mu) in enumerate(rows):
+            for i, (
+                jac,
+                response,
+                n,
+                active,
+                target,
+                inv_n,
+                inv_t,
+                mu,
+                softness,
+                adhesion,
+            ) in enumerate(rows):
                 old = impulses[i]
                 pn = dot(old, n)
                 speed = dot(n, mv(jac, velocity))
-                new = xp.where(active, xp.maximum(z, pn + (target - speed) * inv_n), z)
+                new = xp.where(
+                    active, xp.maximum(-adhesion, pn + (target - speed - softness * pn) * inv_n), z
+                )
                 change = (new - pn)[:, None] * n
                 velocity = velocity + mv(response, change)
                 if mu:
@@ -322,7 +385,9 @@ class Contacts:
                     tangent = old - pn[:, None] * n
                     trial = tangent - inv_t[:, None] * (slip - dot(slip, n)[:, None] * n)
                     length = xp.sqrt(dot(trial, trial))
-                    scale = xp.minimum(z + 1, mu * new / xp.where(length > 0, length, 1.0))
+                    scale = xp.minimum(
+                        z + 1, mu * (new + adhesion) / xp.where(length > 0, length, 1.0)
+                    )
                     trial = trial * scale[:, None]
                     velocity = velocity + mv(response, trial - tangent)
                     impulses[i] = new[:, None] * n + trial

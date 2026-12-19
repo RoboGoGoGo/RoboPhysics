@@ -256,7 +256,7 @@ def _contact_reader(env, model, source):
             if target not in (a, b):
                 continue
             if isinstance(source, Touch):
-                value = value + (impulse * n).sum(-1) / (source.area or 1.0)
+                value = value + xp.maximum((impulse * n).sum(-1), zero) / (source.area or 1.0)
             else:
                 moment = (
                     xp.linalg.cross(p - origin, impulse)

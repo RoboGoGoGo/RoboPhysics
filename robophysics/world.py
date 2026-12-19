@@ -33,6 +33,7 @@ from .functional import (
     Vent,
 )
 from .rigid import Body
+from .surfaces import SuctionCup, Surface
 
 # Exact types keep new stateful component classes from silently losing state.
 _BRANCH = "current voltage heat_w"
@@ -135,6 +136,7 @@ class World:
         spheres=(),
         effort_limits=None,
         joint_drive=None,
+        cups=(),
         aliases=None,
         **options,
     ):
@@ -147,6 +149,30 @@ class World:
         if machine.time or len(set(bodies)) != len(bodies):
             raise ValueError("Use a fresh machine and distinct rigid bodies")
         allowed = {"floor", "floor_friction", "iterations", "scene", "fixture_contacts"}
+        allowed.add("surfaces")
+        if "surfaces" in options:
+            scene = options.get("scene")
+            sites = {"floor"}
+            for kind, group in (
+                ("probe", spheres),
+                ("body", bodies),
+                ("fixture", machine.fixtures),
+                ("fixed", () if scene is None else scene.shapes),
+            ):
+                sites.update(f"{kind}.{i}" for i in range(len(group)))
+            if not isinstance(options["surfaces"], dict) or any(
+                k not in sites or not isinstance(v, Surface) for k, v in options["surfaces"].items()
+            ):
+                raise ValueError("Expected Surface entries for known contact sites")
+        self._cups = tuple(cups)
+        if any(
+            not isinstance(c, SuctionCup)
+            or c.probe >= len(spheres)
+            or spheres[c.probe].radius is None
+            for c in self._cups
+        ) or len({c.probe for c in self._cups}) != len(self._cups):
+            raise ValueError("Each cup requires a distinct spherical probe")
+        self._pressure_limits = np.array([c.max_pressure for c in self._cups], float)
         if joint_drive is not None and (
             not isinstance(joint_drive, JointDrive) or effort_limits is None
         ):
@@ -215,6 +241,10 @@ class World:
                 self._extra[key] = np.zeros((len(bodies), 3))
                 self._actions.add(key)
         model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
+        if self._cups:
+            model = (*model, self._cups)
+            self._extra["arm.vacuum"] = np.zeros(len(self._cups))
+            self._actions.add("arm.vacuum")
         if self._effort_limits is not None:
             model = (*model, {"effort_limits": self._effort_limits})
         if self._drive is not None:
@@ -317,6 +347,8 @@ class World:
     def _validated_field(self, key, value):
         if key in self._extra:
             value = _check(key, value, self._extra[key].shape)
+            if key == "arm.vacuum" and ((value < 0) | (value > self._pressure_limits)).any():
+                raise ValueError("Vacuum pressure outside rating")
             if key in ("arm.effort", "arm.feedforward") and self._effort_limits is not None:
                 if (abs(value) > self._effort_limits).any():
                     raise ValueError("Joint effort limit exceeded")
@@ -419,6 +451,8 @@ class World:
             self._apply(changes)
             opts = self._options.copy()
             speed = opts.pop("speed_limits", None)
+            if self._cups:
+                opts["suction"] = tuple(zip(self._cups, self._extra["arm.vacuum"], strict=True))
             if self._bodies:
                 opts.update(forces=self._extra["forces"], torques=self._extra["torques"])
             with np.errstate(over="raise", invalid="raise", divide="raise"):

@@ -18,6 +18,7 @@ from .liquid import _hulls, _Solids
 from .mesh import surface_contacts
 from .scene import Fixed, StaticScene
 from .solid import Solid, sphere_contacts
+from .surfaces import response as surface_response
 
 _CORNERS = np.array(list(product((-1.0, 1.0), repeat=3)))
 _IDENTITY = np.eye(3)
@@ -226,7 +227,7 @@ def _twist_rows(rows, arm, c, inertia, sparse, width, lever, fixtures, inverse):
     response = np.zeros_like(jac)
     for i, row in enumerate(rows):
         index, _, normal, _, _, _, fixed, body = row[:8]
-        if index is None or row[9] == 0:
+        if index is None or row[9] == 0 or row[11] is not None or not c.spheres[index].compliant:
             continue
         link = c.spheres[index].body
         direction = (lever if fixed else -lever) * normal
@@ -323,6 +324,7 @@ def _solve(
     target,
     mu,
     normal_k,
+    adhesion,
     softness,
     tangent_k,
     joint_inv,
@@ -350,15 +352,15 @@ def _solve(
             relative = J[i] @ local
             pn = _dot(old, n)
             residual = target[i] - _dot(relative, n) - softness[i] * pn
-            next_pn = max(0.0, pn + residual / (normal_k[i] + softness[i]))
-            if next_pn == 0.0 and pn == 0.0:
+            next_pn = max(-adhesion[i], pn + residual / (normal_k[i] + softness[i]))
+            if next_pn == 0.0 and pn == 0.0 and adhesion[i] == 0:
                 continue
             change = (next_pn - pn) * n
             local += response[i] @ change
             slip = J[i] @ local
             tangent = old - pn * n
             trial = tangent - (slip - _dot(slip, n) * n) / tangent_k[i]
-            limit = mu[i] * next_pn
+            limit = mu[i] * (next_pn + adhesion[i])
             length = np.sqrt(_dot(trial, trial))
             moment = 0.0
             if len(twist) and twist_k[i] > 0:
@@ -477,6 +479,8 @@ def step_scene(
     gears=(),
     previous_contacts=(),
     fixture_contacts=False,
+    surfaces=None,
+    suction=(),
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -506,6 +510,8 @@ def step_scene(
         gears,
         previous_contacts,
         fixture_contacts,
+        surfaces,
+        suction,
     )
 
 
@@ -526,6 +532,7 @@ def step_bodies(
     gears=(),
     previous_contacts=(),
     fixture_contacts=False,
+    surfaces=None,
 ):
     """Advance free bodies and return dry impacts.
 
@@ -554,6 +561,7 @@ def step_bodies(
         gears=gears,
         previous_contacts=previous_contacts,
         fixture_contacts=fixture_contacts,
+        surfaces=surfaces,
     )
     return contacts
 
@@ -591,6 +599,8 @@ def _integrate(
     gears=(),
     previous_contacts=(),
     fixture_contacts=False,
+    surfaces=None,
+    suction=(),
 ):
     if scene is not None and not isinstance(scene, StaticScene):
         raise ValueError("Expected a StaticScene")
@@ -710,6 +720,7 @@ def _integrate(
         fixture=None,
         fixture_material=None,
         other_fixture=None,
+        adhesion=0.0,
     ):
         J = np.zeros((3, row_width))
         pad_table = receiver is None
@@ -736,7 +747,7 @@ def _integrate(
                 start = n + 6 * (slot if sparse else idx)
                 J[:, start : start + 3] = _IDENTITY * sign
                 J[:, start + 3 : start + 6] = -sign * _skew(point - bodies[idx].position)
-        if gap > 1e-7:
+        if gap > 1e-7 and not adhesion:
             if sparse:
                 projected = normal @ J
                 speed = projected[:n] @ velocity[:n]
@@ -771,13 +782,47 @@ def _integrate(
             material = floor_friction if fixed is None else scene.shapes[fixed].friction
         else:
             material = bodies[receiver].friction
+        mu = np.sqrt(friction * material)
+        if surfaces:
+            # Friction arguments follow the first contact site and its counterpart.
+            if index is not None:
+                first = f"probe.{index}"
+            elif other is not None:
+                first = f"body.{other}"
+            elif fixture is not None:
+                first = f"fixture.{fixture}"
+            elif fixed is not None:
+                first = f"fixed.{fixed}"
+            else:
+                first = "floor"
+            if receiver is not None:
+                second = f"body.{receiver}"
+            elif other_sphere is not None:
+                second = f"probe.{other_sphere}"
+            elif other_fixture is not None:
+                second = f"fixture.{other_fixture}"
+            elif fixture is not None:
+                second = f"fixture.{fixture}"
+            elif fixed is not None:
+                second = f"fixed.{fixed}"
+            else:
+                second = "floor"
+            mu, layer = surface_response(
+                surfaces, first, second, friction, material, pad_compliance if softness else None
+            )
+            if layer:
+                stiffness, damping = layer
+                denom = dt * stiffness + damping
+                softness = 1.0 / (dt * denom)
+                if gap <= 0:
+                    target = -gap * stiffness / denom
         rows.append(
             (
                 index,
                 point,
                 normal,
                 target,
-                np.sqrt(friction * material),
+                mu,
                 J,
                 pad_table,
                 receiver,
@@ -787,6 +832,7 @@ def _integrate(
                 other_sphere,
                 fixture,
                 other_fixture,
+                adhesion,
             )
         )
 
@@ -846,6 +892,23 @@ def _integrate(
             dt,
             floor,
         )
+    sealed = {}
+    for cup, pressure in suction:
+        if not 0 <= pressure <= cup.max_pressure:
+            raise ValueError("Suction pressure outside rating")
+        if not pressure:
+            continue
+        i = cup.probe
+        probe = spheres[i]
+        direction = c.rotations[probe.body] @ cup.axis
+        for j, body in enumerate(bodies):
+            if body.radius is not None or body.solid is not None:
+                continue
+            local = body.rotation.T @ (points[i] - body.position)
+            if cup.sealed(np, (local, body.half), body.rotation.T @ direction, probe.radius):
+                sealed[i, j] = pressure * cup.area * dt
+                active[i, j] = True
+                break
     for i, s in enumerate(spheres):
         center = points[i]
         if i in boxes:
@@ -888,6 +951,7 @@ def _integrate(
                 distance - s.radius,
                 s.friction,
                 j,
+                adhesion=sealed.get((i, j), 0.0),
             )
 
     if spheres and link_pairs is not None:
@@ -1146,6 +1210,7 @@ def _integrate(
         targets,
         mu,
         kn,
+        np.array([row[14] for row in rows], dtype=float),
         np.array([row[9] for row in rows], dtype=float),
         kt,
         joint_inv,
@@ -1194,6 +1259,6 @@ def _integrate(
             row[13],
         )
         for row, p, moment in zip(rows, impulses, spin, strict=True)
-        if row[2] @ p > 0
+        if row[2] @ p > 0 or (row[14] and np.any(p))
     ]
     return q + dt * velocity[:robot_n], velocity[:robot_n], impacts

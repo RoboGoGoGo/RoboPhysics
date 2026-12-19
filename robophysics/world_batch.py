@@ -95,6 +95,8 @@ class WorldBatch:
             "limits",
             "speed_limits",
             "link_pairs",
+            "surfaces",
+            "pad_compliance",
             "frictionloss",
             "scene",
         }:
@@ -118,6 +120,7 @@ class WorldBatch:
         self._effort_limits = (
             None if world._effort_limits is None else self._array(world._effort_limits)
         )
+        self._pressure_limits = self._array(world._pressure_limits)
         self._drive = None
         if world._drive is not None:
             self._drive = JointDrive(self._array(world._drive.kp), self._array(world._drive.kd))
@@ -294,6 +297,8 @@ class WorldBatch:
             raise ValueError(f"Invalid action shape or value for {key}")
         if key.endswith(".opening") and ((x < 0) | (x > 1)).any():
             raise ValueError("Expected valve opening in [0,1]")
+        if key == "arm.vacuum" and ((x < 0) | (x > self._pressure_limits)).any():
+            raise ValueError("Vacuum pressure outside rating")
         if key in ("arm.effort", "arm.feedforward") and self._effort_limits is not None:
             if (abs(x) > self._effort_limits).any():
                 raise ValueError("Joint effort limit exceeded")

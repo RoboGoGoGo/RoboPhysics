@@ -140,7 +140,8 @@ A numerical failure rolls back the whole call, including controls and time.
 | Free bodies | Spheres, boxes, convex and compound shapes | Spheres and oriented boxes with translation and spin |
 | Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres and oriented boxes |
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
-| Compliance and slip regularization | Yes | Use the scalar solver |
+| Compliant contact and suction | Yes | Yes, excluding patch spin |
+| Slip regularization | Yes | Use the scalar solver |
 
 Unsupported configurations raise an error during batch construction.
 CUDA graph capture records a fixed step without advancing time. It is
@@ -290,3 +291,47 @@ Candidate count grows quadratically with the number of boxes. The batched
 midpoint rotation uses a fixed iteration budget for CUDA capture. Reduce
 the timestep for fast spin if the iteration fails to converge. Use the
 single-world solver for arbitrary convex and compound solids.
+
+## Suction and contact layers
+
+A `SuctionCup` uses an existing spherical probe as its contact point.
+Its unit axis is link-local and points toward the object. Provide a
+positive pressure difference in Pa per cup, in declaration order.
+For example, the following configuration uses a fixed overhead cup.
+Change the probe link to attach it to a moving tool.
+
+```python
+from robophysics.contact import Sphere
+from robophysics.rigid import Body
+from robophysics.surfaces import SuctionCup
+from robophysics.urdf import load_urdf
+from robophysics.world import World
+
+robot = load_urdf("benchmarks/validation/two_link.urdf")
+options = robot.world_options()
+options["spheres"] = [Sphere(0, (0, 0, 0.11), 0.01)]
+box = Body(0.2, [0, 0, 0.075], half_extents=[0.025] * 3)
+cup = SuctionCup(probe=0, axis=(0, 0, -1), radius=0.008)
+world = World(dt=0.001, bodies=[box], cups=[cup], **options)
+held = world.step({"arm.vacuum": [30000]}, steps=10)
+released = world.step({"arm.vacuum": [0]})
+```
+
+The rim must fit inside a free box face within the configured gap and tilt
+tolerance. A cup seals against the first qualifying box in model order.
+Maximum pull is pressure times disk area. The friction cone uses the
+remaining compressive load including vacuum preload. The solver releases
+when pressure vanishes or the rim loses its seal. The model has no pump
+transient, bending moment, leak dynamics or adhesion to curved surfaces.
+Use a wrench to read tensile forces. Touch reports compression only.
+
+Pass `surfaces={"body.0": Surface(friction=0.6, stiffness=1000, damping=20)}`
+to either world through the scalar constructor. Import `Surface` from
+`robophysics.surfaces`. Keys select `probe.i`, `body.i`, `fixture.i`,
+`fixed.i` or `floor`. Stiffness (N/m) and damping (N s/m) are per contact
+point. Two compliant layers combine in series with damping weighted by
+the squared displacement share. Friction combines by geometric mean.
+`Surface.layer(material, area=..., thickness=..., friction=...)` uses
+the tangent Young's modulus of an `Elastic` material and assumes uniform
+compression over the supplied patch area in m². This models small local
+indentation. Use `contact.step_elastic` for a deforming volume.
