@@ -55,6 +55,10 @@ interact with dynamic payloads and fixed geometry.
 The default reads collision spheres. With `approximate=True`, boxes and
 cylinders use enclosing chains of spheres. These can trigger early
 contacts. If collision primitives are absent, the probe list is empty.
+For each `robot.spheres[i]`, `robot.sphere_names[i]` gives the source
+geometry name or `None`. All spheres derived from a single shape share
+its name. Pair it with `robot.body_names[robot.spheres[i].body]` to find
+the link, for example when labeling contacts or assigning pad friction.
 Select `geometry="visual"` explicitly to derive proxies from visual
 primitives or `geometry="none"` to skip geometry. The reader rejects
 mesh collision geometry, mimic joints, floating bases and closed chains.

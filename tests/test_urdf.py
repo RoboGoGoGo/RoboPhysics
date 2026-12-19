@@ -113,15 +113,18 @@ class URDFTests(unittest.TestCase):
         xml = MODEL.replace(
             "</robot>",
             """<link name="tool">
-           <visual><geometry><box size=".2 .04 .04"/></geometry></visual></link>
+           <visual name="tip"><geometry><box size=".2 .04 .04"/></geometry></visual></link>
            <joint name="mount" type="fixed"><origin xyz="1 0 0"/>
            <parent link="rod"/><child link="tool"/></joint></robot>""",
         )
         self.assertEqual(len(read(xml).spheres), 1)
+        self.assertEqual(read(xml).sphere_names, (None,))
+        self.assertEqual(read(xml, geometry="none").sphere_names, ())
         with self.assertRaises(ValueError):
             read(xml, geometry="visual")
         m = read(xml, geometry="visual", approximate=True)
         self.assertGreater(len(m.spheres), 1)
+        self.assertEqual(m.sphere_names, ("tip",) * len(m.spheres))
         _, _, pos, _ = dynamics(m.arm, [0.5], [0.0])
         np.testing.assert_allclose(pos[-1], [np.cos(0.5), 0.0, -np.sin(0.5)])
         self.assertTrue(all(p.body == 3 for p in m.spheres))

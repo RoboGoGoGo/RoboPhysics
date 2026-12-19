@@ -71,13 +71,14 @@ def _probes(link, body, geometry, approximate):
     if geometry == "none":
         return
     for shape in link.findall(geometry):
+        name = shape.get("name")
         offset, R = _origin(shape)
         geom = _one(shape, "geometry")
         if len(geom) != 1:
             raise ValueError("Expected one geometry primitive")
         part = geom[0]
         if part.tag == "sphere":
-            yield Sphere(body, tuple(offset), _scalar(part, "radius"))
+            yield name, Sphere(body, tuple(offset), _scalar(part, "radius"))
             continue
         if not approximate or part.tag not in ("box", "cylinder"):
             raise ValueError(f"Unsupported exact {part.tag} collision on {link.get('name')}")
@@ -99,7 +100,10 @@ def _probes(link, body, geometry, approximate):
         n = int(np.ceil(np.clip(length / radius, 1, 64)))
         for k in range(n):
             point = offset + R[:, axis] * (length * ((k + 0.5) / n - 0.5))
-            yield Sphere(body, tuple(point), np.hypot(radius, 0.5 * length / n), compliant=False)
+            yield (
+                name,
+                Sphere(body, tuple(point), np.hypot(radius, 0.5 * length / n), compliant=False),
+            )
 
 
 @dataclass(frozen=True)
@@ -107,6 +111,7 @@ class Robot(Articulation):
     effort: np.ndarray
     speed: np.ndarray
     spheres: tuple[Sphere, ...]
+    sphere_names: tuple[str | None, ...] = ()
 
     def world_options(self):
         """Supply the imported dynamics, contacts and actuator ratings to World."""
@@ -275,5 +280,6 @@ def load_urdf(source, *, gravity=(0.0, 0.0, -9.81), geometry="collision", approx
         np.array(friction),
         np.array(effort),
         np.array(speed),
-        tuple(probes),
+        tuple(probe for _, probe in probes),
+        tuple(name for name, _ in probes),
     )
