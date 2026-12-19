@@ -200,3 +200,14 @@ positive mass and inertia. Six unactuated coordinates precede the URDF
 joints in x, y, z, yaw, pitch, roll order. Contacts, gravity and internal
 joint reactions move the base. Pitch is limited to ±1.56 rad to avoid
 the Euler singularity. This representation is unsuitable for flips.
+
+## Robot interaction with deformable materials
+
+Call `robot.step_material(q, v, effort, dt, material)` with a `SoftBody`,
+`Sheet` or `Liquid`. Use independent joints and spherical probes. The
+method applies the URDF ratings and joint bounds, updates the material in
+place and returns joint positions, velocities and solver-specific contact
+data. For sheets and elastic bodies the third output is a list of impacts
+on the material. For liquids it is a per-probe array of impulses on the
+robot. Use the timestep required by the material solver. See
+[material dynamics](deformable-materials.md) and [liquids](fluids.md).

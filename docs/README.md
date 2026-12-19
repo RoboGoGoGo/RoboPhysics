@@ -67,6 +67,7 @@ lists all extras, including `panda` for the compiled Panda model and
 ## Explore the solvers
 
 - [Articulated dynamics](articulated-dynamics.md) covers robot import, joint trajectories and torque measurements.
+- [Calibration and variation](calibration.md) covers fitting passive loads and sampling physical parameters.
 - [Rigid manipulation](rigid-manipulation.md) describes contacts, moving solids, gears, range sensing and Panda gripper geometry.
 - [Elastic bodies under load](elastic-bodies.md) compares grip forces, beam bending and vibration modes.
 - [Heat conduction](conduction.md) covers layered materials, thermal contact and bending of bonded strips.

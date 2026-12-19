@@ -132,8 +132,7 @@ class Robot(Articulation):
             options["constraints"] = self.couplings
         return options
 
-    def step(self, q, v, effort, dt, *, bodies=(), scene=None, **options):
-        """Step with effort checks and speed and position constraints in the solver."""
+    def _inputs(self, q, effort, dt):
         q = _array(q, (len(self.effort),))
         effort = _array(effort, q.shape)
         if not 0 < dt < np.inf or np.any(abs(effort) > self.effort):
@@ -142,6 +141,42 @@ class Robot(Articulation):
         upper = np.minimum(self.limits[:, 1], q + dt * self.speed)
         if np.any(lower > upper):
             raise ValueError("State exceeds position and velocity bounds")
+        return q, effort, np.column_stack((lower, upper))
+
+    def step_material(self, q, v, effort, dt, material, **options):
+        """Step a sheet, elastic body or liquid in place using the imported robot."""
+        from .contact import step, step_elastic, step_liquid
+        from .elastic import SoftBody
+        from .liquid import Liquid
+        from .sheet import Sheet
+
+        if self.couplings or any(s.radius is None for s in self.spheres):
+            raise ValueError("Material coupling requires independent joints and spherical probes")
+        if isinstance(material, SoftBody):
+            solve = step_elastic
+        elif isinstance(material, Sheet):
+            solve = step
+        elif isinstance(material, Liquid):
+            solve = step_liquid
+        else:
+            raise ValueError("Expected a sheet, elastic body or liquid")
+        q, effort, limits = self._inputs(q, effort, dt)
+        return solve(
+            self.arm,
+            q,
+            v,
+            effort,
+            dt,
+            material,
+            self.spheres,
+            limits=limits,
+            frictionloss=self.frictionloss,
+            **options,
+        )
+
+    def step(self, q, v, effort, dt, *, bodies=(), scene=None, **options):
+        """Step with effort checks and speed and position constraints in the solver."""
+        q, effort, limits = self._inputs(q, effort, dt)
         constraints = self.couplings + tuple(options.pop("constraints", ()))
         return step_scene(
             self.arm,
@@ -153,7 +188,7 @@ class Robot(Articulation):
             self.spheres,
             scene=scene,
             constraints=constraints,
-            limits=np.column_stack((lower, upper)),
+            limits=limits,
             frictionloss=self.frictionloss,
             **options,
         )
