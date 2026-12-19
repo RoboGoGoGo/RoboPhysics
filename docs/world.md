@@ -335,3 +335,35 @@ the squared displacement share. Friction combines by geometric mean.
 the tangent Young's modulus of an `Elastic` material and assumes uniform
 compression over the supplied patch area in m². This models small local
 indentation. Use `contact.step_elastic` for a deforming volume.
+
+## Motor response
+
+A world with joint effort limits can take a `motor` argument. Each
+coefficient accepts a scalar or a vector in joint order. Delay is a
+single integer count of physics ticks.
+
+```python
+from robophysics.actuation import JointMotor
+from robophysics.urdf import load_urdf
+from robophysics.world import World, JointDrive
+
+robot = load_urdf("benchmarks/validation/two_link.urdf")
+motor = JointMotor(time_constant=0.012, delay=2, no_load_speed=[12, 18],
+                   efficiency=0.9, backlash=0.001)
+world = World(dt=0.001, motor=motor, joint_drive=JointDrive([80, 20], [8, 2]),
+              **robot.world_options())
+state = world.step({"arm.target_q": [0.1, -0.2]}, steps=10)
+```
+
+With a position drive, backlash is a hysteretic deadband of total width
+`backlash` in m or rad on the requested position. Without a drive, set
+backlash to zero and control `arm.command` in N or N m. The effort request
+passes through an integer delay and a first-order response with time
+constant in seconds. The motoring limit decreases linearly to zero at
+the specified no-load speed. Braking can use the full rating. Efficiency
+scales the output in both directions. These coefficients approximate joint
+behavior without solving a motor circuit or gear-tooth impact.
+
+`arm.effort` records applied effort and `arm.motor_effort` records the
+filtered request before losses. Checkpoints include the delay queue
+(`arm.pending`) and position memory (`arm.gear_q`) when present.

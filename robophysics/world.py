@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .actuation import JointMotor
 from .arm import _array
 from .fixture import Fixture
 from .functional import (
@@ -137,6 +138,7 @@ class World:
         spheres=(),
         effort_limits=None,
         joint_drive=None,
+        motor=None,
         cups=(),
         aliases=None,
         **options,
@@ -174,6 +176,8 @@ class World:
         ) or len({c.probe for c in self._cups}) != len(self._cups):
             raise ValueError("Each cup requires a distinct spherical probe")
         self._pressure_limits = np.array([c.max_pressure for c in self._cups], float)
+        if motor is not None and (not isinstance(motor, JointMotor) or effort_limits is None):
+            raise ValueError("A JointMotor requires joint effort limits")
         if joint_drive is not None and (
             not isinstance(joint_drive, JointDrive) or effort_limits is None
         ):
@@ -211,6 +215,7 @@ class World:
         self._extra = {}
         self._effort_limits = None
         self._drive = None
+        self._motor = None
         self._actions = set()
         self._counts = Counter()
         self._config = {}
@@ -234,18 +239,31 @@ class World:
             self._extra["arm.v"] = np.zeros(shape) if v is None else _array(v, shape).copy()
             self._extra["arm.effort"] = np.zeros(shape)
             if joint_drive is None:
-                self._actions.add("arm.effort")
+                if motor is None:
+                    self._actions.add("arm.effort")
+                else:
+                    self._actions.add("arm.command")
+                    self._extra["arm.command"] = np.zeros(shape)
             else:
                 self._drive = joint_drive._bind(shape)
                 self._extra["arm.target_q"] = self._extra["arm.q"].copy()
                 self._extra["arm.target_v"] = np.zeros(shape)
                 self._extra["arm.feedforward"] = np.zeros(shape)
                 self._actions.update(("arm.target_q", "arm.target_v", "arm.feedforward"))
+            if motor is not None:
+                self._motor = motor.bind(self.dt, shape, self._drive)
+                self._extra["arm.motor_effort"] = np.zeros(shape)
+                if self._drive is not None:
+                    self._extra["arm.gear_q"] = self._extra["arm.q"].copy()
+                if motor.delay:
+                    self._extra["arm.pending"] = np.zeros((motor.delay, *shape))
         if bodies:
             for key in ("forces", "torques"):
                 self._extra[key] = np.zeros((len(bodies), 3))
                 self._actions.add(key)
         model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
+        if self._motor is not None:
+            model = (*model, self._motor)
         if self._cups:
             model = (*model, self._cups)
             self._extra["arm.vacuum"] = np.zeros(len(self._cups))
@@ -354,7 +372,17 @@ class World:
             value = _check(key, value, self._extra[key].shape)
             if key == "arm.vacuum" and ((value < 0) | (value > self._pressure_limits)).any():
                 raise ValueError("Vacuum pressure outside rating")
-            if key in ("arm.effort", "arm.feedforward") and self._effort_limits is not None:
+            if (
+                key
+                in (
+                    "arm.effort",
+                    "arm.command",
+                    "arm.motor_effort",
+                    "arm.pending",
+                    "arm.feedforward",
+                )
+                and self._effort_limits is not None
+            ):
                 if (abs(value) > self._effort_limits).any():
                     raise ValueError("Joint effort limit exceeded")
             return value
@@ -471,7 +499,9 @@ class World:
                     if self._arm is None:
                         hits = self._machine.step(self.dt, bodies=self._bodies, **opts)
                     else:
-                        if self._drive is not None:
+                        if self._motor is not None:
+                            self._motor.advance(np, self._extra, self._drive, self._effort_limits)
+                        elif self._drive is not None:
                             self._extra["arm.effort"] = self._drive._effort(
                                 np,
                                 self._effort_limits,
