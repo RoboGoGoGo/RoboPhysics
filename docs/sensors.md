@@ -27,6 +27,17 @@ for _ in range(15):
 print(sample["finger"], sample["current_A"])
 ```
 
+## Contact records
+
+Call `contact_events(world, probe_names=robot.sphere_names)` from
+`robophysics.sensors` after each physics tick to record active impacts.
+For a batch, supply `lane=0` or another lane index. Each JSON record
+contains the end time, both identifiers and names, the world contact
+point and normal, and the linear and spin impulses on the receiver.
+The other participant receives the opposite impulse. Only the last
+tick is available after a multi-step call. Reading CUDA records
+transfers data to the host.
+
 ## Measurements
 
 - A string selects a named or numeric observation field, such as

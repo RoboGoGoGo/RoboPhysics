@@ -158,6 +158,10 @@ def _impacts(env):
             if b.startswith("fixture."):
                 b = b.rsplit(".", 1)[0]
             spin = 0.0
+        elif hit.other_fixture is not None:
+            # Moving-pair rows use J_other - J_fixture.
+            a, b = f"fixture.{hit.other_fixture}", f"fixture.{hit.fixture}"
+            spin = hit.spin_impulse
         else:
             a = f"body.{hit.body}" if hit.body is not None else f"probe.{hit.sphere}"
             if hit.fixture is not None:
@@ -174,6 +178,53 @@ def _impacts(env):
                 b = "floor"
             spin = hit.spin_impulse
         yield a, b, hit.point, hit.normal, hit.impulse, spin
+
+
+def contact_events(env, *, probe_names=None, lane=None):
+    """Return JSON-ready impacts from the last tick, with impulse on the receiver."""
+    batch = isinstance(env, WorldBatch)
+    if batch:
+        if type(lane) is not int or not 0 <= lane < env.size:
+            raise ValueError("Select one valid batch lane")
+        model = env._world
+        time = float(env.time[lane])
+    elif isinstance(env, World) and lane is None:
+        model, time = env, env.time
+    else:
+        raise ValueError("Expected a World or one WorldBatch lane")
+    labels = {key: name for name, key in model.aliases.items()}
+    scene = model._options.get("scene")
+    if scene is not None:
+        for i, part in enumerate(scene.shapes):
+            if getattr(part, "name", ""):
+                labels[f"fixed.{i}"] = part.name
+    if probe_names is not None:
+        if len(probe_names) != len(model._spheres):
+            raise ValueError("Expected one name per robot probe")
+        for i, name in enumerate(probe_names):
+            if name is not None:
+                labels[f"probe.{i}"] = str(name)
+    events = []
+    for a, b, point, normal, impulse, spin in _impacts(env):
+        if batch:
+            impulse = env._host(impulse[lane])
+            if not impulse.any():
+                continue
+            point, normal = env._host(point[lane]), env._host(normal[lane])
+        events.append(
+            {
+                "time_s": time,
+                "receiver": a,
+                "receiver_name": labels.get(a, a),
+                "other": b,
+                "other_name": labels.get(b, b),
+                "point_m": point.tolist(),
+                "normal": normal.tolist(),
+                "impulse_Ns": impulse.tolist(),
+                "spin_impulse_Nms": float(spin),
+            }
+        )
+    return events
 
 
 def _contact_reader(env, model, source):
