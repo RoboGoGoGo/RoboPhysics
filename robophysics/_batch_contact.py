@@ -5,8 +5,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from ._batch_arm import Tree, dot, mv, prepare_arm, rotation, skew
+from ._batch_boxes import box_contacts, drift
 from .arm import _array
-from .contact import Sphere
+from .contact import LinkBox, Sphere
 from .rigid import LinkPairs
 from .scene import Fixed, StaticScene
 
@@ -57,8 +58,14 @@ class Contacts:
             or not 0 <= self.floor_mu < np.inf
         ):
             raise ValueError("Invalid batch contact settings")
-        if any(b.radius is None for b in w._bodies):
-            raise ValueError("Free bodies in WorldBatch must be spheres")
+        if any(b.solid is not None for b in w._bodies):
+            raise ValueError("WorldBatch supports free spheres and boxes")
+        self.lanes = batch._array(np.arange(batch.size))
+        self.slots = batch._array(np.arange(16))
+        self.shapes = [
+            (None if b.radius is not None else batch._array(b.half), batch._array(b.inertia))
+            for b in w._bodies
+        ]
         self.identity = batch._array(np.eye(3))
         self.zero3 = batch._array(np.zeros((batch.size, 3)))
         self.up = batch._array(np.array([0.0, 0.0, 1.0]))
@@ -80,9 +87,16 @@ class Contacts:
             prepare_arm(self)
         self.probes = []
         for probe in w._spheres:
-            if not isinstance(probe, Sphere) or probe.body >= len(self.arm.mass):
+            if not isinstance(probe, (Sphere, LinkBox)) or probe.body >= len(self.arm.mass):
                 raise ValueError("Invalid arm probe")
-            self.probes.append((probe, batch._array(np.array(probe.center))))
+            self.probes.append(
+                (
+                    probe,
+                    batch._array(np.array(probe.center)),
+                    None if probe.radius is not None else batch._array(np.array(probe.half)),
+                    None if probe.radius is not None else batch._array(np.array(probe.rotation)),
+                )
+            )
         pairs = opts.get("link_pairs")
         if pairs is not None and (not isinstance(pairs, LinkPairs) or pairs.spheres != w._spheres):
             raise ValueError("Collision pairs must match the robot spheres")
@@ -121,13 +135,23 @@ class Contacts:
     def _sites(self, x, tree):
         xp = self.xp
         probes = []
-        for i, (p, local) in enumerate(self.probes):
+        for i, (p, local, half, rotation_local) in enumerate(self.probes):
             center = tree.origins[p.body] + mv(tree.rotations[p.body], local)
 
             def robot(point, link=p.body):
                 return 0, tree.jacobian(link, point, self.n)[0]
 
-            probes.append(_Site(f"probe.{i}", center, p.radius, p.friction, robot))
+            probes.append(
+                _Site(
+                    f"probe.{i}",
+                    center,
+                    p.radius,
+                    p.friction,
+                    robot,
+                    half,
+                    None if half is None else tree.rotations[p.body] @ rotation_local,
+                )
+            )
         fixtures = []
         for f, (col, ratio), axis, pivot, part in self.fixtures:
             q = x[f, "q"]
@@ -154,7 +178,17 @@ class Contacts:
                 linear = self.identity + self.batch._zero[:, None, None]
                 return offset, xp.concatenate((linear, -skew(xp, point - c)), -1)
 
-            bodies.append(_Site(f"body.{i}", center, b.radius, b.friction, body))
+            bodies.append(
+                _Site(
+                    f"body.{i}",
+                    center,
+                    b.radius,
+                    b.friction,
+                    body,
+                    self.shapes[i][0],
+                    x[b, "rotation"],
+                )
+            )
         return probes, fixtures, bodies
 
     def _distance(self, site, point):
@@ -181,40 +215,57 @@ class Contacts:
 
         def floor(site):
             n = self.zero3 + self.up
-            point = site.center - site.radius * n
-            return site, None, point, n, point[:, 2] - self.floor
+            if site.radius is not None:
+                point = site.center - site.radius * n
+                yield site, None, point, n, point[:, 2] - self.floor
+            else:
+                for i in range(8):
+                    point = site.center
+                    for k in range(3):
+                        sign = 1 if i & (4 >> k) else -1
+                        point = point + sign * site.half[k] * site.rotation[..., :, k]
+                    yield site, None, point, n, point[:, 2] - self.floor
 
         def pair(a, b, probe=False):
             # A probe contacts a fixed or moving fixture at the probe surface.
             # Free spheres and self-contact use the midpoint of both surfaces.
+            if a.radius is None:
+                if b.radius is None:
+                    for point, n, gap in box_contacts(self, a, b):
+                        yield a, b, point, n, gap
+                else:
+                    distance, n = self._distance(a, b.center)
+                    point = b.center - (0.5 * (distance + b.radius))[:, None] * n
+                    yield a, b, point, -n, distance - b.radius
+                return
             distance, n = self._distance(b, a.center)
             gap = distance - a.radius
             radius = a.radius if probe else (0.5 * (distance + a.radius))[:, None]
-            return a, b, a.center - radius * n, n, gap
+            yield a, b, a.center - radius * n, n, gap
 
         if np.isfinite(self.floor):
             for b in bodies:
-                yield floor(b)
+                yield from floor(b)
         for i, p in enumerate(probes):
             if np.isfinite(self.floor) and self.probes[i][0].floor_contact:
-                yield floor(p)
+                yield from floor(p)
             for b in bodies:
-                yield pair(b, p)
+                yield from pair(b, p)
         for i, j in self.link_pairs:
-            yield pair(probes[i], probes[j])
+            yield from pair(probes[i], probes[j])
         for p in probes:
             for static in self.fixed:
-                yield pair(p, static, True)
+                yield from pair(p, static, True)
         for f in fixtures:
             for p in probes:
-                yield pair(p, f, True)
+                yield from pair(p, f, True)
             for b in bodies:
-                yield pair(b, f)
+                yield from pair(b, f)
         for i, b in enumerate(bodies):
             for static in self.fixed:
-                yield pair(b, static)
+                yield from pair(b, static)
             for other in bodies[:i]:
-                yield pair(b, other)
+                yield from pair(b, other)
 
     def _constraints(self, x, tree, velocity, inverse):
         xp = self.xp
@@ -323,17 +374,19 @@ class Contacts:
             bounds.append((i, lo, hi, cap))
         for i, b in enumerate(self.world._bodies):
             start = self.base + 6 * i
-            inertia = float(b.inertia[0])
+            half, inertia = self.shapes[i]
+            R = x[b, "rotation"]
             inverse[:, start : start + 3, start : start + 3] = self.identity / b.mass
-            inverse[:, start + 3 : start + 6, start + 3 : start + 6] = self.identity / inertia
+            inv_I = self.identity / inertia if half is None else (R / inertia) @ R.swapaxes(-1, -2)
+            inverse[:, start + 3 : start + 6, start + 3 : start + 6] = inv_I
             force = x[None, "forces"][:, i]
             torque = x[None, "torques"][:, i]
             velocity[:, start : start + 3] = x[b, "velocity"] + self.dt * (
                 self.gravity + force / b.mass
             )
-            velocity[:, start + 3 : start + 6] = (
-                x[b, "angular_momentum"] + self.dt * torque
-            ) / inertia
+            velocity[:, start + 3 : start + 6] = mv(
+                inv_I, x[b, "angular_momentum"] + self.dt * torque
+            )
         rows = self._constraints(x, tree, velocity, inverse)
         velocity = self._solve(velocity, inverse, rows, bounds)
         if n:
@@ -354,7 +407,20 @@ class Contacts:
             spin = velocity[:, start + 3 : start + 6]
             y[b, "velocity"] = v
             y[b, "position"] = x[b, "position"] + self.dt * v
-            y[b, "angular_momentum"] = spin * float(b.inertia[0])
+            half, inertia = self.shapes[i]
+            if half is not None:
+                frame = x[b, "rotation"]
+                start_L = x[b, "angular_momentum"] + self.dt * x[None, "torques"][:, i]
+                inv_I = inverse[:, start + 3 : start + 6, start + 3 : start + 6]
+                L = start_L + mv(
+                    frame, inertia * mv(frame.swapaxes(-1, -2), spin - mv(inv_I, start_L))
+                )
+                y[b, "angular_momentum"] = L
+                if b.rotation_method == "midpoint":
+                    y[b, "rotation"] = drift(self, frame, inertia, L)
+                    continue
+            else:
+                y[b, "angular_momentum"] = spin * inertia
             speed = xp.sqrt(dot(spin, spin))
             axis = spin / xp.where(speed > 0, speed, 1.0)[:, None]
             y[b, "rotation"] = rotation(xp, self.identity, axis, speed * self.dt) @ x[b, "rotation"]

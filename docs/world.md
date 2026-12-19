@@ -136,8 +136,8 @@ A numerical failure rolls back the whole call, including controls and time.
 | Sensors, water tanks, mounted loads, valves and pumps | Yes | Yes |
 | DC circuits | General resistive networks | Independent series paths in parallel across each battery, up to one switch per path |
 | Heat | Includes stiff flux solve | Constant conductance matrix with diagonal at most 10,000 times capacity divided by timestep |
-| Articulated arms and probe contacts | Yes | Hinge, slide and welded links with spherical probes, joint limits and dry friction |
-| Free bodies | Spheres, boxes, convex and compound shapes | Spheres with translation and spin |
+| Articulated arms and probe contacts | Yes | Hinge, slide and welded links with sphere and box probes, joint limits and dry friction |
+| Free bodies | Spheres, boxes, convex and compound shapes | Spheres and oriented boxes with translation and spin |
 | Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres and oriented boxes |
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
 | Compliance and slip regularization | Yes | Use the scalar solver |
@@ -280,3 +280,13 @@ use different batch sizes. The comparison tests consistency of simulated
 dynamics and gives no hardware calibration for the physical dispenser.
 
 [Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)
+
+### Batched box contacts
+
+Free boxes, robot link boxes and fixed or fixture boxes use separating
+axes and clipped faces or an edge contact. The solver reserves eight
+candidate points per box pair. Inspect nonzero impulses for active hits.
+Candidate count grows quadratically with the number of boxes. The batched
+midpoint rotation uses a fixed iteration budget for CUDA capture. Reduce
+the timestep for fast spin if the iteration fails to converge. Use the
+single-world solver for arbitrary convex and compound solids.

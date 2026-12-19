@@ -39,3 +39,44 @@ class LinkBoxes(unittest.TestCase):
         state = w.step({"arm.effort": [1, -1]}, steps=4)
         self.assertEqual({h.sphere for h in w.contacts}, {0, 1})
         np.testing.assert_allclose(state["arm.q"], [-0.03, 0.03], atol=1e-8)
+
+
+def check_boxes(device):
+    from robophysics.world_batch import WorldBatch
+
+    batch = WorldBatch(squeeze(), 2, device=device)
+    if device == "cuda":
+        batch.capture()
+    batch.step({"arm.effort": [[1, -1], [-1, 1]]}, steps=3)
+    closed, opened = batch.state_dict()
+    np.testing.assert_allclose(closed["state"]["arm.q"], [-0.03, 0.03], atol=1e-9)
+    assert opened["state"]["arm.q"][0] < -0.03
+    payload = Body(0.15, [0, 0, 0.05], half_extents=[0.04, 0.02, 0.05])
+    payload.angular_momentum[:] = [0.0001, 0.0002, 0.0003]
+    free = World(dt=0.001, bodies=[payload], gravity=[0, 0, 0])
+    batch = WorldBatch(free, 2, device=device)
+    batch.step(steps=8)
+    expected = free.step(steps=8)
+    for k, v in batch.state_dict()[0]["state"].items():
+        np.testing.assert_allclose(v, expected[k], atol=1e-12)
+    payload.angular_momentum[:] = 0
+    floor = StaticScene([Fixed([0, 0, -0.01], half_extents=[0.5, 0.5, 0.01])])
+    batch = WorldBatch(World(dt=0.001, bodies=[payload], scene=floor), 2, device=device)
+    batch.step(steps=4)
+    np.testing.assert_allclose(
+        batch.state_dict()[0]["state"]["body.0.position"], payload.position, atol=1e-9
+    )
+
+
+class BatchBoxes(unittest.TestCase):
+    def test_cpu(self):
+        check_boxes("cpu")
+
+    def test_cuda(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("requires torch")
+        if not torch.cuda.is_available():
+            self.skipTest("requires CUDA")
+        check_boxes("cuda")
