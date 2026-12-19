@@ -6,6 +6,8 @@ import numpy as np
 from robophysics.arm import dynamics
 from robophysics.scene import Fixed, StaticScene
 from robophysics.urdf import load_urdf
+from robophysics.world import World
+from robophysics.world_batch import WorldBatch
 
 MODEL = """<robot name="hinge">
 <joint name="axis" type="revolute"><child link="rod"/><parent link="base"/>
@@ -24,6 +26,50 @@ def read(source=MODEL, **kw):
 
 
 class URDFTests(unittest.TestCase):
+    def test_world_enforces_imported_effort_on_step_and_restore(self):
+        robot = read()
+        world = World(dt=0.001, **robot.world_options())
+        robot.effort[0] = 24
+        stronger = World(dt=0.001, **robot.world_options())
+        self.assertNotEqual(world.model_id, stronger.model_id)
+        with self.assertRaises(ValueError):
+            world.restore(stronger.state_dict())
+        for sim, invalid in (
+            (world, [12.01]),
+            (WorldBatch(world, 2), [[0], [-12.01]]),
+        ):
+            sim.step({"arm.effort": [-12]})
+            sim.step({"arm.effort": [12]})
+            before = sim.state_dict()
+            with self.assertRaisesRegex(ValueError, "effort"):
+                sim.step({"arm.effort": invalid}, steps=2)
+            bad = sim.state_dict()
+            lane = bad[-1] if isinstance(bad, list) else bad
+            lane["state"]["arm.effort"] = [-13]
+            with self.assertRaisesRegex(ValueError, "effort"):
+                sim.restore(bad)
+            self.assertEqual(sim.state_dict(), before)
+
+    def test_effort_limit_configuration(self):
+        arm = read().arm
+        for limits in ([], [1, 2], [-1], [True], [np.inf], [np.nan]):
+            with self.assertRaises(ValueError):
+                World(arm=arm, dt=0.001, effort_limits=limits)
+        passive = World(arm=arm, dt=0.001, effort_limits=[0])
+        passive.step({"arm.effort": [0]})
+        with self.assertRaisesRegex(ValueError, "effort"):
+            passive.step({"arm.effort": [1e-6]})
+
+    def test_continuous_joint_in_batch_respects_velocity(self):
+        robot = read(MODEL.replace("revolute", "continuous"))
+        world = World(dt=0.001, q=[7], v=[1], **robot.world_options())
+        batch = WorldBatch(world, 2)
+        batch.step({"arm.effort": [[12], [-12]]})
+        for snap, effort in zip(batch.state_dict(), (12, -12), strict=True):
+            q, v, _ = robot.step([7], [1], [effort], 0.001)
+            np.testing.assert_allclose(snap["state"]["arm.q"], q)
+            np.testing.assert_allclose(snap["state"]["arm.v"], v)
+
     def test_angular_inertia_and_gravity(self):
         model = read()
         self.assertEqual(model.body_names, ("world", "base", "rod"))

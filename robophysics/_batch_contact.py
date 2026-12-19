@@ -69,7 +69,12 @@ class Contacts:
         if np.any(self.dry < 0):
             raise ValueError("Invalid joint friction")
         if self.limits is not None:
-            self.limits = _array(self.limits, (self.n, 2))
+            # World has checked the bounds against q. Continuous URDF joints
+            # use infinite endpoints, intersected with finite speed limits below.
+            if self.speed is not None:
+                self.limits = np.asarray(self.limits, dtype=float)
+            else:
+                self.limits = _array(self.limits, (self.n, 2))
         if self.n:
             prepare_arm(self)
         self.probes = []

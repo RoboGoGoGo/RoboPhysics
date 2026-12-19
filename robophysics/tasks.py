@@ -114,15 +114,7 @@ def _model(model, dt):
             raise ValueError("Expected inline URDF XML") from exc
         if not np.isfinite(robot.limits).all() or (robot.effort <= 0).any():
             raise ValueError("Provide bounded moving joints with positive effort limits")
-        opts.update(
-            arm=robot.arm,
-            spheres=robot.spheres,
-            limits=robot.limits,
-            speed_limits=robot.speed,
-            frictionloss=robot.frictionloss,
-            q=spec.get("q"),
-            v=spec.get("v"),
-        )
+        opts.update(robot.world_options(), q=spec.get("q"), v=spec.get("v"))
         names = tuple(f"arm.{j}.effort" for j in robot.joint_names)
         limits = tuple(map(float, robot.effort))
         units = tuple("N" if slide else "N m" for slide in robot.arm.slide)

@@ -36,6 +36,8 @@ class TaskTests(unittest.TestCase):
         model = example("push")["kwargs"]["scene"]["model"]
         model["objects"] = []
         world, *_ = _model(model, 0.002)
+        with self.assertRaisesRegex(ValueError, "effort"):
+            world.step({"arm.effort": [1e6]})
         state = world.step({"arm.effort": [2]}, steps=50)
         self.assertAlmostEqual(state["arm.v"][0], 0.4)
         snap = world.state_dict()

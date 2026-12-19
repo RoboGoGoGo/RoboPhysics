@@ -108,6 +108,17 @@ class Robot(Articulation):
     speed: np.ndarray
     spheres: tuple[Sphere, ...]
 
+    def world_options(self):
+        """Supply the imported dynamics, contacts and actuator ratings to World."""
+        return {
+            "arm": self.arm,
+            "spheres": self.spheres,
+            "limits": self.limits,
+            "speed_limits": self.speed,
+            "effort_limits": self.effort,
+            "frictionloss": self.frictionloss,
+        }
+
     def step(self, q, v, effort, dt, *, bodies=(), scene=None, **options):
         """Step with effort checks and speed and position constraints in the solver."""
         q = _array(q, (len(self.effort),))

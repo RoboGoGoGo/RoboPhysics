@@ -113,6 +113,7 @@ class World:
         q=None,
         v=None,
         spheres=(),
+        effort_limits=None,
         aliases=None,
         **options,
     ):
@@ -126,8 +127,8 @@ class World:
             raise ValueError("Use a fresh machine and distinct rigid bodies")
         allowed = {"floor", "floor_friction", "iterations", "scene", "fixture_contacts"}
         if arm is None:
-            if q is not None or v is not None or spheres:
-                raise ValueError("Robot state and probes require an arm")
+            if q is not None or v is not None or spheres or effort_limits is not None:
+                raise ValueError("Robot state, effort limits and probes require an arm")
             allowed.add("gravity")
         else:
             allowed.update(
@@ -152,6 +153,7 @@ class World:
         self._objects = {}
         self._fields = {}
         self._extra = {}
+        self._effort_limits = None
         self._actions = set()
         self._counts = Counter()
         self._config = {}
@@ -161,6 +163,11 @@ class World:
         ]
         if arm is not None:
             shape = (len(arm.armature),)
+            if effort_limits is not None:
+                cap = _check("effort_limits", effort_limits, shape)
+                if not np.isfinite(cap).all() or (cap < 0).any():
+                    raise ValueError("Expected finite nonnegative joint effort limits")
+                self._effort_limits = cap
             if "speed_limits" in options:
                 speed = _array(options["speed_limits"], shape)
                 if (speed <= 0).any():
@@ -175,6 +182,8 @@ class World:
                 self._extra[key] = np.zeros((len(bodies), 3))
                 self._actions.add(key)
         model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
+        if self._effort_limits is not None:
+            model = (*model, {"effort_limits": self._effort_limits})
         self._aliases = {}
         for alias, obj in names.items():
             if (
@@ -272,7 +281,11 @@ class World:
 
     def _validated_field(self, key, value):
         if key in self._extra:
-            return _check(key, value, self._extra[key].shape)
+            value = _check(key, value, self._extra[key].shape)
+            if key == "arm.effort" and self._effort_limits is not None:
+                if (abs(value) > self._effort_limits).any():
+                    raise ValueError("Joint effort limit exceeded")
+            return value
         obj, field = self._fields[key]
         shape = np.shape(getattr(obj, field))
         value = _check(key, value, shape, field in _FLAGS)

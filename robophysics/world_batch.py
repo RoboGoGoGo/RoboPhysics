@@ -114,6 +114,9 @@ class WorldBatch:
             self._xp = torch
             self.device = torch.empty(0, device=device).device
         initial = world.state_dict()
+        self._effort_limits = (
+            None if world._effort_limits is None else self._array(world._effort_limits)
+        )
         self._initial = initial
         self._ticks = np.full(size, initial["tick"], dtype=np.int64)
         self._keys = world._fields.copy()
@@ -287,6 +290,9 @@ class WorldBatch:
             raise ValueError(f"Invalid action shape or value for {key}")
         if key.endswith(".opening") and ((x < 0) | (x > 1)).any():
             raise ValueError("Expected valve opening in [0,1]")
+        if key == "arm.effort" and self._effort_limits is not None:
+            if (abs(x) > self._effort_limits).any():
+                raise ValueError("Joint effort limit exceeded")
         return x
 
     def capture(self):

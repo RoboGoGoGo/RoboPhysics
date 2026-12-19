@@ -7,6 +7,15 @@ The four factories `make_door`, `make_dispenser`, `make_faucet` and
 `make_heater` in `robophysics.functional_examples` return editable
 machines. The first three use 0.002 s in the examples, the last uses 0.05 s.
 
+For a fixed-base URDF, use `robot = load_urdf(path)` from `robophysics.urdf`
+and `world = World(dt=0.002, **robot.world_options())`. This carries the
+collision probes, dry friction, position, speed and effort limits into the
+world. For a custom arm, supply optional `effort_limits` in joint order
+(N for slides, N m for hinges). Zero means a passive joint. A command or
+restored action beyond a rating raises `ValueError` before any lane changes.
+The ratings are part of the model ID, so checkpoints made without ratings
+need a world constructed with the original options.
+
 ## Actions and observations
 
 Inspect `world.action_keys` and `world.observe()` before stepping. Components
