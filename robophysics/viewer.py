@@ -351,7 +351,10 @@ def _html(template, script, data):
     return (
         read(template)
         .replace("/* STYLE */", read("style.css"))
-        .replace("/* VIEWER */", read("graphics.js") + "\n" + read(script))
+        .replace(
+            "/* VIEWER */",
+            "\n".join(read(name) for name in ("models.js", "water.js", "graphics.js", script)),
+        )
         .replace("/* DATA */", payload)
     )
 

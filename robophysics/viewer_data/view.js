@@ -22,7 +22,7 @@ const experiment = !!original.frames[0].vertices;
 const elastic = !!original.frames[0].stress;
 const thermal = !!original.frames[0].temperature;
 let fieldRange;
-const illustrated = !experiment && Object.hasOwn(Studio.featured, original.example);
+const illustrated = Object.hasOwn(Studio.featured, original.example);
 let mode = illustrated ? "illustrated" : "collision",
   focus = null;
 const muted = new Set();
@@ -377,7 +377,7 @@ function draw() {
   const d = fit(overlay),
     ctx = overlay.getContext("2d"),
     f = run.frames[frame];
-  const collision = mode === "collision";
+  const collision = experiment || mode === "collision";
   display.draw(f, {
     grid: pressed("grid"),
     field: pressed("stress") ? f.stress || f.temperature : null,
@@ -423,19 +423,23 @@ function draw() {
   }
 }
 function model(next = mode) {
+  const camera = next !== mode && experiment ? [display.yaw, display.pitch, display.zoom] : null;
   mode = next;
   display.model(run, mode);
-  $("view").value = "orbit";
+  if (camera) [display.yaw, display.pitch, display.zoom] = camera;
+  else $("view").value = "orbit";
   press("illustrated", mode === "illustrated");
   press("collision", mode === "collision");
   text(
     "caption",
-    elastic
+    experiment && mode === "collision"
+      ? "Mesh shows the recorded geometry and individual particles. Model adds illustrative surfaces and hardware."
+      : elastic && mode === "field"
       ? "Stress shows von Mises stress in the element under each face. Peak stress also includes interior elements."
-      : thermal
-      ? "Temperature maps the simulated cells in kelvin. The scale stays fixed across both trials. Choose Shape to see the parts."
+      : thermal && mode === "field"
+      ? "Temperature maps the simulated cells in kelvin. The scale stays fixed across both trials. Choose Model to see the parts."
       : experiment
-      ? "Recorded geometry follows the solver. Drag to orbit or step through individual samples."
+      ? "Model follows recorded motion. Choose Mesh for the original geometry and individual particles."
       : mode === "illustrated"
       ? "Illustrated hardware follows the recorded poses. Switch to Collisions to see only the simulated shapes."
       : "Collision shapes from the physics model. Select Contacts to inspect individual bodies and forces.",
@@ -559,16 +563,16 @@ function bodies() {
     box.onchange = () => {
       if (box.checked) muted.delete(i);
       else muted.add(i);
-      if (mode !== "collision") model("collision");
+      if (!experiment && mode !== "collision") model("collision");
       else draw();
     };
     entry.onpointerenter = () => {
       focus = i;
-      if (mode === "collision") draw();
+      if (experiment || mode === "collision") draw();
     };
     entry.onpointerleave = () => {
       focus = null;
-      if (mode === "collision") draw();
+      if (experiment || mode === "collision") draw();
     };
     entry.append(color, node("span", alias(m.name)), box);
     $("bodies").append(entry);
@@ -802,13 +806,22 @@ if (library) {
   if (!live) $("local").hidden = true;
 }
 $("editor").hidden = !live;
-$("models").hidden = !illustrated;
-if (!illustrated) text("geometry", "Check a body to show its geometry.");
+$("models").hidden = !illustrated || elastic || thermal;
+if (experiment && illustrated) {
+  $("collision").lastChild.textContent = "Mesh";
+  $("collision").title = "Inspect recorded shapes and particles";
+  if (elastic || thermal) {
+    $("shape").lastChild.textContent = "Model";
+    $("stress").before($("collision"));
+  }
+}
+if (!illustrated || experiment) text("geometry", "Check a body to show its geometry.");
 function showField(active) {
   press("shape", !active);
   press("stress", active);
   $("stress-key").hidden = !active;
-  draw();
+  const next = active ? "field" : "illustrated";
+  if (mode !== next) model(next);
 }
 if (elastic || thermal) {
   $("material-mode").hidden = false;
@@ -821,6 +834,7 @@ if (elastic || thermal) {
     $("stress-key").hidden = false;
     press("shape", false);
     press("stress", true);
+    mode = "field";
   }
   press("contacts", false);
 }
@@ -867,7 +881,14 @@ for (const tab of $("tabs").children) {
   };
 }
 $("illustrated").onclick = () => model("illustrated");
-$("collision").onclick = () => model("collision");
+$("collision").onclick = () => {
+  if (elastic || thermal) {
+    press("shape", false);
+    press("stress", false);
+    $("stress-key").hidden = true;
+  }
+  model("collision");
+};
 $("controls").onsubmit = (e) => {
   e.preventDefault();
   simulate(readControls());

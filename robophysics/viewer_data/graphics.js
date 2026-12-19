@@ -14,17 +14,17 @@ const Studio = (() => {
     pulley: ["Cable pulley", "Cables", -1.24, 0.28],
     airclamp: ["Soft pad air clamp", "Pneumatics", -1.26, 0.24],
     touchjet: ["Water impact sensor", "Liquid", -1.12, 0.4],
-    heatprobe: ["Thermal touch", "Thermal", -1.2, 0.50],
+    heatprobe: ["Thermal touch", "Thermal", -1.2, 0.5],
     forcehold: ["Force feedback grip", "Viscoelasticity", -1.25, 0.27],
     wetbeam: ["Wet and dry beams", "Liquid", -1.05, 0.64],
     heatgrip: ["Heated gripper", "Thermal", -1.29, 0.26],
     servo: ["Flexible servo arm", "Electric drives", -1.22, 0.87],
-    brakeheat: ["Brake heating", "Thermal", -1.10, 0.62],
+    brakeheat: ["Brake heating", "Thermal", -1.1, 0.62],
     heatbend: ["Reversing strip", "Thermal", -1.17, 0.45],
     scanheat: ["Moving heater", "Thermal", -1.17, 0.62],
     cutout: ["Thermal cutoff", "Thermal", -1.28, 0.4],
-    insulation: ["Insulating coat", "Thermal", -1.30, 0.38],
-    fin: ["Cooling fins", "Thermal", -1.10, 0.42],
+    insulation: ["Insulating coat", "Thermal", -1.3, 0.38],
+    fin: ["Cooling fins", "Thermal", -1.1, 0.42],
     rebound: ["Rebound loss", "Viscoelasticity", -1.38, 0.28],
     softscale: ["Weighing falling water", "Liquid", -1.22, 0.21],
     deflector: ["Rubber deflector", "Liquid", -1.18, 0.33],
@@ -157,12 +157,12 @@ const Studio = (() => {
   // Dimensions below are millimetres in each recorded link's neutral frame.
   function housing(example) {
     const parts = [];
-    const dark = "#27384a",
+    const dark = "#24303e",
       trim = "#415569",
       pad = "#162834",
       rail = "#aebdcb",
       white = "#e0e8ee";
-    const blue = "#2972c7",
+    const blue = "#2260a5",
       teal = "#2f9c9c",
       orange = "#f39936",
       yellow = "#ffc551";
@@ -179,8 +179,10 @@ const Studio = (() => {
       parts.push({ color, position: [x, y, z], size: [r], link });
     }
     function screw(x, y, z, r = 3, link = null) {
-      cyl(dark, x, y, z, r, 1.5, 2, link);
-      box(rail, x, y, z + 0.9, r * 1.25, r * 0.25, 0.4, 0, link);
+      cyl(pad, x, y, z, r * 1.18, 0.32 * r, 2, link);
+      cyl(rail, x, y, z + 0.18 * r, r, 0.28 * r, 2, link);
+      cyl("#111925", x, y, z + 0.33 * r, 0.53 * r, 0.04 * r, 2, link);
+      parts.at(-1).sides = 6;
     }
     function dial(x, y, r) {
       cyl(dark, x, y, 29, r + 4, 6);
@@ -191,7 +193,10 @@ const Studio = (() => {
     if (example === "gears") {
       box(dark, -8, 0, 6, 218, 158, 18, 5);
       box(rail, -8, 0, 16, 210, 150, 4, 2);
-      for (const [x, radius, count, link, color] of [[-30, 60, 24, f, blue], [60, 30, 12, g, orange]]) {
+      for (const [x, radius, count, link, color] of [
+        [-30, 60, 24, f, blue],
+        [60, 30, 12, g, orange],
+      ]) {
         cyl(trim, x, 0, 40, radius * 0.36, 44);
         cyl(color, x, 0, 75, radius - 5, 26, 2, link);
         cyl(trim, x, 0, 88, radius * 0.52, 3, 2, link);
@@ -207,8 +212,7 @@ const Studio = (() => {
       box(dark, 0, 0, 6, 290, 145, 15, 6);
       box(trim, 0, 47, 100, 38, 26, 176, 4);
       box(teal, 0, 0, 180, 360, 50, 20, 3, f);
-      for (let x = -160; x <= 160; x += 20)
-        box(white, x, -25, 185, 2, 1, x % 40 ? 5 : 10, 0, f);
+      for (let x = -160; x <= 160; x += 20) box(white, x, -25, 185, 2, 1, x % 40 ? 5 : 10, 0, f);
       cyl(blue, 0, 0, 180, 20, 78, 1, f);
       cyl(rail, 0, -41, 180, 12, 6, 1, f);
       cyl(trim, 120, 0, 192, 24, 5, 2, f);
@@ -218,7 +222,7 @@ const Studio = (() => {
       box(trim, 0, 39, 87, 49, 35, 130, 6);
       cyl(trim, 0, 39, 140, 34, 64, 1);
       for (let i = 0; i < 5; i++) {
-        const a = i * 2 * Math.PI / 5;
+        const a = (i * 2 * Math.PI) / 5;
         box(teal, 64 * Math.cos(a), 0, 140 + 64 * Math.sin(a), 89, 42, 12, 6, g, a + 0.18, 1);
       }
       cyl(blue, 0, 0, 140, 30, 34, 1, g);
@@ -254,17 +258,17 @@ const Studio = (() => {
       const pump = example === "pump";
       box(dark, -15, 0, 3, 345, 168, 14, 5);
       for (const s of [-1, 1]) {
-        const x = s * 100, z = s === (pump ? 1 : -1) ? 218 : 18;
+        const x = s * 100,
+          z = s === (pump ? 1 : -1) ? 218 : 18;
         if (z > 18) {
           box(trim, x, 44, 112, 54, 23, 206, 5);
           box(rail, x, 0, 204, 108, 114, 12, 3);
         }
         cyl(teal, x, 0, z - 4, 48, 8);
         cyl("#3598d9", x, 0, z, 39.9, 1, 2, null, s < 0 ? "supply_ml" : "volume_ml");
-        for (const y of [-25, 25]) for (const dx of [-34, 34])
-          cyl(rail, x + dx, y, z + 32, 2, 64);
+        for (const y of [-25, 25]) for (const dx of [-34, 34]) cyl(rail, x + dx, y, z + 32, 2, 64);
         for (let i = 0; i < 24; i++) {
-          const a = i * Math.PI / 12;
+          const a = (i * Math.PI) / 12;
           cyl(rail, x + 42 * Math.cos(a), 42 * Math.sin(a), z + 64, 6, 4);
         }
       }
@@ -321,8 +325,7 @@ const Studio = (() => {
       cyl(rail, 0, 0, 13, 19, 28, 2, f, "piston");
       box(teal, 0, 0, 35, 100, 100, 20, 4, f);
       box(trim, 0, 67, 144, 28, 12, 340, 3);
-      for (let i = 0; i <= 15; i++)
-        box(i === 15 ? yellow : rail, 0, 59, i * 20, i % 5 ? 11 : 26, 3, 3, 0);
+      for (let i = 0; i <= 15; i++) box(i === 15 ? yellow : rail, 0, 59, i * 20, i % 5 ? 11 : 26, 3, 3, 0);
       ball(orange, 0, 0, 0, 25, "body.0");
     } else if (example === "catch") {
       box(dark, 64, 0, 3, 291, 164, 13, 5);
@@ -346,26 +349,54 @@ const Studio = (() => {
         box(trim, 84 * s, 0, 34, 9, 65, 37, 2, link);
         box(pad, 62 * s, 0, 34, 4, 70, 58, 0.8, link);
         for (const y of [-26, 26]) screw(71 * s, y, 64, 3, link);
+        for (const j of [-1, 1]) {
+          box(dark, 71 * s, 38 * j, 39, 16, 1.5, 36, 1, link);
+          for (const z of [26, 52]) {
+            cyl(rail, 71 * s, 39 * j, z, 3.4, 1.7, 1, link);
+            cyl("#111925", 71 * s, 40 * j, z, 1.7, 0.55, 1, link);
+            parts.at(-1).sides = 6;
+          }
+          box(rail, 71 * s, 38.9 * j, 39, 4, 1, 11, 0.5, link);
+          cyl(trim, 76 * s, 40 * j, 8, 6, 30, 0, link);
+        }
+        for (const z of [27, 33, 39, 45]) box(pad, 89 * s, 0, z, 2, 50, 2, 0.3, link);
+        box(dark, 71 * s, 0, 64, 6, 31, 0.6, 0.3, link);
+        for (let i = -3; i <= 3; i++) box(rail, 71 * s, 3.5 * i, 64.4, 3, 0.65, 0.3, 0, link);
         for (const y of [-18, -9, 0, 9, 18]) box(trim, 59.9 * s, y, 34, 0.35, 2, 53, 0.1, link);
       }
       ball(orange, 0, 0, 0, 25, "body.0");
-      box(teal, -59, -53, -16, 36, 2, 5, 0.7);
+      box(pad, 0, -52.65, -16, 92, 1, 18, 1);
+      for (let i = -20; i <= 20; i++) {
+        const h = i % 5 ? 3 : 7;
+        box(rail, i * 2, -53.2, -10 - h / 2, 0.46, 0.45, h, 0);
+      }
+      box(teal, -73, -53, -16, 22, 2, 5, 0.7);
+
       for (let i = 0; i < 5; i++) box(pad, 54 + 7 * i, -53, -17, 3, 1, 9, 0.4);
     } else if (example === "door") {
       box(dark, 105, 44, -2, 270, 290, 12, 4);
       box(rail, 105, 44, 5, 267, 287, 4, 2);
       box(trim, -9, 0, 105, 30, 34, 201, 3);
-      box(teal, 110, 0, 100, 220, 20, 180, 3, f);
+      box("#b07b53", 110, 0, 100, 220, 20, 180, 2, f);
       for (const s of [-1, 1]) {
-        box("#26717b", 113, s * 11, 100, 176, 4, 150, 2, f);
-        box("#77b8be", 113, s * 14, 130, 155, 3, 70, 2, f);
-        box(teal, 113, s * 14, 55, 155, 3, 44, 2, f);
-        cyl(dark, 197, s * 17, 91, 8, 7, 1, f);
-        box(yellow, 183, s * 21, 91, 39, 7, 8, 2, f);
+        box("#734b33", 110, s * 10, 100, 185, 2, 148, 1, f);
+        box("#cf8e51", 110, s * 11, 100, 177, 3, 140, 2, f);
+        for (const z of [30, 170]) box("#b07b53", 110, s * 13, z, 181, 4, 6, 1, f);
+        for (const x of [20, 200]) box("#b07b53", x, s * 13, 100, 5, 4, 146, 1, f);
+        for (const z of [65, 135]) {
+          cyl(dark, 185, s * 14, z, 7, 5, 1, f);
+          cyl(rail, 185, s * 22, z, 4.5, 16, 1, f);
+        }
+        cyl(trim, 185, s * 30, 100, 5.5, 94, 2, f);
+        for (const z of [40, 160]) {
+          box(rail, 17, s * 14, z, 29, 4, 25, 1, f);
+          for (const dz of [-7, 7]) cyl(dark, 26, s * 17, z + dz, 2, 2, 1, f);
+        }
       }
       for (const z of [40, 160]) {
         cyl(dark, 0, 0, z, 14, 47);
-        cyl(orange, 0, 0, z, 15, 22, 2, f);
+        cyl(rail, 0, 0, z, 15, 22, 2, f);
+        for (const dz of [-19, 19]) cyl(trim, 0, 0, z + dz, 15, 5);
       }
       box(dark, 80, 0, -85, 166, 15, 12, 2, tip);
       cyl(rail, 160, 0, -46, 7, 78, 2, tip);
@@ -385,7 +416,14 @@ const Studio = (() => {
       box("#cf8e51", 277, 0, 83, 12, 290, 99, 1, f);
       box("#df9955", 80, 0, 90, 20, 300, 140, 4, f);
       for (const s of [-1, 1]) box(trim, 60, s * 58, 119, 22, 9, 12, 1, f);
-      box(dark, 46, 0, 119, 10, 128, 13, 2, f);
+      cyl(dark, 46, 0, 119, 7, 148, 1, f);
+      for (const side of [-1, 1]) {
+        cyl(rail, 69, side * 58, 119, 9, 4, 0, f);
+        for (const x of [103, 134, 227, 257]) screw(x, side * 143, 133, 2.8, f);
+        box("#b07b53", 334, side * 170, 181, 219, 16, 6, 1);
+        for (const z of [45, 68, 91, 114]) box("#cf8e51", 79, side * 150, z, 15, 1.2, 11, 0.5, f);
+        for (const x of [245, 422]) for (const z of [35, 160]) cyl(rail, x, side * 178, z, 5, 2, 1);
+      }
       cyl(rail, -10, 0, 0, 7, 20, 0, tip, "rod");
       ball(orange, 0, 0, 0, 20, tip);
       box(trim, -5, 0, 44, 48, 63, 86, 4);
@@ -416,6 +454,14 @@ const Studio = (() => {
       box(trim, 0, 0, 24, 137, 137, 12, 4);
       cyl(rail, 0, 0, 46, 32, 50, 2, plate);
       box(teal, 0, 0, 80, 150, 150, 20, 4, plate);
+      for (const i of [-1, 1]) {
+        for (const j of [-1, 1]) screw(103 * i, 85 * j, 19, 5);
+        for (const z of [43, 273]) cyl(dark, i * 98, 0, z, 14, 8);
+        box(pad, i * 98, -10, 155, 7, 3, 180, 1);
+        for (let j = 0; j <= 20; j++) box(rail, i * 98, -12, 65 + 9 * j, j % 5 ? 3 : 6, 1, 1, 0);
+      }
+      box(pad, 0, -99, 8, 129, 2, 16, 2);
+      for (let i = -4; i <= 4; i++) box(trim, i * 12, -100, 8, 5, 2, 10, 0.5);
       for (const s of [-1, 1]) {
         cyl(rail, 98 * s, 0, 155, 9, 280);
         cyl(trim, 98 * s, 0, 30, 15, 22);
@@ -447,11 +493,19 @@ const Studio = (() => {
         box(teal, 90, s * 49, 55, 20, 13, 3, 1);
       }
       for (let i = 0; i < 5; i++) {
-        const x = i * 36, link = "fixture." + i;
+        const x = i * 36,
+          link = "fixture." + i;
         cyl(rail, x, 0, 50, 17.8, 86, 1, link);
         cyl(trim, x, 0, 50, 18, 26, 1, link);
         cyl(dark, x, 0, 50, 10, 114, 1, link);
-        for (const s of [-1, 1]) box(yellow, x, s * 58, 50, 14, 2, 3, 0, link);
+        for (const s of [-1, 1]) {
+          cyl(pad, x, s * 56, 50, 12, 3, 1, link);
+          cyl(rail, x, s * 58, 50, 9, 2, 1, link);
+          cyl(dark, x, s * 60, 50, 6, 2, 1, link);
+          parts.at(-1).sides = 6;
+          box(yellow, x, s * 61, 50, 9, 1, 2, 0, link);
+          for (let j = 0; j < 3; j++) cyl(trim, x, s * (29 + j * 4), 50, 18, 1, 1, link);
+        }
       }
       ball(orange, 0, 0, 0, 40, "body.0");
     } else if (example === "pendulum") {
@@ -464,7 +518,7 @@ const Studio = (() => {
       box(rail, 0, 0, -91, 13, 10, 180, 2, tip);
       ball(orange, 0, 0, -180, 25, tip);
       for (let i = -6; i <= 6; i++) {
-        const a = i * Math.PI / 12;
+        const a = (i * Math.PI) / 12;
         cyl(i === 2 ? teal : trim, 215 * Math.sin(a), 31, 260 - 215 * Math.cos(a), i === 2 ? 8 : 3, 5, 1);
       }
     } else if (example === "gantry") {
@@ -492,6 +546,13 @@ const Studio = (() => {
       const impact = example === "impact";
       box(dark, 197, 0, -17, 622, 189, 27, 6);
       box(rail, 197, 0, -3, 618, 185, 6, 2);
+      for (let i = 0; i < 5; i++) cyl(trim, -109 + i * 12, 0, 25, 27, 3, 0);
+      for (const x of [-28, -115]) cyl(dark, x, 0, 25, 28, 9, 0);
+      cyl(rail, -23, 0, 25, 19, 10, 0);
+      for (const y of [-78, 78]) {
+        box(pad, 197, y, 12, 521, 6, 1, 0.4);
+        for (let x = 0; x <= 440; x += 40) screw(x, y, 12, 3.5);
+      }
       for (const s of [-1, 1]) {
         box(trim, 194, 78 * s, 6, 600, 15, 12, 3);
         for (let i = 0; i <= 20; i++) box(white, i * 20, 54 * s, 0.5, 1.7, i % 5 ? 8 : 19, 1, 0);
@@ -539,6 +600,25 @@ const Studio = (() => {
       }
       for (const x of [-378, 139]) for (const y of [-146, 146]) screw(x, y, -19, 7);
     }
+    // Machine feet, enclosure seam and separate mounting hardware on
+    // the base plate. Keep decorative geometry out of the solver mesh.
+    const base = parts[0];
+    if (base && !base.link && base.size.length === 3) {
+      const [x, y, z] = base.position,
+        [w, d, h] = base.size;
+      if (h < Math.min(w, d) * 0.35) {
+        const r = Math.min(w, d) * 0.048;
+        for (const s of [-1, 1]) {
+          box(pad, x, y + s * d * 0.5, z - h * 0.17, w - 2 * r, 0.45, h * 0.11, 0);
+          for (const j of [-1, 1]) {
+            const px = x + s * (w * 0.5 - 1.8 * r),
+              py = y + j * (d * 0.5 - 1.8 * r);
+            cyl("#171d21", px, py, z - h * 0.5 - 0.2 * r, r, 0.54 * r);
+            cyl(rail, px, py, z - h * 0.5, 0.94 * r, 0.19 * r);
+          }
+        }
+      }
+    }
     return parts;
   }
 
@@ -548,9 +628,12 @@ const Studio = (() => {
     const vertices = [];
     const p = mul(part.position, 0.001),
       s = mul(part.size, 0.001);
-    const c = Math.cos(part.angle || 0), sn = Math.sin(part.angle || 0);
+    const c = Math.cos(part.angle || 0),
+      sn = Math.sin(part.angle || 0);
     function orient(v) {
-      const [x, y, z] = v, u = c * x - sn * y, w = sn * x + c * y;
+      const [x, y, z] = v,
+        u = c * x - sn * y,
+        w = sn * x + c * y;
       if (part.axis === 0) return [z, u, w];
       if (part.axis === 1) return part.size.length === 3 ? [u, z, w] : [y, z, x];
       return part.angle ? [u, w, z] : v;
@@ -589,20 +672,22 @@ const Studio = (() => {
       const r = s[0],
         h = s[1] / 2,
         b = Math.min(r * 0.07, h * 0.18);
-      const profile = sphere
-        ? Array.from({ length: 21 }, (_, i) => [
-            r * Math.sin((i * Math.PI) / 20),
-            -r * Math.cos((i * Math.PI) / 20),
-          ])
-        : [
-            [0, -h],
-            [r - b, -h],
-            [r, -h + b],
-            [r, h - b],
-            [r - b, h],
-            [0, h],
-          ];
-      const sides = r < 0.005 ? 14 : 36;
+      const profile = part.profile
+        ? part.profile.map((v) => mul(v, 0.001))
+        : sphere
+          ? Array.from({ length: 21 }, (_, i) => [
+              r * Math.sin((i * Math.PI) / 20),
+              -r * Math.cos((i * Math.PI) / 20),
+            ])
+          : [
+              [0, -h],
+              [r - b, -h],
+              [r, -h + b],
+              [r, h - b],
+              [r - b, h],
+              [0, h],
+            ];
+      const sides = part.sides || (r < 0.005 ? 14 : sphere ? 56 : 40);
       for (let j = 1; j < profile.length; j++) {
         const [a, z] = profile[j - 1],
           [b, h] = profile[j];
@@ -613,7 +698,10 @@ const Studio = (() => {
           const pos = [x * d, y * d, height];
           return vertex(pos, sphere ? unit(pos) : [x * n[0], y * n[0], n[2]]);
         };
-        for (let k = 0; k < sides; k++) quad(at(k, a, z), at(k + 1, a, z), at(k + 1, b, h), at(k, b, h));
+        for (let k = 0; k < sides; k++) {
+          if (a) vertices.push(...at(k, a, z), ...at(k + 1, a, z), ...at(k + 1, b, h));
+          if (b) vertices.push(...at(k, a, z), ...at(k + 1, b, h), ...at(k, b, h));
+        }
       }
     }
     return vertices;
@@ -696,13 +784,16 @@ const Studio = (() => {
       uniform vec3 offset;
       uniform float fill, level, diameter;
       uniform int fabricStart;
-      flat out float tint;
+      out vec2 textile;
       uniform bool ground;
       uniform float floorZ, radius;
       out vec3 n, position, surface;
       void main(){
         vec3 local=xyz;
         if (fill>=0.) local.z=level+(xyz.z-level+.0005)*fill;
+        // The recorded sheet has zero thickness and shares the table's
+        // plane at rest. Render its upper surface 0.6 mm above that plane.
+        if(fabricStart>=0) local.z+=.0006;
         surface=local;
         position=rotation*local+offset;
         if(ground){
@@ -716,10 +807,13 @@ const Studio = (() => {
         field=cellColor;
         bary=vec3(0.);
         bary[gl_VertexID%3]=1.;
-        tint=1.;
+        textile=vec2(0.);
+        // Material coordinates on the recorded 17 by 13 cloth grid.
         if (fabricStart>=0) {
-          int cell=(gl_VertexID-fabricStart)/6;
-          tint=((cell/24+(cell%12)/2)%2==0) ? .78 : 1.12;
+          int index=gl_VertexID-fabricStart;
+          int cell=index/6;
+          vec2 corners[6]=vec2[6](vec2(0),vec2(1,0),vec2(0,1),vec2(0,1),vec2(1,0),vec2(1));
+          textile=vec2(cell/12,cell%12)+corners[index%6];
         }
       }`,
     );
@@ -733,10 +827,13 @@ const Studio = (() => {
       uniform mat3 cameraView;
       uniform bool casting, ground, lit;
       uniform vec3 keyLight;
+      uniform bool liquid;
+      uniform sampler2D behind;
       flat in vec3 field;
       in vec3 bary;
       uniform bool mapped, outline;
-      flat in float tint;
+      in vec2 textile;
+      uniform int material;
       uniform float diameter, depthRadius, radius;
       uniform vec3 color,eye;
       out vec4 pixel;
@@ -805,6 +902,27 @@ const Studio = (() => {
         float phase=dot(surface,vec3(65.,16400.,10900.));
         float brush=sin(phase)/(1.+fwidth(phase));
         vec3 base=pow(color,vec3(2.2))*(1.+grain*.10+metal*.15*brush);
+        if(material==1) {
+          // Warp and weft, a double border and a stitched hem follow the sheet.
+          vec2 weave=sin(textile*100.53)/(1.+fwidth(textile)*18.);
+          vec2 edges=min(textile,vec2(16,12)-textile);
+          float seam=min(edges.x,edges.y);
+          vec2 check=smoothstep(.36,.41,abs(fract(textile*.5)-.5));
+          float stripe=max(check.x,check.y);
+          base=mix(base*.64,base*.78+vec3(.115),stripe);
+          base=mix(base,vec3(.88,.82,.71),.78*(1.-smoothstep(.02,.05,abs(seam-.32))));
+          if(seam<.17) base*=.54;
+          base*=1.+.18*weave.x+.17*weave.y+.2*grain;
+          metal=0.;
+        } else if(material==2 || material==3) {
+          // Grain stays attached to each moving board in link coordinates.
+          vec3 p=material==2 ? surface.yxz : surface;
+          float t=p.y+.002*sin(19.*p.x+17.*p.y)+.001*sin(57.*p.x+66.*p.y);
+          float rings=1590.*length(vec2(t+.09,p.z+.037)) + 1.2*sin(470.*t);
+          base*=1.+.12*sin(193.*t+2.*sin(t*34.))+.06*sin(67.*t)
+                +(.12*sin(rings)-.25*pow(.5+.5*cos(rings),8.))/(1.+fwidth(rings)*.55);
+          metal=0.;
+        }
         float ndl=max(0.,dot(N,keyLight));
         float visible=ndl>0. ? 1.-shadow(point,N) : 0.;
         float facing=max(0.,dot(N,V));
@@ -817,6 +935,7 @@ const Studio = (() => {
         float strip=exp(-45.*(R.y+.32)*(R.y+.32)-6.*(R.z-.4)*(R.z-.4))*smoothstep(.2,.8,R.x);
         vec3 env=vec3(.09+.21*R.z*R.z+4.*key+3.*panel+1.8*strip);
         vec3 spec=mix(vec3(.04),base*.47,metal);
+        if(material==1) env*=.13;
         vec3 rgb=diffuse*(1.-.42*metal)+env*mix(spec,vec3(.8),rim);
         rgb*=1.-ambientOcclusion(point,N);
         // Roll highlights off without lifting the black rubber pads.
@@ -859,13 +978,33 @@ const Studio = (() => {
           pixel=vec4(field*(.84+.17*l)*(outline ? .82+.18*line : 1.),1.);
           return;
         }
+        if(liquid) {
+          // Approximate transmission through the front interface. Sample only
+          // the opaque scene so overlapping triangles never tint water twice.
+          vec2 size=vec2(textureSize(behind,0));
+          vec2 uv=gl_FragCoord.xy/size;
+          vec2 offset=(cameraView*N).xy/length(cameraView[0]);
+          vec4 back=texture(behind,uv+.017*offset);
+          vec3 under=back.rgb+(1.-back.a)*vec3(.89,.94,.97);
+          vec3 V=normalize(eye-.21*position/radius);
+          vec3 R=reflect(-V,N);
+          float grazing=pow(clamp(1.-dot(N,V),0.,1.),4.);
+          vec3 sky=mix(vec3(.12,.28,.34),vec3(.85,.97,1.),smoothstep(-.3,.6,R.z));
+          float window=exp(-10.*R.x*R.x-55.*(R.z-.47)*(R.z-.47));
+          float line=exp(-110.*(R.x+.62)*(R.x+.62)-10.*(R.y-.65)*(R.y-.65));
+          float highlight=pow(max(0.,dot(R,keyLight)),90.);
+          vec3 transmit=under*vec3(.48,.76,.8)+vec3(.013,.082,.125);
+          vec3 water=mix(transmit,sky,.16+.62*grazing)+(.33*window+.21*line+.7*highlight);
+          pixel=vec4(water,1.);
+          return;
+        }
         if(lit) {
-          pixel=vec4(tint*finish(position,N),1.);
+          pixel=vec4(finish(position,N),1.);
           return;
         }
         float spec=.17*pow(max(0.,dot(normalize(eye+light),N)),25.);
         float rim=pow(1.-max(dot(N,eye),0.),3.)*.085;
-        pixel=vec4(tint*color*l+vec3(spec+rim+.017),1.);
+        pixel=vec4(color*l+vec3(spec+rim+.017),1.);
       }`,
     );
     gl.linkProgram(prog);
@@ -912,6 +1051,15 @@ const Studio = (() => {
         this.shadow = shadowTarget(gl);
         this.depth = shadowTarget(gl);
         gl.uniform1i(gl.getUniformLocation(this.program, "viewDepth"), 1);
+        gl.uniform1i(gl.getUniformLocation(this.program, "behind"), 2);
+        this.waterBuffer = gl.createBuffer();
+        this.background = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, this.background);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.activeTexture(gl.TEXTURE0);
         this.uniforms = new Map();
         const count = gl.getProgramParameter(this.program, gl.ACTIVE_UNIFORMS);
         for (let i = 0; i < count; i++) {
@@ -920,35 +1068,98 @@ const Studio = (() => {
         }
         this.fieldBuffer = gl.createBuffer();
         this.buffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-        for (let i = 0; i < 2; i++) {
-          gl.enableVertexAttribArray(i);
-          gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12);
-        }
+        this.bindGeometry(this.buffer);
       } else this.fallback = canvas.getContext("2d");
+    }
+
+    bindGeometry(buffer) {
+      const gl = this.gl;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      for (let i = 0; i < 2; i++) {
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12);
+      }
     }
 
     model(data, mode = "illustrated") {
       this.data = data;
       const skin = mode === "illustrated" ? housing(data.example) : [];
+      const first = data.frames[0];
+      const detailed = mode === "illustrated" && first.vertices && Object.hasOwn(featured, data.example);
+      const water = data.mesh.some((m) => m.name === "Water" && m.radius);
+      this.lastField = null;
       const all = [];
-      function piece(verts, name, color, signal) {
+      function piece(
+        verts,
+        name,
+        color,
+        signal,
+        id = name ? data.mesh.findIndex((m) => m.name === name) : -1,
+      ) {
         const start = all.length / 6;
         for (const n of verts) all.push(n);
-        const id = name ? data.mesh.findIndex((m) => m.name === name) : -1;
         if (name && id < 0) throw Error("Missing link " + name);
-        return { ...bounds(verts), color: rgb(color), id, start, count: verts.length / 6, signal };
+        const wood = [
+          "#b97642",
+          "#f6bb77",
+          "#cf8e51",
+          "#df9955",
+          "#c58c58",
+          "#b07b53",
+          "#ce9758",
+          "#e1b87a",
+        ].includes(color);
+        const material =
+          mode === "illustrated" && wood
+            ? data.example === "bowling" || data.example === "door"
+              ? 3
+              : 2
+            : 0;
+        return { ...bounds(verts), color: rgb(color), id, start, count: verts.length / 6, signal, material };
       }
       this.parts = skin.length
         ? skin.map((p) => piece(solid(p), p.link, p.color, p.signal))
-        : data.mesh.map((m, i) => {
-            const verts = m.radius ? cloud(m.xyz) : collisions(m);
-            const part = piece(verts, m.name, m.color || palette[i % palette.length]);
+        : data.mesh.flatMap((m, i) => {
+            let verts = m.radius ? cloud(m.xyz) : collisions(m);
+            const color = m.color || palette[i % palette.length];
+            // Never change topology on a measured or deforming surface.
+            if (
+              detailed &&
+              !m.radius &&
+              !first.vertices[i] &&
+              !first.temperature?.[i] &&
+              !first.stress?.[i]
+            ) {
+              const { mid, half } = bounds(verts);
+              if (Math.hypot(...mid) < 1e-7) {
+                const { parts, replace } = fittings(
+                  data.example,
+                  m,
+                  half,
+                  water,
+                  (name) => first.poses[data.mesh.findIndex((other) => other.name === name)],
+                );
+                if (!replace && m.xyz.length === 936 && Math.max(...half) - Math.min(...half) < 1e-7)
+                  verts = solid({ position: [0, 0, 0], size: [half[0] * 1000], sides: 48 });
+                if (!replace && m.xyz.length === 24)
+                  verts = solid({ position: [0, 0, 0], size: mul(half, 2000), r: Math.min(...half) * 165 });
+                // One draw per finish on this moving link, including all screws and markings.
+                const groups = new Map();
+                if (!replace) groups.set(color, verts);
+                for (const p of parts) {
+                  if (!groups.has(p.color)) groups.set(p.color, []);
+                  for (const v of solid(p)) groups.get(p.color).push(v);
+                }
+                return Array.from(groups, ([finish, vertices]) => piece(vertices, m.name, finish, null, i));
+              }
+            }
+            const part = piece(verts, m.name, color, null, i);
             if (m.radius) {
               // Inlets append particles. Reserve room for the largest recorded sample.
               const count = Math.max(...data.frames.map((f) => f.vertices[i].length / 3));
               for (let j = part.count; j < count; j++) all.push(0, 0, 0, 0, 0, 1);
               part.radius = m.radius;
+              if (detailed && m.name === "Water") part.spacing = waterSpacing(m);
             }
             return part;
           });
@@ -1011,8 +1222,8 @@ const Studio = (() => {
       const scale = (this.scale =
         this.zoom *
         Math.min(
-          (w * (!options.preview && w / h < 1.3 ? 0.375 : 0.435)) / extent(right),
-          (h * (options.preview ? 0.403 : 0.36)) / extent(up),
+          (w * (!options.preview && w / h < 1.3 ? 0.397 : 0.46)) / extent(right),
+          (h * (options.preview ? 0.463 : 0.389)) / extent(up),
         ));
       if (this.base) this.ground(options);
       const { field, range } = options;
@@ -1038,7 +1249,9 @@ const Studio = (() => {
         }
         gl.enableVertexAttribArray(2);
       } else if (gl) gl.disableVertexAttribArray(2);
-      const faces = [], draws = [];
+      const faces = [],
+        draws = [];
+      let water;
       for (const part of this.parts) {
         const pose = displayPose(part, f);
         const value = f.state[this.data.names.indexOf(part.signal)];
@@ -1051,7 +1264,22 @@ const Studio = (() => {
         if (part.signal === "heat_W" && value > 0) color = rgb("#fc6426");
         if (options.muted?.has(part.id)) continue;
         if (options.focus != null && part.id !== options.focus) color = color.map((x) => 0.64 + 0.3 * x);
-        const mesh = this.data.mesh[part.id], xyz = f.vertices?.[part.id];
+        const mesh = this.data.mesh[part.id],
+          xyz = f.vertices?.[part.id];
+        if (gl && part.spacing && !field && this.shadow && this.depth) {
+          // Tank particles are recorded in world coordinates. Their surface can
+          // grow or split, so it cannot share fixed offsets with rigid parts.
+          if (part.last !== xyz) {
+            const surface = waterSurface(xyz, part.spacing);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, surface, gl.DYNAMIC_DRAW);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+            part.surfaceCount = surface.length / 6;
+            part.last = xyz;
+          }
+          water = part;
+          continue;
+        }
         if (xyz && part.last !== xyz) {
           const vertices = part.radius ? cloud(xyz) : new Float32Array(collisions({ ...mesh, xyz }));
           part.count = vertices.length / 6;
@@ -1061,7 +1289,11 @@ const Studio = (() => {
         }
         if (gl) {
           draws.push({
-            part, color, fill, level, fabric: xyz && mesh.name === "Fabric",
+            part,
+            color,
+            fill,
+            level,
+            fabric: this.illustrated && xyz && mesh.name === "Fabric",
             rotation: mat(pose.slice(3, 6), pose.slice(6, 9), pose.slice(9, 12)),
             offset: sub(pose.slice(0, 3), this.center),
           });
@@ -1080,7 +1312,8 @@ const Studio = (() => {
             const n = unit(cross(sub(tri[1], tri[0]), sub(tri[2], tri[0])));
             const values = field?.[part.id];
             const tint = values ? mappedColor(values[(i - part.start * 6) / 18]) : color;
-            const light = (values ? 0.92 : 0.68) + (values ? 0.1 : 0.34) * Math.abs(dot(n, [-0.32, -0.55, 0.79]));
+            const light =
+              (values ? 0.92 : 0.68) + (values ? 0.1 : 0.34) * Math.abs(dot(n, [-0.32, -0.55, 0.79]));
             faces.push([
               dot(eye, add(tri[0], add(tri[1], tri[2]))),
               tri,
@@ -1095,19 +1328,22 @@ const Studio = (() => {
         const lit = !!this.shadow && !!this.depth && !field && (this.illustrated || !!f.vertices);
         const loc = (name) => this.uniforms.get(name);
         const cameraView = mat(
-          mul(right, (2 * scale) / w), mul(up, (2 * scale) / h), mul(eye, -0.6 / this.radius),
+          mul(right, (2 * scale) / w),
+          mul(up, (2 * scale) / h),
+          mul(eye, -0.6 / this.radius),
         );
         const render = (casting) => {
           gl.uniform1i(loc("casting"), casting);
           for (const { part, rotation, offset, color, fill, level, fabric } of draws) {
+            gl.uniform1i(loc("fabricStart"), fabric ? part.start : -1);
             if (!casting) {
               gl.uniform1i(loc("mapped"), field?.[part.id] ? 1 : 0);
-              gl.uniform1i(loc("fabricStart"), fabric ? part.start : -1);
+              gl.uniform1i(loc("material"), fabric ? 1 : part.material);
               gl.uniform3fv(loc("color"), color);
             }
             const r = (part.radius || 0) / this.radius;
-            gl.uniform1f(loc("diameter"), casting ? .96 * shadowSize * r : 2 * scale * (part.radius || 0));
-            gl.uniform1f(loc("depthRadius"), (casting ? .48 : .3) * r);
+            gl.uniform1f(loc("diameter"), casting ? 0.96 * shadowSize * r : 2 * scale * (part.radius || 0));
+            gl.uniform1f(loc("depthRadius"), (casting ? 0.48 : 0.3) * r);
             gl.uniformMatrix3fv(loc("rotation"), false, rotation);
             gl.uniform3fv(loc("offset"), offset);
             gl.uniform1f(loc("fill"), fill);
@@ -1118,12 +1354,12 @@ const Studio = (() => {
         gl.uniform1i(loc("lit"), lit);
         if (lit) {
           const u = unit(cross([0, 0, 1], keyLight));
-          const lightView = mul(mat(u, cross(keyLight, u), mul(keyLight, -1)), .96 / this.radius);
+          const lightView = mul(mat(u, cross(keyLight, u), mul(keyLight, -1)), 0.96 / this.radius);
           gl.uniform3fv(loc("keyLight"), keyLight);
           gl.uniformMatrix3fv(loc("lightView"), false, lightView);
           // Both depth maps cover the swept sphere. Equal scale on all
           // axes preserves point sprites and keeps distances independent of zoom.
-          const depthView = mul(mat(right, up, mul(eye, -1)), .96 / this.radius);
+          const depthView = mul(mat(right, up, mul(eye, -1)), 0.96 / this.radius);
           gl.uniformMatrix3fv(loc("cameraView"), false, depthView);
           gl.uniform1f(loc("radius"), this.radius);
           gl.viewport(0, 0, shadowSize, shadowSize);
@@ -1157,6 +1393,22 @@ const Studio = (() => {
           gl.uniform1i(loc("ground"), 0);
         }
         render(false);
+        if (water?.surfaceCount) {
+          gl.activeTexture(gl.TEXTURE2);
+          gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, w, h, 0);
+          gl.activeTexture(gl.TEXTURE0);
+          this.bindGeometry(this.waterBuffer);
+          gl.uniform1i(loc("liquid"), 1);
+          gl.uniform1i(loc("mapped"), 0);
+          gl.uniform1i(loc("fabricStart"), -1);
+          gl.uniform1f(loc("diameter"), 0);
+          gl.uniform1f(loc("fill"), -1);
+          gl.uniformMatrix3fv(loc("rotation"), false, fixed.slice(3));
+          gl.uniform3fv(loc("offset"), mul(this.center, -1));
+          gl.drawArrays(gl.TRIANGLES, 0, water.surfaceCount);
+          gl.uniform1i(loc("liquid"), 0);
+          this.bindGeometry(this.buffer);
+        }
       } else {
         const ctx = this.fallback;
         ctx.clearRect(0, 0, w, h);
@@ -1236,7 +1488,8 @@ const UI = (() => {
     clamp: "M5 4h14v4H5zm7 0V1m-6 7-3 6 4 7m11-13 3 6-4 7m-9-5a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
     settings:
       "M3 7h8m4 0h6M3 17h3m4 0h11m-10-10a2 2 0 1 1 4 0 2 2 0 1 1-4 0m-5 10a2 2 0 1 1 4 0 2 2 0 1 1-4 0",
-    grains: "M9 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0m12 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
+    grains:
+      "M9 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0m12 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
     water: "M12 2c-3 4-7 8-7 12a7 7 0 1 0 14 0c0-4-4-8-7-12zm-3 12a3 3 0 0 0 3 3",
     drive: "M13 2 4 14h7l-1 8 10-13h-8z",
     vibration: "M2 12h2l2-6 3 12 3-12 3 12 3-12 2 6h2M2 6v12M22 6v12",
