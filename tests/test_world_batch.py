@@ -180,3 +180,15 @@ def test_rollout():
     with unittest.TestCase().assertRaises(ValueError):
         env.rollout({"arm.effort": u}, stride=5)
     assert env.state_dict() == saved
+
+
+def test_dry_slip():
+    from test_rigid import jaws
+
+    world = World(arm=jaws(), dt=0.001, frictionloss=[0.1, 0.04], slip_speed=[0.01, 0.03])
+    batch = WorldBatch(world, 3)
+    for cmd in ([0.05, 0.01], [-0.12, 0.2]):
+        action = {"arm.effort": cmd}
+        x = world.step(action, steps=4)
+        y = batch.step(action, steps=4)
+        np.testing.assert_allclose(y["arm.v"][0], x["arm.v"])

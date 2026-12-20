@@ -10,11 +10,11 @@ from robophysics.tasks import example
 from robophysics.viewer import _demo
 
 
-def run(size, device):
+def run(size, device, fused=False):
     task = example("tripod_pick")
     task["kwargs"]["device"] = device
     config = TaskConfig.from_dict(task)
-    batch, _ = config.build(size)
+    batch, _ = config.build(size, fused=fused)
     env = batch.world
     stride = config.kwargs["scene"]["physics_hz"] // config.control_hz
     commands = np.array(_demo("tripod_pick", batch, config.max_steps))
@@ -52,6 +52,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worlds", nargs="+", type=int, default=[16, 128])
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--fused", action="store_true")
     args = parser.parse_args()
     for size in args.worlds:
-        run(size, args.device)
+        run(size, args.device, args.fused)

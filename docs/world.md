@@ -43,7 +43,7 @@ the timestep. `world.contacts` gives the final step's impact records.
 Automatic switches respond to sensors and have no manual control channel.
 
 For a robot supply an `Arm`, optional initial joint vectors and the same
-`Sphere` probes used by `rigid.step_scene`. Observe `arm.q` and `arm.v`.
+`Sphere`, `LinkBox` or `LinkMesh` probes used by `rigid.step_scene`. Observe `arm.q` and `arm.v`.
 Rigid options include floor, floor friction, iterations and static scene.
 Body-only worlds accept a gravity vector. Arm worlds use model gravity and
 accept joint limits, friction loss, slip speed, compliant pads and link
@@ -141,7 +141,7 @@ A numerical failure rolls back the whole call, including controls and time.
 | Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres and oriented boxes |
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
 | Compliant contact and suction | Yes | Yes, excluding patch spin |
-| Slip regularization | Yes | Use the scalar solver |
+| Joint slip regularization | Yes | Yes |
 
 Unsupported configurations raise an error during batch construction.
 CUDA graph capture records a fixed step without advancing time. It is
@@ -434,3 +434,18 @@ to time three-finger pickup after graph capture and warmup. Half the lanes
 retract one finger. The benchmark checks terminal ball height in every lane.
 Timing includes control validation, physics and three state traces. It
 excludes cameras, sensor postprocessing and disk writes.
+
+Add `--fused` for the Triton contact kernel. This also works with
+`WorldBatch(..., device="cuda", fused=True)` and CUDA
+`TaskConfig.build(size, fused=True)`. One warp solves each lane's contacts
+and joint limits. Dense systems wider than 32 velocities, arbitrary joint
+bounds outside a contiguous prefix, dry joint friction and bilateral
+constraints use the regular tensor solver. Floating-point order can differ.
+
+A local RTX A6000 run gave the following world physics ticks per second.
+The rates describe one scene after warmup and do not include image generation.
+
+| Lanes | Tensor solver | Fused solver |
+| ---: | ---: | ---: |
+| 128 | 3,461 | 22,113 |
+| 1,024 | 19,164 | 94,413 |

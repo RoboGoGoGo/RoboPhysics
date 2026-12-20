@@ -84,7 +84,10 @@ class WorldBatch:
     A failed multi-step call rolls back the entire batch.
     """
 
-    def __init__(self, world, size, *, device="cpu"):
+    def __init__(self, world, size, *, device="cpu", fused=False):
+        if type(fused) is not bool or (fused and str(device) == "cpu"):
+            raise ValueError("Fused contact requires CUDA")
+        self._fused = fused
         if not isinstance(world, World) or type(size) is not int or size < 1:
             raise ValueError("Expected World and positive batch size")
         if world._options.keys() - {
@@ -100,6 +103,7 @@ class WorldBatch:
             "continuous",
             "pad_compliance",
             "frictionloss",
+            "slip_speed",
             "scene",
         }:
             raise ValueError("Unsupported contact options for WorldBatch")

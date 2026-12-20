@@ -1,0 +1,133 @@
+"""Optional single-warp sequential-impulse kernel for small dense robot systems."""
+
+import numpy as np
+import torch
+import triton
+import triton.language as tl
+
+
+@triton.jit
+def _pgs(
+    V,
+    J,
+    R,
+    C,
+    P,
+    Inv,
+    Limits,
+    Stops,
+    lanes,
+    rows,
+    iters,
+    W: tl.constexpr,
+    B: tl.constexpr,
+    N: tl.constexpr,
+):
+    lane = tl.program_id(0)
+    col = tl.arange(0, B)
+    velocity = tl.load(V + lane * W + col, col < W, 0.0)
+    for _iteration in range(iters):
+        for row in range(rows):
+            i = row * lanes + lane
+            c = C + i * 10
+            if tl.load(c + 3) > 0:
+                base = i * 3 * W
+                jx = tl.load(J + base + col, col < W, 0.0)
+                jy = tl.load(J + base + W + col, col < W, 0.0)
+                jz = tl.load(J + base + 2 * W + col, col < W, 0.0)
+                rx = tl.load(R + base + 3 * col, col < W, 0.0)
+                ry = tl.load(R + base + 3 * col + 1, col < W, 0.0)
+                rz = tl.load(R + base + 3 * col + 2, col < W, 0.0)
+                nx = tl.load(c)
+                ny = tl.load(c + 1)
+                nz = tl.load(c + 2)
+                px = tl.load(P + 3 * i)
+                py = tl.load(P + 3 * i + 1)
+                pz = tl.load(P + 3 * i + 2)
+                pn = nx * px + ny * py + nz * pz
+                speed = (
+                    nx * tl.sum(jx * velocity, 0)
+                    + ny * tl.sum(jy * velocity, 0)
+                    + nz * tl.sum(jz * velocity, 0)
+                )
+                target = tl.load(c + 4)
+                inv_n = tl.load(c + 5)
+                inv_t = tl.load(c + 6)
+                mu = tl.load(c + 7)
+                softness = tl.load(c + 8)
+                suction = tl.load(c + 9)
+                new = tl.maximum(-suction, pn + (target - speed - softness * pn) * inv_n)
+                velocity = velocity + (new - pn) * (rx * nx + ry * ny + rz * nz)
+                sx = tl.sum(jx * velocity, 0)
+                sy = tl.sum(jy * velocity, 0)
+                sz = tl.sum(jz * velocity, 0)
+                sn = nx * sx + ny * sy + nz * sz
+                tx = px - pn * nx
+                ty = py - pn * ny
+                tz = pz - pn * nz
+                fx = tx - inv_t * (sx - sn * nx)
+                fy = ty - inv_t * (sy - sn * ny)
+                fz = tz - inv_t * (sz - sn * nz)
+                length = tl.sqrt(fx * fx + fy * fy + fz * fz)
+                scale = tl.minimum(1.0, mu * (new + suction) / tl.where(length > 0, length, 1.0))
+                velocity = (
+                    velocity
+                    + rx * (scale * fx - tx)
+                    + ry * (scale * fy - ty)
+                    + rz * (scale * fz - tz)
+                )
+                tl.store(P + 3 * i, nx * new + scale * fx)
+                tl.store(P + 3 * i + 1, ny * new + scale * fy)
+                tl.store(P + 3 * i + 2, nz * new + scale * fz)
+        for j in range(N):
+            index = j * lanes + lane
+            old = tl.load(Stops + index)
+            response = tl.load(Inv + lane * W * W + col * W + j, col < W, 0.0)
+            k = tl.load(Inv + lane * W * W + j * W + j)
+            free = tl.sum(tl.where(col == j, velocity, 0.0), 0) - k * old
+            lo = tl.load(Limits + 2 * index)
+            hi = tl.load(Limits + 2 * index + 1)
+            impulse = (tl.maximum(lo, tl.minimum(hi, free)) - free) / k
+            velocity = velocity + response * (impulse - old)
+            tl.store(Stops + index, impulse)
+    tl.store(V + lane * W + col, velocity, col < W)
+
+
+def solve(s, velocity, inverse, rows, bounds):
+    z = s.batch._zero
+
+    def field(x):
+        return z + float(x) if np.isscalar(x) else x
+
+    jac = torch.stack([r[0] for r in rows])
+    response = torch.stack([r[1] for r in rows])
+    data = torch.stack(
+        [torch.stack([*n.unbind(-1), *map(field, params)], -1) for _, _, n, *params in rows]
+    )
+    impulses = torch.zeros_like(data[:, :, :3], memory_format=torch.contiguous_format)
+    if bounds:
+        limits = torch.stack([torch.stack((lo, hi), -1) for _, lo, hi, _ in bounds])
+        stops = z.new_zeros((len(bounds), len(z)))
+    else:
+        limits = stops = z
+    _pgs[(len(z),)](
+        velocity,
+        jac,
+        response,
+        data,
+        impulses,
+        inverse,
+        limits,
+        stops,
+        len(z),
+        len(rows),
+        s.iterations,
+        s.width,
+        triton.next_power_of_2(s.width),
+        len(bounds),
+        num_warps=1,
+    )
+    s.batch._bad |= ~torch.isfinite(impulses).all((0, 2))
+    for record, impulse in zip(s.records, impulses, strict=True):
+        record.impulse[:] = impulse
+    return velocity

@@ -47,3 +47,27 @@ class ManipulationTasks(unittest.TestCase):
         if not torch.cuda.is_available():
             self.skipTest("requires CUDA")
         run_trials(self, "cuda")
+
+
+def test_fused_cuda():
+    try:
+        import torch
+        import triton
+    except ImportError:
+        raise unittest.SkipTest("requires torch and triton") from None
+    if not torch.cuda.is_available() or not triton:
+        raise unittest.SkipTest("requires CUDA")
+    for name in ("tripod_pick", "curved_pick", "soft_landing", "snap_strip"):
+        spec = example(name)
+        cpu, _ = TaskConfig.from_dict(spec).build(2)
+        spec["kwargs"]["device"] = "cuda"
+        config = TaskConfig.from_dict(spec)
+        gpu, _ = config.build(2, fused=True)
+        _, channel, alt = _ALTERNATIVES[name]
+        for a in _demo(name, cpu, config.max_steps):
+            u = np.tile(np.array(a, float), (2, 1))
+            u[1, channel] = alt
+            x, _, goal = cpu.step(u)
+            y, _, result = gpu.step(u)
+            np.testing.assert_allclose(host(y), x, atol=1e-7, rtol=1e-7, err_msg=name)
+            np.testing.assert_array_equal(host(result), goal)

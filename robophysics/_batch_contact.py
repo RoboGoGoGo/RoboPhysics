@@ -85,6 +85,9 @@ class Contacts:
         self.speed = opts.get("speed_limits")
         dry = opts.get("frictionloss")
         self.dry = np.zeros(self.n) if dry is None else _array(dry, (self.n,))
+        self.slip = np.broadcast_to(np.asarray(opts.get("slip_speed", 0.0), dtype=float), (self.n,))
+        if np.any(self.slip < 0) or not np.isfinite(self.slip).all():
+            raise ValueError("Invalid joint slip speed")
         if np.any(self.dry < 0):
             raise ValueError("Invalid joint friction")
         if self.limits is not None:
@@ -424,6 +427,18 @@ class Contacts:
     def _solve(self, velocity, inverse, rows, bounds, bilateral):
         xp = self.xp
         z = self.batch._zero
+        if (
+            self.batch._fused
+            and rows
+            and self.width <= 32
+            and not self.closures
+            and all(
+                i == j and lo is not None and not cap for i, (j, lo, hi, cap) in enumerate(bounds)
+            )
+        ):
+            from ._cuda_contact import solve
+
+            return solve(self, velocity.contiguous(), inverse.contiguous(), rows, bounds)
         impulses = [self.zero3] * len(rows)
         dry = [z] * len(bounds)
         stops = [z] * len(bounds)
@@ -477,7 +492,8 @@ class Contacts:
                 response = inverse[:, :, j]
                 k = response[:, j]
                 if cap:
-                    trial = dry[i] - velocity[:, j] / k
+                    slip = float(self.slip[j]) if j < self.n else 0.0
+                    trial = (k * dry[i] - velocity[:, j]) / (k + slip / cap)
                     updated = xp.maximum(z - cap, xp.minimum(z + cap, trial))
                     velocity = velocity + response * (updated - dry[i])[:, None]
                     dry[i] = updated

@@ -59,7 +59,7 @@ class TaskConfig:
     def to_dict(self):
         return asdict(self)
 
-    def build(self, size=1, *, seed=0):
+    def build(self, size=1, *, seed=0, fused=False):
         """Return a fresh batch and its serializable environment description."""
         from .experiments import ExperimentBatch
 
@@ -68,14 +68,19 @@ class TaskConfig:
             if self.kwargs["scene"].get("format") == "robophysics.experiment/1"
             else TaskBatch
         )
+        if fused and solver is not TaskBatch:
+            raise ValueError("Fused contact requires a world task")
         batch = solver(
             self.kwargs["scene"],
             size,
             control_hz=self.control_hz,
             device=self.kwargs.get("device", "cpu"),
             seed=seed,
+            **({"fused": True} if fused else {}),
         )
         runtime = {"numpy": np.__version__}
+        if fused:
+            runtime["triton"] = version("triton")
         if batch.device == "cuda":
             runtime["torch"] = version("torch")
         return batch, {
