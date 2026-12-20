@@ -208,6 +208,7 @@ class WorldBatch:
             key: self._state[None, key] for key in world._extra if key.startswith("arm.")
         }
         self._zero = self._array(np.zeros(size))
+        self._pose_identity = self._array(np.eye(4))
         self._bad = self._array(np.zeros(size, dtype=bool))
         self._by_type = {}
         for obj in world._objects.values():
@@ -308,6 +309,63 @@ class WorldBatch:
 
     def observe(self):
         return {k: self._copy(self._state[slot]) for k, slot in self._keys.items()}
+
+    def poses(self, *, links=False):
+        """World transforms [lanes,4,4] in collision-site frames, on the simulation device.
+
+        Free bodies and probes use their collision centres and principal axes.
+        Spheres inherit the parent link orientation. Optional link.N keys use
+        body indices in the arm (including link.0, the reference frame).
+        """
+        from ._batch_arm import mv, rotation
+
+        s = self._contact
+        result = {}
+        if s is None:
+            return result
+
+        def emit(name, pos, rot):
+            mat = self._zero[:, None, None] + self._pose_identity
+            mat[:, :3, :3] = rot
+            mat[:, :3, 3] = pos
+            mat[:, 3, 3] = 1.0
+            result[name] = mat
+
+        for i, b in enumerate(self._world._bodies):
+            emit(f"body.{i}", self._state[b, "position"], self._state[b, "rotation"])
+        if s.arm is None:
+            return result
+        q = self._arm_state["arm.q"]
+        origins = [s.zero3]
+        frames = [s.identity + self._zero[:, None, None]]
+        a = s.arm
+        for i in range(1, len(a.mass)):
+            p, j = a.parent[i], a.joint[i]
+            parent = frames[p]
+            pos = origins[p] + mv(parent, s.offset[i])
+            rot = parent @ (
+                self._arm_state["arm.base_rotation"]
+                if i == 4 and self._world._free_root
+                else s.rot[i]
+            )
+            if j >= 0:
+                if a.slide[j]:
+                    pos = pos + mv(rot, s.axis[j]) * q[:, j : j + 1]
+                else:
+                    rot = rot @ rotation(self._xp, s.identity, s.axis[j], q[:, j])
+            origins.append(pos)
+            frames.append(rot)
+        if links:
+            for i, (pos, rot) in enumerate(zip(origins, frames, strict=True)):
+                emit(f"link.{i}", pos, rot)
+        for i, (probe, offset, _, local) in enumerate(s.probes):
+            rot = frames[probe.body]
+            emit(
+                f"probe.{i}",
+                origins[probe.body] + mv(rot, offset),
+                rot if local is None else rot @ local,
+            )
+        return result
 
     def state_dict(self):
         """Return one portable World checkpoint per lane, in input order."""
@@ -431,8 +489,34 @@ class WorldBatch:
                     if old.rolling_impulse is not None:
                         r.rolling_impulse[:] = old.rolling_impulse
 
+    def step_forces(self, sites, actions=None, *, steps=1):
+        """Step and return (observations, mean contact force by requested site).
+
+        Forces are in world axes, N. Includes every substep of the interval.
+        Rigid contacts only. Select probe.N, body.N or floor.
+        """
+        if (
+            not isinstance(sites, (list, tuple))
+            or not sites
+            or any(not isinstance(k, str) for k in sites)
+        ):
+            raise ValueError("Expected a sequence of contact sites")
+        allowed = (
+            {"floor"}
+            | {f"body.{i}" for i in range(len(self._world._bodies))}
+            | {f"probe.{i}" for i in range(len(self._world._spheres))}
+        )
+        if self._contact is None or len(set(sites)) != len(sites) or set(sites) - allowed:
+            raise ValueError("Unknown or repeated contact site")
+        totals = {k: self._copy(self._contact.zero3) for k in sites}
+        obs = self._step(actions, steps, None, totals)
+        return obs, {k: v / (steps * self.dt) for k, v in totals.items()}
+
     def step(self, actions=None, *, steps=1, contact_log=None):
         """Optionally append a list of per-lane contact events for each physics tick."""
+        return self._step(actions, steps, contact_log, None)
+
+    def _step(self, actions, steps, contact_log, totals):
         if contact_log is not None and type(contact_log) is not list:
             raise ValueError("Expected a list for contact_log")
         actions = {} if actions is None else actions
@@ -444,7 +528,7 @@ class WorldBatch:
         ):
             raise ValueError("Invalid controls or step count")
         inputs = {self._keys[k]: self._action(k, v) for k, v in actions.items()}
-        return self._run(inputs, steps, contact_log)
+        return self._run(inputs, steps, contact_log, totals=totals)
 
     def rollout(self, actions, *, stride=1, fields=None):
         """Apply time-major controls [time, lane, ...] and retain selected state.
@@ -479,7 +563,7 @@ class WorldBatch:
             trace[key][0] = value
         return self._run(inputs, length * stride, None, trace, stride)
 
-    def _run(self, inputs, steps, contact_log, trace=None, stride=1):
+    def _run(self, inputs, steps, contact_log, trace=None, stride=1, totals=None):
         pending = []
         before = {slot: self._copy(x) for slot, x in self._state.items()}
         previous = self.contacts
@@ -500,6 +584,12 @@ class WorldBatch:
                         self._advance()
                     else:
                         self._graph.replay()
+                    if totals is not None:
+                        for hit in self._contact.records:
+                            if hit.receiver in totals:
+                                totals[hit.receiver] += hit.impulse
+                            if hit.other in totals:
+                                totals[hit.other] -= hit.impulse
                     if trace is not None and tick % stride == 0:
                         for key, dest in trace.items():
                             dest[tick // stride] = self._state[self._keys[key]]

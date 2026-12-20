@@ -569,7 +569,6 @@ class Contacts:
             self.batch._fused
             and rows
             and self.width <= 32
-            and not self.twists
             and not self.closures
             and all(
                 i == j and lo is not None and not cap for i, (j, lo, hi, cap) in enumerate(bounds)

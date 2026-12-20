@@ -97,6 +97,21 @@ software, backend and precision. Across devices, math libraries and package
 versions compare numerical errors and discrete events explicitly. The model
 identifier checks compatibility. It does not authenticate a snapshot.
 
+## Poses and force intervals
+
+`WorldBatch.poses(links=True)` returns detached [worlds, 4, 4] transforms on the
+simulation device. Keys are `body.N`, `probe.N` and optional `link.N`. Matrices
+map column vectors to world space in metres. Probe frames use the collision
+centre and principal axes. Use link frames with local visual transforms for
+authored meshes. Fixtures and deforming meshes need their own bindings.
+
+`obs, forces = batch.step_forces(["probe.0", "body.0"], controls, steps=20)`
+returns the same final observation as step, plus average world-frame rigid
+contact force on each selected site in N. Each force sums signed contact impulses
+over the entire interval and divides by its duration. The separate particle
+solver reports material.pad_force in its own state. [Repeated grasp and release](robotics-readiness.md#repeated-grasp-and-release)
+uses these force intervals in a batched controller.
+
 ## Batch functional worlds on CPU or CUDA
 
 A `WorldBatch` starts every lane at the supplied world's current state.
@@ -449,7 +464,7 @@ Add `--fused` for the Triton contact kernel. This also works with
 `TaskConfig.build(size, fused=True)`. One warp solves each lane's contacts
 and joint limits. Dense systems wider than 32 velocities, arbitrary joint
 bounds outside a contiguous prefix, dry joint friction and bilateral
-constraints or compliant spin patches use the regular tensor solver. Floating-point order can differ.
+constraints use the regular tensor solver. The fused kernel supports compliant spin patches. Floating-point order can differ.
 
 A local RTX A6000 run gave the following world physics ticks per second.
 The rates describe one scene after warmup and do not include image generation.

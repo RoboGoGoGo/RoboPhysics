@@ -20,6 +20,10 @@ The core runs headlessly with Python 3.10+ and NumPy.
 
 **Shared robot worlds** · [Build a team from URDFs](docs/world.md#shared-robots) or open `team_lift` in Studio. Two controllers must maintain contact with the same crate. Compare against one pad staying open and inspect both wrist wrenches.
 
+**Robot populations** · [32 quadrupeds push a shared load](docs/robotics-readiness.md#shared-populations). [Record 1,024 independent gaits or recover from an airborne shove](docs/robotics-readiness.md#flight-recovery-and-batched-gaits).
+
+**Feedback collection** · [Retry a missed grasp, hold and return the crate](docs/robotics-readiness.md#repeated-grasp-and-release). [Fit an elastic drive and evaluate recorded arm torques and foot loads](docs/calibration.md#motor-and-robot-recordings).
+
 **Terrain and disturbances** · [Record a 12-axis dog on rough ground, slopes or steps](docs/robotics-readiness.md#terrain-trials). [Vary physical parameters across CUDA worlds](docs/cuda.md#vary-physics-within-a-batch) and replay matched control pairs.
 
 **Mixed materials** · [Press a cloth-covered elastic pad](docs/deformable-materials.md#shared-material-steps) and record the actuator, textile and seam loads. [Fit rolling and spinning resistance](docs/calibration.md#sphere-coast) and inspect held-out hardware errors.

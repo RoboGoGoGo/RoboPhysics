@@ -57,6 +57,7 @@ class SurfaceTests(unittest.TestCase):
         grasp("cuda")
         curved("cuda")
         spin_check("cuda")
+        spin_check("cuda", fused=True)
 
     def test_compression(self):
         w = World(
@@ -107,7 +108,7 @@ def test_curved_and_sliding():
     np.testing.assert_allclose(x["body.0.velocity"][0], 1 - 0.2 * 0.00981)
 
 
-def spin_check(device):
+def spin_check(device, *, fused=False):
     from robophysics.rigid import PadCompliance
     from robophysics.sensors import SensorSuite, Wrench, contact_events
 
@@ -126,7 +127,7 @@ def spin_check(device):
         iterations=4,
         pad_compliance=PadCompliance(40000.0, 20.0, 0.003),
     )
-    batch = WorldBatch(world, 2, device=device)
+    batch = WorldBatch(world, 2, device=device, fused=fused)
     if device == "cuda":
         batch.capture()
     channels = {"finger": Wrench("probe.0")}

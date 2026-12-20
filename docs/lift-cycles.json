@@ -1,0 +1,52 @@
+{
+  "point": {
+    "worlds": 1024,
+    "cycles": 10,
+    "device": "cuda",
+    "seed": 37,
+    "patch_radius": 0.0,
+    "friction_min": 0.45,
+    "retries": 2,
+    "weak_first": 512,
+    "completed": 76,
+    "failed": 948,
+    "recovered": 57,
+    "recovered_weak": 38,
+    "placements": 3550,
+    "transitions": 181976,
+    "misses_by_phase": [
+      571,
+      135,
+      405,
+      852,
+      259
+    ],
+    "control_steps": 442,
+    "elapsed_s": 71.96442898001987
+  },
+  "patch": {
+    "worlds": 1024,
+    "cycles": 10,
+    "device": "cuda",
+    "seed": 37,
+    "retries": 2,
+    "weak_first": 512,
+    "completed": 1024,
+    "failed": 0,
+    "recovered": 512,
+    "recovered_weak": 512,
+    "placements": 10240,
+    "transitions": 333862,
+    "misses_by_phase": [
+      512,
+      0,
+      0,
+      0,
+      0
+    ],
+    "control_steps": 341,
+    "elapsed_s": 67.48681067599682,
+    "patch_radius": 0.005,
+    "friction_min": 0.45
+  }
+}

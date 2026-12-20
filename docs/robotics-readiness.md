@@ -6,7 +6,7 @@ RoboPhysics supports controlled simulation studies and synthetic robot observati
 
 * In [cooperative lift](world.md#shared-robots), both pads raised the same free crate from 36 to 126.1 mm. Leaving the right pad open kept it at 36 mm. With the wider [CUDA parameter sweep](cuda.md#vary-physics-within-a-batch), 1,266 of 2,048 matched models reached the target with both pads and zero did with one. The narrower task profile succeeded on all eight seeds.
 * The [13-task sweep](physics-sweep.json) compares two controls from each of 104 physical starts. In 83 pairs the final outcomes differed. In the [dynamics-only sweep](dynamics-sweep.json), the start stayed fixed within each task and all eight default pose histories per task were distinct. This measures sensitivity to synthetic parameters. Distinct trajectories alone say little about whether the range represents real hardware.
-* The [eight-dog recording](https://github.com/RoboGoGoGo/RoboGraphics/blob/419fca1112e1bdbdde0fa4bb2b56c8560373b924/examples/record_pack.py) runs the native 12-axis RoboAssets tree with six passive base coordinates. One sphere under each foot contacts a plane. Joint torques track a scripted gait with 30–50 mm amplitudes. Over two seconds the simulated dogs advanced 0.153–0.298 m. [Watch the clip](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/419fca1112e1bdbdde0fa4bb2b56c8560373b924/docs/quadrupeds.mp4). Display offsets separate independent worlds. Dogs cannot collide or carry an object together. The experiment supplies no evidence of learned balance, fall recovery or stable long-duration walking.
+* The [eight-dog recording](https://github.com/RoboGoGoGo/RoboGraphics/blob/419fca1112e1bdbdde0fa4bb2b56c8560373b924/examples/record_pack.py) runs the native 12-axis RoboAssets tree with six passive base coordinates. One sphere under each foot contacts a plane. Joint torques track a scripted gait with 30–50 mm amplitudes. Over two seconds the simulated dogs advanced 0.153–0.298 m. [Watch the clip](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/419fca1112e1bdbdde0fa4bb2b56c8560373b924/docs/quadrupeds.mp4). Display offsets separate independent worlds. The eight display lanes have no interaction. [Shared populations](#shared-populations) instead solve cross-robot contact and a common load. The experiment supplies no evidence of learned balance, fall recovery or stable long-duration walking.
 * In an earlier 2 ms run with higher feedback gains and six solver iterations, lane 3 exceeded the rear-left knee speed limit by 0.000041077 rad/s. The successful run used 1 ms, eight iterations and lower gains. Changing several variables together leaves their individual contributions unresolved. With the CPU active-set correction, the original 2 ms, six-iteration high-gain run completed 1,001 ticks in all eight lanes. This addresses the reported limit violation. It does not establish contact convergence. A failed batch rolls back atomically. The exception reports peak joint limit residuals over the call, using zero-based indices including the passive base, in coordinate or coordinate-speed units. Other failure types may report lane indices alone.
 * [Mixed material contact](deformable-materials.md#shared-material-steps) transfers load from a probe through stitched fabric to a deformable block. The shared grid also supports wet contact. [Held-out hardware replay](calibration.md) tests a separate unloaded hinge. RMS angle error reaches 0.929 rad at 500 ms on the energy-shaping log. There is no comparable measured validation here for the dog, grippers or textile.
 * [Existing validation](../README.md#accuracy-and-limits) includes contact, conservation and step refinement. The 1 ms rolling-sphere spin comparison exceeds the archived tolerance. That issue is independent of the dog experiment.
@@ -19,9 +19,9 @@ The comparison uses the public guides, examples and interfaces. No external engi
 | --- | --- | --- | --- |
 | Batched models | Alloy [samples mass and friction per world](https://github.com/argonrobotics-ai/alloy/blob/main/docs/public/how-to/randomise-parallel-worlds.md) and reports [world health](https://github.com/argonrobotics-ai/alloy/blob/main/docs/public/guides/health.md). | [Per-lane density and friction](cuda.md#vary-physics-within-a-batch) share geometry. A single bad lane rejects the call with a full index list. | Measure accepted transitions per second including rendering and explore different topologies. |
 | Terrain and locomotion | [RaiSim examples](https://github.com/raisimTech/raisim2Lib/blob/main/examples/CMakeLists.txt) exercise height fields, tracked vehicles, leg control and tactile sensing. | [Terrain trials](#terrain-trials) cover rough ground, slopes, small steps, body guards and feedback. | Check loose obstacles, sustained climbing and fall recovery under larger disturbances. |
-| Shared interaction | [RaiSim](https://raisim.com/) shows multiple quadrupeds in one world. | [Team](world.md#shared-robots) combines URDF branches and contacts. [Two mobile dogs](#two-dogs-pushing-one-crate) push the same free crate. Each lane is still independent. | Check moving-base handoff and recovery near vertical pitch. |
-| Contact fidelity | [RaiSim material pairs](https://raisim.com/sections/MaterialSystem.html) include rolling and spinning resistance. | [Sphere resistance](calibration.md#sphere-coast) supports floors and fixed terrain. Pad twisting uses the patch model. [Hardware evaluation](held-out-hinge.json) covers unloaded hinge motion only. | Fit slide, roll, spin, rebound and suction loss from measurements. Check held-out speeds, shapes, payloads and timestep convergence. |
-| Mixed materials | [Alloy](https://github.com/argonrobotics-ai/alloy#alloy-physics-engine) coordinates rigid bodies, cloth, soft solids, granular material and liquids. Its guide also documents limits on mixing. | [Shared material steps](deformable-materials.md#shared-material-steps) couple sheets, elastic bodies, spherical robot probes and a liquid grid on CPU. Bonded networks remain separate. | Measure long-run drift, arbitrary surface collisions and CUDA parity across mixed models. |
+| Shared interaction | [RaiSim](https://raisim.com/) shows multiple quadrupeds in one world. | [Team](world.md#shared-robots) combines URDF branches and contacts. [Up to 32 mobile dogs](#shared-populations) pushed a common load in one world. Each lane is still independent. | Check moving-base handoff and recovery near vertical pitch. |
+| Contact fidelity | [RaiSim material pairs](https://raisim.com/sections/MaterialSystem.html) include rolling and spinning resistance. | [Sphere resistance](calibration.md#sphere-coast) supports floors and fixed terrain. Pad twisting uses the patch model. [Hardware checks](calibration.md#motor-and-robot-recordings) add inverse dynamics and foot-load processing to the measured hinge study. | Fit slide, roll, spin, rebound and suction loss from measurements. Check held-out speeds, shapes, payloads and timestep convergence. |
+| Mixed materials | [Alloy](https://github.com/argonrobotics-ai/alloy#alloy-physics-engine) coordinates rigid bodies, cloth, soft solids, granular material and liquids. Its guide also documents limits on mixing. | [Shared material steps](deformable-materials.md#shared-material-steps) couple sheets, elastic bodies, spherical robot probes and a liquid grid on CPU. [Colliding fragments](deformable-materials.md#colliding-fragments-and-loose-grains) and loose grains couple to robot probes on CPU and CUDA in a separate solver. | Measure long-run drift, arbitrary surface collisions and CUDA parity across mixed models. |
 
 ## Ownership across the stack
 
@@ -139,3 +139,37 @@ same order as the terrain trials. Efforts and vertical loads use T intervals.
 The 1,024-world run produced 1,024,000 intervals on one RTX A6000. Time covers
 the feedback loop and transfer to the host, excluding setup and compression.
 No fall in the first second establishes only short-horizon stability.
+
+## Repeated grasp and release
+
+```sh
+python -m benchmarks.lift_cycles --worlds 1024 --device cuda --cycles 10 --patch-radius 0
+python -m benchmarks.lift_cycles --worlds 1024 --device cuda --cycles 10 --patch-radius .005
+```
+
+The [matched runs](lift-cycles.json) use identical density and friction samples,
+a 500 Hz simulation, 25 Hz controls and two retries per placement. Odd lanes
+intentionally start with insufficient closure. Both pads must exert over 1 N
+inward. The expert uses crate height to correct slip and requires five hold
+intervals within 7 mm of 127 mm, followed by set-down and release. After
+a miss, it opens, waits for the payload to settle and increases closure.
+Height is privileged state. No policy was trained in this experiment.
+
+| Contact radius | Worlds completing all ten | Total placements | Valid intervals |
+| --- | ---: | ---: | ---: |
+| Point | 76 / 1,024 | 3,550 | 181,976 |
+| 5 mm | 1,024 / 1,024 | 10,240 | 333,862 |
+
+Point contacts allow rotation about the line between the pads. A crate can
+tip and land on its side. With a finite patch the solver shares a friction
+budget between sliding and torsional resistance. Normal compliance stays at
+7,500 N/m and 15 N s/m. All 512 deliberately weak grasps recovered with the
+5 mm parameter. That radius is a modeling choice without hardware calibration.
+These results demonstrate sensitivity to contact assumptions for one box and
+fixture geometry. Timings exclude rendering and vary with GPU load.
+
+For custom recording, call `robophysics.collection.lift_worlds` followed by
+`LiftCycles(world, cycles=..., retries=...)`. Read the initial obs, call step
+and pair the returned action and interval force with the new obs. Exclude
+intervals where valid is false. Terminal failures are labeled and remain
+separate from simulator errors, which still raise and roll back a batch.

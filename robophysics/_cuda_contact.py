@@ -16,6 +16,8 @@ def _pgs(
     Inv,
     Limits,
     Stops,
+    Twist,
+    Spin,
     lanes,
     rows,
     iters,
@@ -23,6 +25,7 @@ def _pgs(
     W: tl.constexpr,
     B: tl.constexpr,
     N: tl.constexpr,
+    PATCH: tl.constexpr,
 ):
     lane = tl.program_id(0)
     col = tl.arange(0, B)
@@ -71,6 +74,43 @@ def _pgs(
                 fz = tz - inv_t * (sz - sn * nz)
                 length = tl.sqrt(fx * fx + fy * fy + fz * fz)
                 scale = tl.minimum(1.0, mu * (new + suction) / tl.where(length > 0, length, 1.0))
+                if PATCH:
+                    # Shared Coulomb budget for slip and pad spin. Same
+                    # mass-metric projection as _batch_contact._project_patch.
+                    patch = Twist + i * (2 * W + 1)
+                    ks = tl.load(patch + 2 * W)
+                    if ks > 0:
+                        omega = tl.load(patch + col, col < W, 0.0)
+                        response_spin = tl.load(patch + W + col, col < W, 0.0)
+                        prior = tl.load(Spin + i)
+                        moment = prior - tl.sum(omega * velocity, 0) / ks
+                        limit = mu * (new + suction)
+                        safe = tl.where(limit > 0.0, limit, 1.0)
+                        kt = 1.0 / tl.where(inv_t > 0.0, inv_t, 1.0)
+                        lam = tl.maximum(
+                            0.0,
+                            tl.maximum(
+                                kt * (length / safe - 1.0), ks * (tl.abs(moment) / safe - 1.0)
+                            ),
+                        )
+                        for _proj in range(12):
+                            x = length * (kt / (kt + lam))
+                            y = moment * ks / (ks + lam)
+                            err = x * x + y * y - safe * safe
+                            denom = x * x / (kt + lam) + y * y / (ks + lam)
+                            lam = lam + tl.where(
+                                (limit > 0.0) & (err > 1.0e-12 * safe * safe),
+                                0.5 * err / tl.where(denom > 0.0, denom, 1.0),
+                                0.0,
+                            )
+                        scale = kt / (kt + lam)
+                        turn = moment * ks / (ks + lam)
+                        mag = tl.sqrt((scale * length) * (scale * length) + turn * turn + 1.0e-40)
+                        correction = tl.minimum(1.0, limit / mag)
+                        scale = scale * correction
+                        turn = turn * correction
+                        velocity = velocity + response_spin * (turn - prior)
+                        tl.store(Spin + i, turn)
                 velocity = (
                     velocity
                     + rx * (scale * fx - tx)
@@ -111,6 +151,13 @@ def solve(s, velocity, inverse, rows, bounds):
         stops = z.new_zeros((len(bounds), len(z)))
     else:
         limits = stops = z
+    if s.twists:
+        twist = z.new_zeros((len(rows), len(z), 2 * s.width + 1))
+        spin = z.new_zeros((len(rows), len(z)))
+        for i, (axis, direction, k) in s.twists.items():
+            twist[i] = torch.cat((axis, direction, k[:, None]), 1)
+    else:
+        twist = spin = z
     _pgs[(len(z),)](
         velocity,
         jac,
@@ -120,6 +167,8 @@ def solve(s, velocity, inverse, rows, bounds):
         inverse,
         limits,
         stops,
+        twist,
+        spin,
         len(z),
         len(rows),
         s.iterations,
@@ -127,9 +176,14 @@ def solve(s, velocity, inverse, rows, bounds):
         s.width,
         triton.next_power_of_2(s.width),
         len(bounds),
+        bool(s.twists),
         num_warps=1,
     )
     s.batch._bad |= ~torch.isfinite(impulses).all((0, 2))
     for record, impulse in zip(s.records, impulses, strict=True):
         record.impulse[:] = impulse
+    if s.twists:
+        s.batch._bad |= ~torch.isfinite(spin).all(0)
+        for i in s.twists:
+            s.records[i].spin_impulse[:] = s.lever * spin[i]
     return velocity
