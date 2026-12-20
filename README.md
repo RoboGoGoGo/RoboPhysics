@@ -1215,3 +1215,13 @@ Original software is available under [Apache-2.0](LICENSE); original
 documentation and media are available under [CC BY 4.0](LICENSE-CONTENT).
 See [LICENSING.md](LICENSING.md) for scope, existing licenses and third-party
 exceptions.
+
+### Sampling a mounted camera
+
+Define a local lens with `robophysics.camera.Pinhole`. Call
+`lens.calibration(parent_to_world)` with the rigid transform of its mount at
+each simulation sample. The result contains pixel intrinsics and a metric
+camera-to-world pose with axes right, down and forward. Omit the parent for a
+fixed world view. `camera_ticks(steps, control_hz, camera_hz)` from the same
+module returns the nearest simulation ticks, including reset and the final
+state. Use the actual tick divided by the control rate for each timestamp.

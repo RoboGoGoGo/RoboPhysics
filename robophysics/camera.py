@@ -105,6 +105,23 @@ def _unit(vector):
     return vector / magnitude
 
 
+def camera_ticks(steps, control_hz, camera_hz):
+    """Sample nearest control ticks without drift. Include reset and terminal exactly once."""
+    if (
+        any(type(n) is not int or n <= 0 for n in (steps, control_hz, camera_hz))
+        or camera_hz > control_hz
+    ):
+        raise ValueError("Expected positive integer steps and rates, camera at most control rate")
+    # Round half ticks up. Include a final partial interval when the trial ends early.
+    ticks = [
+        (2 * i * control_hz + camera_hz) // (2 * camera_hz)
+        for i in range(steps * camera_hz // control_hz + 1)
+    ]
+    if ticks[-1] != steps:
+        ticks.append(steps)
+    return ticks
+
+
 class Pinhole:
     """World-space camera. Depth is positive optical-axis distance in metres."""
 
@@ -138,6 +155,31 @@ class Pinhole:
         self.focal = 0.5 * height / np.tan(np.radians(fovy) * 0.5)
         self.center = np.array([(width - 1) * 0.5, (height - 1) * 0.5])
         self.light = self.basis @ _unit(_array(light, (3,)))
+
+    def calibration(self, parent_to_world=None):
+        """Resolve this local lens against the current rigid link, site or world frame.
+
+        The returned pose maps camera coordinates (right, down, forward) to world
+        metres. Pixel centers are integers and depth is along the optical axis.
+        """
+        parent = np.eye(4) if parent_to_world is None else _array(parent_to_world, (4, 4))
+        rotation = parent[:3, :3]
+        if (
+            not np.allclose(rotation.T @ rotation, np.eye(3), rtol=0, atol=1e-7)
+            or np.linalg.det(rotation) < 0
+            or not np.allclose(parent[3], (0, 0, 0, 1), rtol=0, atol=1e-9)
+        ):
+            raise ValueError("Expected a right-handed rigid camera parent")
+        local = np.eye(4)
+        local[:3, :3], local[:3, 3] = self.basis.T, self.eye
+        cx, cy = self.center
+        return {
+            "width": self.width,
+            "height": self.height,
+            "K": [[self.focal, 0, cx], [0, self.focal, cy], [0, 0, 1]],
+            "camera_to_world_cv": (parent @ local).tolist(),
+            "near_clip_m": self.near,
+        }
 
     def project(self, points):
         """Return pixel x, pixel y and axial depth for visible-side world points."""
