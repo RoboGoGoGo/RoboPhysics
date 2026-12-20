@@ -8,7 +8,7 @@ import numpy as np
 from ._backend import njit
 from ._bounds import _resolve, _unresolved
 from ._collision import distance as shape_distance
-from ._collision import manifold, overlapping_pairs
+from ._collision import manifold, overlapping_pairs, sphere_plane
 from ._math import _cross, _dot
 from ._rotation import midpoint
 from .arm import _array
@@ -980,7 +980,17 @@ def _integrate(
                 for point, outward, gap in sphere_contacts(body, center, s.radius, motion, pad):
                     add(i, point, -outward, gap, s.friction, j)
                 continue
-            distance, normal = body._distance(center)
+            start = n + 6 * j
+            shift = dt * (speeds[i] - velocity[start : start + 3])
+            distance, normal = sphere_plane(
+                body,
+                center,
+                s.radius,
+                shift,
+                body.radius is None and np.any(velocity[start + 3 : start + 6]),
+            )
+            if not np.isfinite(distance):
+                continue
             add(
                 i,
                 center + 0.5 * (distance + s.radius) * normal,
@@ -1046,7 +1056,9 @@ def _integrate(
                 ):
                     add(i, point, normal, gap, s.friction, None, fixed=k)
                 continue
-            distance, inward = scene.shapes[k]._distance(center)
+            distance, inward = sphere_plane(scene.shapes[k], center, s.radius, dt * speeds[i])
+            if not np.isfinite(distance):
+                continue
             add(
                 i,
                 center + s.radius * inward,
@@ -1106,7 +1118,11 @@ def _integrate(
                                 fixture_material=part.friction,
                             )
                         continue
-                    distance, inward = part._distance(points[i])
+                    distance, inward = sphere_plane(
+                        part, points[i], s.radius, dt * speeds[i] - shift, pad
+                    )
+                    if not np.isfinite(distance):
+                        continue
                     add(
                         int(i),
                         points[i] + s.radius * inward,

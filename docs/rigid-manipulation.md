@@ -436,3 +436,14 @@ approximation without bristle memory. A suction cup can also seal on
 spheres if both extrema of rim distance fit within radial tolerance and
 the whole rim projects onto the facing hemisphere. Pressure limits the
 normal force. No vacuum leakage or lip dynamics are simulated.
+
+### Continuous sphere queries
+
+`scene.sweep_sphere(center, radius, displacement)` checks the entire
+straight-line path against fixed spheres, oriented boxes and triangle
+faces, edges and vertices. It returns the earliest fraction in [0,1],
+shape index and outward normal, or None. The scalar rigid solver uses the
+impact tangent plane for speculative sphere contacts against translating
+primitives. This avoids false stops on glancing misses. A step still solves
+one set of impulses. Rotating geometry, subsequent impacts within a step
+and the batched solver have no continuous collision guarantee.

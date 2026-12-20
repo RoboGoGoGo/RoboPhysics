@@ -274,9 +274,9 @@ class StaticScene:
         return sorted({int(self._owners[i]) for i in self._candidates(low, high)})
 
     def sweep_sphere(self, center, radius, motion):
-        """Return first mesh hit as (fraction, shape index, outward normal), or None.
+        """Return first hit as (fraction, shape index, outward normal), or None.
 
-        Only tests triangle surfaces. Motion is displacement in world metres.
+        Test spheres, oriented boxes and triangles. Motion is world displacement.
         """
         p, d = _array(center, (3,)), _array(motion, (3,))
         if not 0 < radius < np.inf:
@@ -286,8 +286,15 @@ class StaticScene:
             f = self._faces[i]
             if f >= 0:
                 t, normal, _ = _sweep(self._triangles[f], p, d, radius)
-                if t <= 1 and (best is None or t < best[0]):
-                    best = t, int(self._owners[i]), normal
+            else:
+                from ._collision import sweep_primitive
+
+                hit = sweep_primitive(self.shapes[self._owners[i]], p, radius, d)
+                if hit is None:
+                    continue
+                t, normal = hit
+            if t <= 1 and (best is None or t < best[0]):
+                best = t, int(self._owners[i]), normal
         return best
 
     def raycast(self, origins, directions, *, near=0.0, far=np.inf):

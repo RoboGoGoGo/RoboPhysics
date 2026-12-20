@@ -191,9 +191,59 @@ def manifold(a, b, relative_motion, padding):
         yield from _boxes(a, b, relative_motion, padding)
     else:
         sphere, other, sign = (a, b, 1.0) if a.radius is not None else (b, a, -1.0)
-        distance, normal = other._distance(sphere.position)
+        distance, normal = sphere_plane(
+            other, sphere.position, sphere.radius, -sign * relative_motion, padding
+        )
+        if not np.isfinite(distance):
+            return
         yield (
             sphere.position + 0.5 * (distance + sphere.radius) * normal,
             sign * normal,
             distance - sphere.radius,
         )
+
+
+def sweep_primitive(shape, center, radius, motion):
+    """First translating sphere hit on a fixed box or sphere. Normal points out."""
+    from .mesh import _root, _sweep
+
+    offset = center - shape.position
+    if shape.radius is not None:
+        total = radius + shape.radius
+        t = 0.0 if offset @ offset <= total**2 else _root(offset, motion, total)
+        if t > 1:
+            return None
+        n = offset + t * motion
+        norm = np.linalg.norm(n)
+        if norm < 1e-14:
+            raise ValueError("Coincident sphere centers")
+        return t, n / norm
+    start = shape.rotation.T @ offset
+    if np.all(abs(start) <= shape.half):
+        return 0.0, -distance(shape, center)[1]
+    shift = shape.rotation.T @ motion
+    # Test all face triangles including rounded edge and corner regions.
+    best = np.inf
+    for k in range(3):
+        for sign in (-1, 1):
+            corners = np.array([[sign, -1, -1], [sign, 1, -1], [sign, 1, 1], [sign, -1, 1]])
+            corners = np.roll(corners, k, axis=1) * shape.half
+            for ids in ([0, 1, 2], [0, 2, 3]):
+                t, n, _ = _sweep(corners[ids], start, shift, radius)
+                if t < best:
+                    best, axis = t, n
+    return (best, shape.rotation @ axis) if best <= 1 else None
+
+
+def sphere_plane(shape, center, radius, motion, padding=0.0):
+    """Speculative contact against the tangent plane at first impact."""
+    d, inward = distance(shape, center)
+    gap = d - radius
+    if gap > 1.0e-7 and gap <= inward @ motion + 1.0e-12:
+        hit = sweep_primitive(shape, center, radius, motion)
+        if hit is not None:
+            t, outward = hit
+            return radius - t * (outward @ motion), -outward
+        if not padding:
+            return np.inf, inward
+    return d, inward
