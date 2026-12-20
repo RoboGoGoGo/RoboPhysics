@@ -50,6 +50,29 @@ class PairTests(unittest.TestCase):
             self.skipTest("requires CUDA")
         impacts("cuda")
 
+    def test_speed_failure_identifies_lane_and_rolls_back(self):
+        from unittest.mock import patch
+
+        task = TaskConfig.from_dict(example("push"))
+        batch, _ = task.build(2)
+        world = batch.world
+        before = world.state_dict()
+        solve = world._contact._solve
+
+        def over_speed(*args):
+            v = solve(*args)
+            v[1, 0] = 0.401
+            return v
+
+        with patch.object(world._contact, "_solve", over_speed):
+            with self.assertRaisesRegex(
+                FloatingPointError, "lane 1 joint 0 speed limit exceeded by 0.001"
+            ):
+                world.step()
+        self.assertEqual(before, world.state_dict())
+        world.step()
+        self.assertEqual(world._contact.residuals["speed"].max(), 0)
+
     def test_config(self):
         task = example("push")
         model = task["kwargs"]["scene"]["model"]

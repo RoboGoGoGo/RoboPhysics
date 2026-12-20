@@ -416,6 +416,9 @@ class WorldBatch:
                 for slot, value in inputs.items():
                     self._state[slot][:] = value
             self._bad[:] = False
+            if self._contact is not None:
+                for residual in self._contact.residuals.values():
+                    residual[:] = 0
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 for tick in range(1, steps + 1):
                     if trace is not None and (tick - 1) % stride == 0:
@@ -442,7 +445,20 @@ class WorldBatch:
                         pending.append(frame)
             if self._bad.any():
                 bad = np.flatnonzero(self._host(self._bad))
-                raise FloatingPointError(f"Invalid batch response in lanes {bad[:10].tolist()}")
+                detail = []
+                if self._contact is not None:
+                    for kind, values in self._contact.residuals.items():
+                        for lane in bad[:10]:
+                            errors = self._host(values[lane])
+                            joint = int(np.argmax(errors))
+                            if errors[joint] > 1e-9:
+                                detail.append(
+                                    f"lane {lane} joint {joint} {kind} limit exceeded by {errors[joint]:.6g}"
+                                )
+                message = f"Invalid batch response in lanes {bad[:10].tolist()}"
+                if detail:
+                    message += " (" + ", ".join(detail) + ")"
+                raise FloatingPointError(message)
         except Exception:
             self._restore_contacts(previous)
             for slot, old in before.items():

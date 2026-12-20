@@ -50,6 +50,8 @@ Some play in slow motion to make fast contacts and deformations easier to see.
 
 ## What can I simulate?
 
+[Eight simulated inspection dogs](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/main/docs/quadrupeds.mp4) run in parallel with floating bases and independent foot contacts. See the [robotics readiness audit](docs/robotics-readiness.md) for the measured results, current solver limits and comparisons with Alloy and RaiSim.
+
 | System | What you can change | What you can observe |
 | --- | --- | --- |
 | [Fixed and floating robots](#bring-your-own-robot) | URDF geometry, joint drives, mimic joints and closed chains | Base motion, joint state and contact impulses |

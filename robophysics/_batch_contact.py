@@ -103,6 +103,15 @@ class Contacts:
                 self.limits = np.asarray(self.limits, dtype=float)
             else:
                 self.limits = _array(self.limits, (self.n, 2))
+        # Latch the peak residual throughout an atomic rollout. These arrays also
+        # work inside a captured CUDA graph without a host read per step.
+        self.residuals = {}
+        if self.limits is not None:
+            self.position_bounds = batch._array(self.limits)
+            self.residuals["position"] = batch._array(np.zeros((batch.size, self.n)))
+        if self.speed is not None:
+            self.speed_bound = batch._array(np.asarray(self.speed))
+            self.residuals["speed"] = batch._array(np.zeros((batch.size, self.n)))
         if self.n:
             prepare_arm(self)
         self.surfaces = opts.get("surfaces", {})
@@ -699,13 +708,15 @@ class Contacts:
             y[None, "arm.v"] = velocity[:, :n]
             q = x[None, "arm.q"] + self.dt * velocity[:, :n]
             if self.limits is not None:
-                for j in range(n):
-                    self.batch._bad |= (q[:, j] < float(self.limits[j, 0]) - 1e-9) | (
-                        q[:, j] > float(self.limits[j, 1]) + 1e-9
-                    )
+                low, high = self.position_bounds[:, 0], self.position_bounds[:, 1]
+                residual = self.residuals["position"]
+                residual[:] = xp.maximum(residual, xp.maximum(low - q, q - high))
+                self.batch._bad |= ((q < low - 1e-9) | (q > high + 1e-9)).any(1)
             if self.speed is not None:
-                for j in range(n):
-                    self.batch._bad |= abs(velocity[:, j]) > float(self.speed[j]) + 1e-9
+                speed = abs(velocity[:, :n])
+                residual = self.residuals["speed"]
+                residual[:] = xp.maximum(residual, speed - self.speed_bound)
+                self.batch._bad |= (speed > self.speed_bound + 1e-9).any(1)
             if self.world._free_root:
                 y[None, "arm.base_rotation"] = advance_root(
                     xp, self.identity, x[None, "arm.base_rotation"], velocity, self.dt
