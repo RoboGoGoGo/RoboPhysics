@@ -584,6 +584,37 @@ class World:
     def reset(self):
         return self.restore(self._initial)
 
+    def apply_impulse(self, link, point, impulse):
+        """Apply a world-space point impulse (N s) to a robot link between ticks.
+
+        Uses the full mass matrix. Contacts and stops react on the next step.
+        The point is local to the link. Closed chains require a constrained solve.
+        """
+        from .arm import dynamics
+        from .contact import point_jacobian
+
+        arm = self._arm
+        if (
+            arm is None
+            or self._options.get("constraints")
+            or type(link) is not int
+            or not 0 < link < len(arm.mass)
+        ):
+            raise ValueError("Expected a movable link on an open robot tree")
+        if self._free_root:
+            arm = mounted_arm(arm, self._extra["arm.base_rotation"])
+        v = self._extra["arm.v"]
+        mass, _, origins, rotations = dynamics(arm, self._extra["arm.q"], v)
+        pos = origins[link] + rotations[link] @ _array(point, (3,))
+        J = point_jacobian(arm, origins, rotations, link, pos)
+        if not np.any(J):
+            raise ValueError("Cannot push a fixed link")
+        new = v + np.linalg.solve(mass, J.T @ _array(impulse, (3,)))
+        self._validate({**self.observe(), "arm.v": new})
+        self._extra["arm.v"] = new
+        self.contacts = ()
+        return self.observe()
+
     def step(self, actions=None, *, steps=1):
         """Apply controls and advance atomically. Contacts describe the final step."""
         actions = {} if actions is None else actions

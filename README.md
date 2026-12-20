@@ -18,6 +18,8 @@ The core runs headlessly with Python 3.10+ and NumPy.
 
 **Shared robot worlds** · [Build a team from URDFs](docs/world.md#shared-robots) or open `team_lift` in Studio. Two controllers must maintain contact with the same crate. Compare against one pad staying open and inspect both wrist wrenches.
 
+**Terrain and disturbances** · [Record a 12-axis dog on rough ground, slopes or steps](docs/robotics-readiness.md#terrain-trials). [Vary physical parameters across CUDA worlds](docs/cuda.md#vary-physics-within-a-batch) and replay matched control pairs.
+
 ## Video gallery
 
 [**Watch all ten simulations in 45 seconds**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/robophysics.mp4) · [Render them locally](#render-the-videos)

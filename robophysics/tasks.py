@@ -117,6 +117,7 @@ def _model(model, dt):
             "network",
             "continuous",
             "static_meshes",
+            "terrain",
         ],
     )
     if model["type"] != "assembly":
@@ -159,11 +160,27 @@ def _model(model, dt):
     opts = {
         k: model[k] for k in ("floor", "floor_friction", "iterations", "continuous") if k in model
     }
-    if "static_meshes" in model:
+    if "static_meshes" in model or "terrain" in model:
+        from .terrain import heightfield, rough_ground, stairs
+
         shapes = []
-        for _name, entry in _named(model["static_meshes"]):
+        for _name, entry in _named(model.get("static_meshes", [])):
             _fields(entry, ["name", "vertices", "faces"], ["friction"])
             shapes.append(TriangleMesh(**entry))
+        for name, entry in _named(model.get("terrain", [])):
+            _fields(entry, ["name", "type", "params"])
+            factory = {
+                "heightfield": heightfield,
+                "rough_ground": rough_ground,
+                "stairs": stairs,
+            }.get(entry["type"])
+            if factory is None or not isinstance(entry["params"], dict):
+                raise ValueError("Expected a terrain type and parameters")
+            try:
+                result = factory(name=name, **entry["params"])
+            except TypeError as e:
+                raise ValueError("Invalid terrain parameters") from e
+            shapes.extend(result if factory is stairs else (result,))
         opts["scene"] = StaticScene(shapes)
     if "network" in model:
         _fields(

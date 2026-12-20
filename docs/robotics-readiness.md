@@ -16,7 +16,7 @@ The comparison uses the public guides, examples and interfaces. No external engi
 | Area | Reference capability | Current boundary | Useful next experiment |
 | --- | --- | --- | --- |
 | Batched models | Alloy [samples mass and friction per world](https://github.com/argonrobotics-ai/alloy/blob/main/docs/public/how-to/randomise-parallel-worlds.md) and reports [world health](https://github.com/argonrobotics-ai/alloy/blob/main/docs/public/guides/health.md). | [Per-lane density and friction](cuda.md#vary-physics-within-a-batch) share geometry. A single bad lane rejects the call with a full index list. | Measure accepted transitions per second including rendering and explore different topologies. |
-| Terrain and locomotion | [RaiSim examples](https://github.com/raisimTech/raisim2Lib/blob/main/examples/CMakeLists.txt) exercise height fields, tracked vehicles, leg control and tactile sensing. | We have mesh collision and mounted sensors. The dog uses a plane and foot-only collision. | Equip the same articulated asset with body and leg contacts. Measure foot slip, stance load, base drift and falls on slopes, stairs and loose obstacles, including a held-out terrain set and pushes. |
+| Terrain and locomotion | [RaiSim examples](https://github.com/raisimTech/raisim2Lib/blob/main/examples/CMakeLists.txt) exercise height fields, tracked vehicles, leg control and tactile sensing. | [Terrain trials](#terrain-trials) cover rough ground, slopes, small steps, body guards and feedback. | Check loose obstacles, sustained climbing and fall recovery under larger disturbances. |
 | Shared interaction | [RaiSim](https://raisim.com/) shows multiple quadrupeds in one world. | [Team](world.md#shared-robots) combines URDF branches, paired contacts and a shared load. Each lane is still independent. | Check moving-base handoff and recovery near vertical pitch. |
 | Contact fidelity | [RaiSim material pairs](https://raisim.com/sections/MaterialSystem.html) include rolling and spinning resistance. | Our site-pair rules override friction and rigid bounce. Torsional support is specific to pads. A general calibrated rolling law remains open. | Fit slide, roll, spin, rebound and suction loss from measurements. Check held-out speeds, shapes, payloads and timestep convergence. |
 | Mixed materials | [Alloy](https://github.com/argonrobotics-ai/alloy#alloy-physics-engine) coordinates rigid bodies, cloth, soft solids, granular material and liquids. Its guide also documents limits on mixing. | Our sheet, liquid, elastic and bonded solvers have specific coupling paths and different batch coverage. | Exercise interchangeable materials with the same arm, gripper and task interface. Track reaction forces, mass and energy drift, contact penetration and topology changes. |
@@ -24,3 +24,39 @@ The comparison uses the public guides, examples and interfaces. No external engi
 ## Ownership across the stack
 
 RoboAssets should keep geometry, collision proxies, physical measurements, uncertainty and sensor mounts together. RoboPhysics owns dynamics, contact laws, solver diagnostics and independent state. RoboScenario should assemble those models into shared tasks and own control timing and scoring. RoboGraphics consumes the simulated poses and keeps visual variation independently selectable. RoboPolicy evaluation should group related physical starts together, hold out robots and environments and exclude privileged state and outcome labels from inputs. A deployment claim requires separate hardware evidence.
+
+## Terrain trials
+
+Use an environment with RoboAssets and RoboPhysics, or supply a local
+robot_dog URDF with --urdf. The example expects the asset's link and collision names.
+
+```sh
+python benchmarks/locomotion.py stairs --seconds 5 --output stairs.npz
+python benchmarks/locomotion.py rough --seed 1057 --push -3 --seconds 5 --output feedback.npz
+python benchmarks/locomotion.py rough --seed 1057 --push -3 --seconds 5 --no-feedback --output baseline.npz
+```
+
+The 1 kHz run uses an unactuated base, torque limits, four feet, twelve leg
+guards and three belly spheres. At 750 ms World.apply_impulse applies a
+world-frame lateral impulse in N s at a link-local point through the robot
+mass matrix. The feedback controller adjusts stride, height and lateral
+foot placement from simulated base state. The comparison retains joint PD.
+Each file has T+1 states (18 coordinates, 18 rates and row-major base rotation),
+T rows of commanded actuator effort, lateral impulses and normal loads by foot.
+A push occurs after observing the state and before computing that tick's torque.
+
+[Recorded results](locomotion.json) include a 5.5% grade, 12 mm risers with
+180 mm treads, and random heights within ±8 mm at 80 mm spacing. Five seconds
+on the steps produced contact with three treads and 0.416 m of progress.
+On three fresh rough grids the feedback runs advanced 0.622, 0.617 and
+0.807 m against 0.482, 0.439 and 0.803 m with joint PD alone. All stayed
+within 60 degrees of upright. Lateral error reached 0.218 m on seed 3451.
+Slip is mean tangential contact speed over foot contacts above 1 N.
+None of these short runs exercised a body strike or demonstrated recovery.
+
+To reuse the geometry, pass a list of meshes from robophysics.terrain.heightfield
+or rough_ground, or the tuple from stairs, to StaticScene. In an assembly task,
+terrain entries have name, type and params fields using the same function names
+and keyword arguments. Static mesh indices come first, then terrain in input
+order, with one fixed site per tread. Height arrays are indexed by y then x.
+Dense meshes cost more in WorldBatch because contact candidates are fixed.
