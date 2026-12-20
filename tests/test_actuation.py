@@ -63,3 +63,30 @@ class Actuation(unittest.TestCase):
         if not torch.cuda.is_available():
             self.skipTest("requires CUDA")
         motor_check("cuda")
+        series_check("cuda")
+
+
+def series_check(device):
+    from robophysics.actuation import SeriesMotor
+
+    model = SeriesMotor(12, [1, 2], 0.01, 0.04, 0.0001, 10, 100, 0.4, 3, 0.1)
+    world = World(dt=0.001, arm=jaws(), effort_limits=[2, 2], motor=model)
+    batch = WorldBatch(world, 2, device=device)
+    if device == "cuda":
+        batch.capture()
+    for voltage in ([12, -12], [0, 0], [-6, 6]):
+        action = {"arm.voltage": voltage}
+        x = world.step(action, steps=40)
+        batch.step(action, steps=40)
+        for k, v in batch.state_dict()[0]["state"].items():
+            np.testing.assert_allclose(v, x[k], atol=1.0e-11)
+        assert (x["arm.winding_temperature"] > 293.15).all()
+        assert (np.abs(x["arm.effort"]) <= 2).all()
+        assert np.any(x["arm.rotor_q"] / 10 != x["arm.q"])
+    for env in (world, batch):
+        with unittest.TestCase().assertRaises(ValueError):
+            env.step({"arm.voltage": [13, 0]})
+
+
+def test_series():
+    series_check("cpu")

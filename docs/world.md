@@ -367,3 +367,17 @@ behavior without solving a motor circuit or gear-tooth impact.
 `arm.effort` records applied effort and `arm.motor_effort` records the
 filtered request before losses. Checkpoints include the delay queue
 (`arm.pending`) and position memory (`arm.gear_q`) when present.
+
+### Voltage-driven elastic actuators
+
+Use `motor=SeriesMotor(12, 1.2, .01, .04, .0001, 10, 100, .4, 3, .1)`
+from `robophysics.actuation` with `effort_limits` and the `arm.voltage`
+action. The arguments give voltage rating, ambient resistance, inductance,
+torque and back-EMF constant, rotor inertia, reduction, output stiffness
+and damping, winding heat capacity and cooling conductance. Read
+`arm.current`, `arm.rotor_q`, `arm.rotor_v`, `arm.winding_temperature`
+(K) and transmitted `arm.effort`. Zero voltage shorts the motor.
+Winding resistance increases with temperature. The transmission force
+saturates at the joint rating. Current is unrestricted. Rotor and circuit
+are solved together at the start-of-step joint velocity. Use a short
+timestep for stiff transmissions or light links and verify convergence.

@@ -302,6 +302,8 @@ class WorldBatch:
             raise ValueError(f"Invalid action shape or value for {key}")
         if key.endswith(".opening") and ((x < 0) | (x > 1)).any():
             raise ValueError("Expected valve opening in [0,1]")
+        if key == "arm.voltage" and (abs(x) > self._motor.voltage_limit).any():
+            raise ValueError("Motor voltage limit exceeded")
         if key == "arm.vacuum" and ((x < 0) | (x > self._pressure_limits)).any():
             raise ValueError("Vacuum pressure outside rating")
         if (

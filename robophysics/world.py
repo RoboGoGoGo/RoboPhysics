@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .actuation import JointMotor
+from .actuation import JointMotor, SeriesMotor
 from .arm import _array
 from .fixture import Fixture
 from .functional import (
@@ -176,8 +176,10 @@ class World:
         ) or len({c.probe for c in self._cups}) != len(self._cups):
             raise ValueError("Each cup requires a distinct spherical probe")
         self._pressure_limits = np.array([c.max_pressure for c in self._cups], float)
-        if motor is not None and (not isinstance(motor, JointMotor) or effort_limits is None):
-            raise ValueError("A JointMotor requires joint effort limits")
+        if motor is not None and (
+            not isinstance(motor, (JointMotor, SeriesMotor)) or effort_limits is None
+        ):
+            raise ValueError("A motor requires joint effort limits")
         if joint_drive is not None and (
             not isinstance(joint_drive, JointDrive) or effort_limits is None
         ):
@@ -241,6 +243,9 @@ class World:
             if joint_drive is None:
                 if motor is None:
                     self._actions.add("arm.effort")
+                elif isinstance(motor, SeriesMotor):
+                    self._actions.add("arm.voltage")
+                    self._extra["arm.voltage"] = np.zeros(shape)
                 else:
                     self._actions.add("arm.command")
                     self._extra["arm.command"] = np.zeros(shape)
@@ -252,10 +257,16 @@ class World:
                 self._actions.update(("arm.target_q", "arm.target_v", "arm.feedforward"))
             if motor is not None:
                 self._motor = motor.bind(self.dt, shape, self._drive)
-                self._extra["arm.motor_effort"] = np.zeros(shape)
+                if isinstance(motor, SeriesMotor):
+                    self._extra["arm.current"] = np.zeros(shape)
+                    self._extra["arm.rotor_q"] = self._motor.ratio * self._extra["arm.q"]
+                    self._extra["arm.rotor_v"] = self._motor.ratio * self._extra["arm.v"]
+                    self._extra["arm.winding_temperature"] = self._motor.ambient.copy()
+                else:
+                    self._extra["arm.motor_effort"] = np.zeros(shape)
                 if self._drive is not None:
                     self._extra["arm.gear_q"] = self._extra["arm.q"].copy()
-                if motor.delay:
+                if isinstance(motor, JointMotor) and motor.delay:
                     self._extra["arm.pending"] = np.zeros((motor.delay, *shape))
         if bodies:
             for key in ("forces", "torques"):
@@ -370,6 +381,10 @@ class World:
     def _validated_field(self, key, value):
         if key in self._extra:
             value = _check(key, value, self._extra[key].shape)
+            if key == "arm.voltage" and (abs(value) > self._motor.voltage_limit).any():
+                raise ValueError("Motor voltage limit exceeded")
+            if key == "arm.winding_temperature" and (value < self._motor.ambient).any():
+                raise ValueError("Winding temperature below ambient")
             if key == "arm.vacuum" and ((value < 0) | (value > self._pressure_limits)).any():
                 raise ValueError("Vacuum pressure outside rating")
             if (
