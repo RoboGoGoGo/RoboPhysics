@@ -14,6 +14,7 @@ from ._rotation import midpoint
 from .arm import _array
 from .contact import _jacobian, _prepare_step
 from .fixture import Fixture, _transmissions
+from .link_geometry import LinkMesh
 from .liquid import _hulls, _Solids
 from .mechanisms import equations
 from .mesh import surface_contacts
@@ -888,6 +889,9 @@ def _integrate(
                 if liquid is not None:
                     raise ValueError("Liquid coupling requires spherical robot probes")
                 R = c.rotations[s.body]
+                if isinstance(s, LinkMesh):
+                    boxes[i] = s.posed(c.origins[s.body], R)
+                    continue
                 boxes[i] = Fixed(
                     c.origins[s.body] + R @ s.center,
                     half_extents=s.half,
@@ -946,7 +950,8 @@ def _integrate(
         if i in boxes:
             box = boxes[i]
             if np.isfinite(floor) and s.floor_contact:
-                for p in center + (_CORNERS * box.half) @ box.rotation.T:
+                vertices = box.solid.vertices if isinstance(s, LinkMesh) else _CORNERS * box.half
+                for p in center + vertices @ box.rotation.T:
                     add(i, p, up, p[2] - floor, s.friction, None)
             for j, body in enumerate(bodies):
                 start = n + 6 * j

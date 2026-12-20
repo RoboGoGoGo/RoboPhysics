@@ -8,7 +8,9 @@ import numpy as np
 from .arm import Arm, _array, _validate
 from .articulation import Articulation, _allow, _numbers
 from .contact import LinkBox, Sphere
+from .link_geometry import LinkMesh, round_link
 from .mechanisms import JointCoupling, validate
+from .mesh import TriangleMesh
 from .rigid import step_scene
 
 
@@ -68,7 +70,7 @@ def _inertial(link, moving):
     return mass, center, R @ raw @ R.T
 
 
-def _probes(link, body, geometry, approximate, exact_boxes):
+def _probes(link, body, geometry, approximate, exact_boxes, meshes, round_sides):
     if geometry == "none":
         return
     for shape in link.findall(geometry):
@@ -80,6 +82,29 @@ def _probes(link, body, geometry, approximate, exact_boxes):
         part = geom[0]
         if part.tag == "sphere":
             yield name, Sphere(body, tuple(offset), _scalar(part, "radius"))
+            continue
+        if part.tag == "mesh" and meshes is not None:
+            mesh = meshes.get(part.get("filename"))
+            if not isinstance(mesh, TriangleMesh):
+                raise ValueError(f"Missing mesh for {link.get('name')}")
+            scale = _numbers(part, "scale", 3, "1 1 1")
+            if min(scale) <= 0:
+                raise ValueError("Mesh scale must be positive")
+            yield (
+                name,
+                LinkMesh(
+                    body, TriangleMesh(mesh.vertices * scale, mesh.faces), offset, R, mesh.friction
+                ),
+            )
+            continue
+        if part.tag in ("capsule", "cylinder") and round_sides is not None:
+            mesh = round_link(
+                _scalar(part, "radius"),
+                _scalar(part, "length"),
+                capsule=part.tag == "capsule",
+                sides=round_sides,
+            )
+            yield name, LinkMesh(body, mesh, offset, R)
             continue
         if part.tag == "box" and exact_boxes:
             yield name, LinkBox(body, offset, _numbers(part, "size", 3) / 2, R)
@@ -114,7 +139,7 @@ def _probes(link, body, geometry, approximate, exact_boxes):
 class Robot(Articulation):
     effort: np.ndarray
     speed: np.ndarray
-    spheres: tuple[Sphere | LinkBox, ...]
+    spheres: tuple[Sphere | LinkBox | LinkMesh, ...]
     sphere_names: tuple[str | None, ...] = ()
     couplings: tuple[JointCoupling, ...] = ()
 
@@ -202,6 +227,8 @@ def load_urdf(
     approximate=False,
     exact_boxes=False,
     base_speed=None,
+    meshes=None,
+    round_sides=None,
 ):
     """Load a URDF path or XML element. The default root is fixed. Supply base_speed=(m/s, rad/s) for a moving base.
 
@@ -314,7 +341,9 @@ def load_urdf(
         masses.append(mass)
         com.append(center)
         inertias.append(tensor)
-        probes.extend(_probes(links[name], index, geometry, approximate, exact_boxes))
+        probes.extend(
+            _probes(links[name], index, geometry, approximate, exact_boxes, meshes, round_sides)
+        )
         indices.append(len(joints) if moving else -1)
         if not moving:
             continue

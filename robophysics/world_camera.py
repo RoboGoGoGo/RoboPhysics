@@ -90,7 +90,14 @@ class WorldCamera:
         for i, probe in enumerate(model._spheres):
             index, color = assign(f"probe.{i}")
             self._links.append((index, int(probe.body)))
-            if probe.radius is None:
+            if hasattr(probe, "solid"):
+                geo.add(
+                    index,
+                    probe.center + probe.solid.vertices @ np.asarray(probe.rotation).T,
+                    probe.solid.faces,
+                    color,
+                )
+            elif probe.radius is None:
                 geo.box(index, probe.center, probe.half, color, np.asarray(probe.rotation))
             else:
                 geo.sphere(index, probe.center, probe.radius, color)

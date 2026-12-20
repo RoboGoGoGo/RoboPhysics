@@ -330,7 +330,9 @@ def _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss, *, rigid
     n = len(arm.axis)
     q, v = (_array(a, (n,)) for a in (q, v))
     spheres = tuple(spheres)
-    allowed = (Sphere, LinkBox) if rigid else Sphere
+    from .link_geometry import LinkMesh
+
+    allowed = (Sphere, LinkBox, LinkMesh) if rigid else Sphere
     if any(not isinstance(s, allowed) or s.body >= len(arm.mass) for s in spheres):
         raise ValueError("Invalid collision sphere")
     if limits is not None:

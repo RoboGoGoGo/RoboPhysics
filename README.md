@@ -622,8 +622,14 @@ print(robot.joint_names, q, v)
 This loads the robot alone. Use `bodies=` and `scene=` to add payloads and
 fixed geometry. Collision spheres are supported directly. With
 `approximate=True`, the reader encloses boxes and cylinders in chains of
-spheres, which can cause early contact. Mesh collision geometry, floating
-bases, mimic joints and closed chains are unsupported by this reader.
+spheres, which can cause early contact. Use `exact_boxes=True` to preserve
+box faces. Pass `meshes={"package://arm/tip.obj": TriangleMesh.from_obj(path)}`
+to resolve explicitly supplied URDF mesh filenames. Meshes require closed
+convex components. Origin and positive XYZ scale apply before contact and
+camera rendering. With `round_sides=16`, cylinders and capsule extensions
+use inscribed triangular facets. Higher multiples of four reduce the radial
+error. The reader also supports mimic joints and a moving base through
+`base_speed`. Add closures through the world constraints API.
 
 For free-space trajectories, `joint_rollout` accepts an array of efforts
 shaped `(batch, steps, joints)` and returns positions and velocities shaped
