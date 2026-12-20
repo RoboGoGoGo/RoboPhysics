@@ -1,0 +1,110 @@
+{
+  "backend": "robophysics",
+  "task": "tripod-pick",
+  "instruction": "Close all three fingers around the ball and lift its center to 110 mm.",
+  "control_hz": 50,
+  "max_steps": 30,
+  "cameras": [
+    "side"
+  ],
+  "camera_size": [
+    96,
+    128
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 250,
+      "model": {
+        "type": "assembly",
+        "robot": {
+          "urdf": "<robot name=\"tripod_pick\"><link name=\"base\"/><link name=\"lift\"><inertial><mass value=\"0.12\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision><origin xyz=\"0 0 .09\"/><geometry><box size=\".14 .14 .012\"/></geometry></collision></link><joint name=\"lift\" type=\"prismatic\"><parent link=\"base\"/><child link=\"lift\"/><origin xyz=\"0 0 .03\"/><axis xyz=\"0 0 1\"/><limit lower=\"0\" upper=\"0.14\" effort=\"12\" velocity=\".45\"/><dynamics damping=\".4\"/></joint><link name=\"finger0\"><inertial><mass value=\"0.06\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision><geometry><sphere radius=\".011\"/></geometry></collision><collision><origin xyz=\"0 0 .046\"/><geometry><box size=\".009 .009 .076\"/></geometry></collision></link><joint name=\"finger0\" type=\"prismatic\"><parent link=\"lift\"/><child link=\"finger0\"/><origin xyz=\"0.056 0.0 0\"/><axis xyz=\"-1.0 -0.0 0\"/><limit lower=\"0\" upper=\"0.03\" effort=\"4\" velocity=\".45\"/><dynamics damping=\".4\"/></joint><link name=\"finger1\"><inertial><mass value=\"0.06\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision><geometry><sphere radius=\".011\"/></geometry></collision><collision><origin xyz=\"0 0 .046\"/><geometry><box size=\".009 .009 .076\"/></geometry></collision></link><joint name=\"finger1\" type=\"prismatic\"><parent link=\"lift\"/><child link=\"finger1\"/><origin xyz=\"-0.027999999999999987 0.04849742261192857 0\"/><axis xyz=\"0.4999999999999998 -0.8660254037844387 0\"/><limit lower=\"0\" upper=\"0.03\" effort=\"4\" velocity=\".45\"/><dynamics damping=\".4\"/></joint><link name=\"finger2\"><inertial><mass value=\"0.06\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision><geometry><sphere radius=\".011\"/></geometry></collision><collision><origin xyz=\"0 0 .046\"/><geometry><box size=\".009 .009 .076\"/></geometry></collision></link><joint name=\"finger2\" type=\"prismatic\"><parent link=\"lift\"/><child link=\"finger2\"/><origin xyz=\"-0.028000000000000025 -0.04849742261192855 0\"/><axis xyz=\"0.5000000000000004 0.8660254037844384 0\"/><limit lower=\"0\" upper=\"0.03\" effort=\"4\" velocity=\".45\"/><dynamics damping=\".4\"/></joint></robot>",
+          "exact_boxes": true,
+          "drive": {
+            "kp": [
+              250,
+              320,
+              320,
+              320
+            ],
+            "kd": [
+              16,
+              8,
+              8,
+              8
+            ]
+          }
+        },
+        "floor": 0,
+        "iterations": 12,
+        "objects": [
+          {
+            "name": "ball",
+            "type": "ball",
+            "params": {
+              "radius": 0.03,
+              "mass": 0.06,
+              "position": [
+                0,
+                0,
+                0.03
+              ],
+              "friction": 1.0
+            }
+          }
+        ],
+        "surfaces": {
+          "body.0": {
+            "friction": 1.0,
+            "kinetic": 0.7,
+            "transition": 0.05
+          }
+        }
+      },
+      "sensors": [
+        {
+          "name": "center",
+          "source": "ball.body.position"
+        },
+        {
+          "name": "joints",
+          "source": "arm.q"
+        },
+        {
+          "name": "finger0_N",
+          "source": "probe.1",
+          "kind": "touch"
+        },
+        {
+          "name": "finger1_N",
+          "source": "probe.3",
+          "kind": "touch"
+        },
+        {
+          "name": "finger2_N",
+          "source": "probe.5",
+          "kind": "touch"
+        }
+      ],
+      "goal": {
+        "field": "center.2",
+        "target": 0.11,
+        "tolerance": 0.005
+      },
+      "cameras": {
+        "side": {
+          "eye": [
+            0.16,
+            -0.42,
+            0.18
+          ],
+          "target": [
+            0,
+            0,
+            0.07
+          ]
+        }
+      }
+    }
+  }
+}

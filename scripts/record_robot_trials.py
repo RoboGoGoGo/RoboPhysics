@@ -13,7 +13,15 @@ from robophysics.task_config import TaskConfig, host
 from robophysics.tasks import example
 from robophysics.viewer import _ALTERNATIVES, _demo
 
-TASKS = ("vacuum_pick", "jaw_center", "motor_lift", "soft_landing")
+TASKS = (
+    "vacuum_pick",
+    "jaw_center",
+    "motor_lift",
+    "soft_landing",
+    "tripod_pick",
+    "coil_lift",
+    "curved_pick",
+)
 
 
 def put(archive, path, data):

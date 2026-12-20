@@ -6,6 +6,9 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    tripod_pick: ["Three-finger pickup", "Manipulation", -1.19, 0.38],
+    curved_pick: ["Spherical vacuum pickup", "Manipulation", -1.19, 0.32],
+    coil_lift: ["Voltage-driven slider", "Manipulation", -1.19, 0.32],
     vacuum_pick: ["Vacuum pickup", "Manipulation", -1.19, 0.32],
     jaw_center: ["Self-centering vise", "Manipulation", -1.15, 0.58],
     motor_lift: ["Motorized lift", "Electric drives", -1.22, 0.29],
@@ -194,8 +197,23 @@ const Studio = (() => {
       cyl(trim, x, y, 49, r - 4, 4, 2, f);
       box(yellow, x + r / 2, y, 51, r - 3, 4, 2, 0.5, f);
     }
-    if (["vacuum_pick", "motor_lift", "soft_landing"].includes(example)) {
-      const pick = example === "vacuum_pick", lift = example === "motor_lift";
+    if (example === "tripod_pick") {
+      box(dark, 0, 0, -10, 224, 224, 19, 6);
+      box(rail, 0, 0, -1, 216, 216, 2);
+      ball(orange, 0, 0, 0, 30, "body.0");
+      box(trim, 0, 0, 90, 140, 140, 12, 4, tip);
+      cyl(blue, 0, 0, 102, 32, 12, 2, tip);
+      cyl(rail, 0, 0, 155, 15, 96, 2, tip);
+      for (let i = 0; i < 3; i++) {
+        const link = "probe." + (2 * i + 1);
+        ball(pad, 0, 0, 0, 11, link);
+        box(rail, 0, 0, 46, 9, 9, 76, 1, link);
+        box(teal, 0, 0, 75, 18, 18, 18, 3, link);
+        cyl(blue, 0, 0, 16, 7, 6, 2, link);
+      }
+    } else if (["vacuum_pick", "curved_pick", "coil_lift", "motor_lift", "soft_landing"].includes(example)) {
+      const pick = example === "vacuum_pick" || example === "curved_pick";
+      const lift = example === "motor_lift" || example === "coil_lift";
       const paint = pick ? teal : lift ? blue : "#bd5e36";
       const top = pick ? 218 : lift ? 175 : 192;
       const deck = pick || lift ? 0 : -12;
@@ -227,16 +245,20 @@ const Studio = (() => {
           cyl(pad, 0, 0, 3 - i * 5, 10 + 1.6 * i, 4.8, 2, tip);
         cyl(dark, 0, 0, -15, 16, 2, 2, tip);
         cyl(orange, 0, -12, 25, 4, 3, 1, tip, "vacuum_Pa");
+        if (example === "curved_pick") {
+          ball(orange, 0, 0, 0, 30, "body.0");
+        } else {
         box("#cf8e51", 0, 0, 0, 76, 56, 50, 1.5, "body.0");
         box("#f6bb77", 0, 0, 0, 15, 56.4, 50.4, 0.4, "body.0");
         box(white, 21, -28, 3, 22, 0.6, 15, 0.2, "body.0");
         for (let i = 0; i < 8; i++)
           box(pad, 14 + 2 * i, -28.35, 3, i % 3 ? 0.6 : 1.4, 0.3, 10, 0, "body.0");
+        }
       } else if (lift) {
         box(blue, 0, 0, 0, 104, 72, 10, 2, tip);
         box(trim, 0, 0, 5, 96, 64, 0.4, 0, tip);
         for (let x = -42; x <= 42; x += 12) box(yellow, x, -36, 0, 6, 1, 8, 0, tip);
-        ball(orange, 0, 0, 0, 18, "body.0");
+        if (example !== "coil_lift") ball(orange, 0, 0, 0, 18, "body.0");
         cyl(trim, 0, 50, top + 17, 17, 25);
         for (let j = 0; j < 4; j++) cyl(dark, 0, 50, top + 11 + 4 * j, 19, 2);
         cyl(rail, 0, 50, top / 2, 4, top);

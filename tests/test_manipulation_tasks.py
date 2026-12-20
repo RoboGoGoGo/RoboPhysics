@@ -8,7 +8,15 @@ from robophysics.viewer import _ALTERNATIVES, _demo
 
 
 def run_trials(case, device):
-    for name in ("vacuum_pick", "motor_lift", "jaw_center", "soft_landing"):
+    for name in (
+        "vacuum_pick",
+        "motor_lift",
+        "jaw_center",
+        "soft_landing",
+        "tripod_pick",
+        "coil_lift",
+        "curved_pick",
+    ):
         with case.subTest(name=name):
             task = example(name)
             task["kwargs"]["device"] = device

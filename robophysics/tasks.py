@@ -8,9 +8,10 @@ from xml.etree import ElementTree
 import numpy as np
 
 from . import assemblies, objects
-from .actuation import JointMotor
+from .actuation import JointMotor, SeriesMotor
 from .camera import Pinhole
 from .fill import make_station
+from .mesh import TriangleMesh
 from .rigid import LinkPairs
 from .sensors import LoadCell, Pressure, Sensor, SensorSuite, Touch, Wrench
 from .surfaces import SuctionCup, Surface
@@ -119,7 +120,7 @@ def _model(model, dt):
             raise ValueError("Expected contact sites mapped to surface properties")
         opts["surfaces"] = {}
         for target, entry in model["surfaces"].items():
-            _fields(entry, ["friction"], ["stiffness", "damping"])
+            _fields(entry, ["friction"], ["stiffness", "damping", "kinetic", "transition"])
             opts["surfaces"][target] = Surface(**entry)
     names, limits, units = (), (), ()
     if "robot" in model:
@@ -127,18 +128,36 @@ def _model(model, dt):
         _fields(
             spec,
             ["urdf"],
-            ["q", "v", "exact_boxes", "approximate", "motor", "drive", "cups", "link_pairs"],
+            [
+                "q",
+                "v",
+                "exact_boxes",
+                "approximate",
+                "motor",
+                "drive",
+                "cups",
+                "link_pairs",
+                "round_sides",
+                "meshes",
+                "series_motor",
+            ],
         )
         if any(type(spec.get(k, False)) is not bool for k in ("exact_boxes", "approximate")):
             raise ValueError("Expected boolean collision options")
         xml = spec["urdf"]
         if not isinstance(xml, str) or "<!" in xml:
             raise ValueError("Expected inline URDF without XML declarations or entities")
+        meshes = {}
+        for name, entry in spec.get("meshes", {}).items():
+            _fields(entry, ["vertices", "faces"], ["friction"])
+            meshes[name] = TriangleMesh(**entry)
         try:
             robot = load_urdf(
                 ElementTree.fromstring(xml),
                 exact_boxes=spec.get("exact_boxes", False),
                 approximate=spec.get("approximate", False),
+                meshes=meshes,
+                round_sides=spec.get("round_sides"),
             )
         except ElementTree.ParseError as exc:
             raise ValueError("Expected inline URDF XML") from exc
@@ -155,7 +174,32 @@ def _model(model, dt):
             opts["motor"] = JointMotor(**spec["motor"])
         if "link_pairs" in spec:
             opts["link_pairs"] = LinkPairs(robot.spheres, spec["link_pairs"])
-        if "drive" in spec:
+        if "series_motor" in spec:
+            if "motor" in spec or "drive" in spec:
+                raise ValueError("Choose one motor control mode")
+            _fields(
+                spec["series_motor"],
+                [
+                    "voltage_limit",
+                    "resistance",
+                    "inductance",
+                    "constant",
+                    "rotor_inertia",
+                    "ratio",
+                    "stiffness",
+                    "damping",
+                    "heat_capacity",
+                    "cooling",
+                ],
+                ["ambient", "alpha", "rotor_drag"],
+            )
+            motor = SeriesMotor(**spec["series_motor"])
+            opts["motor"] = motor
+            ratings = motor.bind(dt, robot.effort.shape, None).voltage_limit
+            names = tuple(f"arm.{robot.joint_names[i]}.voltage" for i in active)
+            limits = tuple(float(ratings[i]) for i in active)
+            units = ("V",) * len(active)
+        elif "drive" in spec:
             _fields(spec["drive"], ["kp", "kd"])
             opts["joint_drive"] = JointDrive(**spec["drive"])
             names = tuple(f"arm.{robot.joint_names[i]}.target_q" for i in active)
@@ -232,7 +276,9 @@ class TaskBatch:
                 self._control = "arm.target_q"
                 low[: self._joints] = np.asarray(model._options["limits"])[active, 0].tolist()
             elif model._motor is not None:
-                self._control = "arm.command"
+                self._control = (
+                    "arm.voltage" if "arm.voltage" in model.action_keys else "arm.command"
+                )
         state = model.observe()
         self._keys = []
         for row in scene.get("actions", []):

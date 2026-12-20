@@ -1,0 +1,102 @@
+{
+  "backend": "robophysics",
+  "task": "curved-pick",
+  "instruction": "Lift the sphere with the suction cup until its center reaches 110 mm.",
+  "control_hz": 50,
+  "max_steps": 22,
+  "cameras": [
+    "side"
+  ],
+  "camera_size": [
+    96,
+    128
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 250,
+      "model": {
+        "type": "assembly",
+        "robot": {
+          "urdf": "<robot name=\"curved_pick\"><link name=\"base\"/><link name=\"lift\"><inertial><mass value=\"0.12\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision name=\"lift\"><geometry><sphere radius=\"0.016\"/></geometry></collision></link><joint name=\"lift\" type=\"prismatic\"><parent link=\"base\"/><child link=\"lift\"/><origin xyz=\"0 0 .076\"/><axis xyz=\"0 0 1\"/><limit lower=\"0\" upper=\"0.14\" effort=\"12\" velocity=\"0.55\"/><dynamics damping=\".5\"/></joint></robot>",
+          "exact_boxes": true,
+          "drive": {
+            "kp": [
+              165
+            ],
+            "kd": [
+              10
+            ]
+          },
+          "cups": [
+            {
+              "probe": 0,
+              "axis": [
+                0,
+                0,
+                -1
+              ],
+              "radius": 0.005,
+              "tolerance": 0.0005
+            }
+          ]
+        },
+        "floor": 0,
+        "iterations": 8,
+        "objects": [
+          {
+            "name": "parcel",
+            "type": "ball",
+            "params": {
+              "radius": 0.03,
+              "mass": 0.06,
+              "position": [
+                0,
+                0,
+                0.03
+              ]
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "height",
+          "source": "parcel.body.position"
+        },
+        {
+          "name": "vacuum_Pa",
+          "source": "arm.vacuum"
+        },
+        {
+          "name": "tool_load",
+          "source": "probe.0",
+          "kind": "wrench"
+        },
+        {
+          "name": "lift",
+          "source": "arm.q"
+        }
+      ],
+      "goal": {
+        "field": "height.2",
+        "target": 0.11,
+        "tolerance": 0.004
+      },
+      "cameras": {
+        "side": {
+          "eye": [
+            0.16,
+            -0.42,
+            0.18
+          ],
+          "target": [
+            0,
+            0,
+            0.07
+          ]
+        }
+      }
+    }
+  }
+}

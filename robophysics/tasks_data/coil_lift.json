@@ -1,0 +1,92 @@
+{
+  "backend": "robophysics",
+  "task": "coil-lift",
+  "instruction": "Raise the slider to 80 mm of travel using the motor voltage.",
+  "control_hz": 50,
+  "max_steps": 22,
+  "cameras": [
+    "side"
+  ],
+  "camera_size": [
+    96,
+    128
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 250,
+      "model": {
+        "type": "assembly",
+        "robot": {
+          "urdf": "<robot name=\"coil_lift\"><link name=\"base\"/><link name=\"lift\"><inertial><mass value=\"0.12\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision name=\"lift\"><geometry><sphere radius=\"0.016\"/></geometry></collision></link><joint name=\"lift\" type=\"prismatic\"><parent link=\"base\"/><child link=\"lift\"/><origin xyz=\"0 0 .066\"/><axis xyz=\"0 0 1\"/><limit lower=\"0\" upper=\"0.14\" effort=\"12\" velocity=\"0.55\"/><dynamics damping=\".5\"/></joint></robot>",
+          "exact_boxes": true,
+          "series_motor": {
+            "voltage_limit": 12,
+            "resistance": 2,
+            "inductance": 0.015,
+            "constant": 0.04,
+            "rotor_inertia": 6e-06,
+            "ratio": 120,
+            "stiffness": 600,
+            "damping": 4,
+            "heat_capacity": 2,
+            "cooling": 0.1,
+            "rotor_drag": 0.0004
+          }
+        },
+        "floor": 0,
+        "iterations": 8,
+        "objects": []
+      },
+      "sensors": [
+        {
+          "name": "q",
+          "source": "arm.q"
+        },
+        {
+          "name": "v",
+          "source": "arm.v"
+        },
+        {
+          "name": "current",
+          "source": "arm.current"
+        },
+        {
+          "name": "winding_temperature",
+          "source": "arm.winding_temperature"
+        },
+        {
+          "name": "effort",
+          "source": "arm.effort"
+        },
+        {
+          "name": "rotor_q",
+          "source": "arm.rotor_q"
+        },
+        {
+          "name": "rotor_v",
+          "source": "arm.rotor_v"
+        }
+      ],
+      "goal": {
+        "field": "q",
+        "target": 0.08,
+        "tolerance": 0.005
+      },
+      "cameras": {
+        "side": {
+          "eye": [
+            0.16,
+            -0.42,
+            0.18
+          ],
+          "target": [
+            0,
+            0,
+            0.07
+          ]
+        }
+      }
+    }
+  }
+}
