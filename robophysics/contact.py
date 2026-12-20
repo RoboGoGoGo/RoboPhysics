@@ -250,6 +250,32 @@ def _solve_rows(rows, used, faces, x, initial, dq, friction):
             lam[k] = n[k] * normal + tangent[k]
 
 
+@njit(cache=True)
+def _boundaries(mass):
+    # No tolerance here. Even small nonzero couplings must survive.
+    ends = [0]
+    last = 0
+    for i in range(len(mass)):
+        for j in range(len(mass) - 1, max(i, last), -1):
+            if mass[i, j] != 0.0:
+                last = j
+                break
+        if i >= last:
+            ends.append(i + 1)
+    return ends
+
+
+def _inverse_blocks(mass):
+    ends = _boundaries(mass) if len(mass) >= 32 else [0, len(mass)]
+    if len(ends) == 2:
+        return np.linalg.inv(mass), ()
+    blocks = tuple(slice(i, j) for i, j in zip(ends, ends[1:], strict=False))
+    inv = np.zeros_like(mass)
+    for block in blocks:
+        inv[block, block] = np.linalg.inv(mass[block, block])
+    return inv, blocks
+
+
 class _Constraints:
     def __init__(self, arm, q, v, effort, dt, spheres, limits, frictionloss):
         self.arm, self.spheres = arm, spheres
@@ -257,7 +283,7 @@ class _Constraints:
         if callable(effort):
             effort = effort(mass, bias, self.origins, self.rotations)
         effort = _array(effort, q.shape)
-        self.inv = np.linalg.inv(mass)
+        self.inv, self.blocks = _inverse_blocks(mass)
         self.dq = dt * (v + dt * (self.inv @ (effort - bias)))
         self.bounds = None if limits is None else limits - q[:, None]
         self.dry = np.zeros_like(q)

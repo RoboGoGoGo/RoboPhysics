@@ -95,3 +95,18 @@ vectors, crate position and row-major rotation. Add the fixed mount positions
 to the base translations. The base_frames field gives the two world rotations.
 For interval k, effort[k] contains two rows of twelve torques. crate_forces_N[k]
 contains the two world-space contact forces on the crate averaged over 1 ms.
+
+## Shared populations
+
+Run `python -m benchmarks.team_push --count 32 --seconds 1.5 --output group.npz`.
+Each dog adds 18 coordinates, 22 collision probes and 1.5 kg of shared payload.
+The crate grows along the line of dogs. Use --walk left or right to actuate
+only that half. The scalar solver sweeps cross-robot bounding intervals and
+inverts independent mass blocks before solving coupled contacts in canonical
+order. WorldBatch still enumerates the fixed candidate list for graph capture.
+
+[16 and 32 dog runs](population.json) reached simultaneous load above 1 N
+per dog for 189 and 139 ms respectively. The 32-dog case moved one 48 kg
+beam 129 mm in 1.5 simulated seconds. This took about 41 s locally with
+Numba and one BLAS thread. These are synchronized controllers on flat ground.
+Mass and contact arrays still grow with the coordinate count.

@@ -41,3 +41,23 @@ class TeamTests(unittest.TestCase):
                 np.testing.assert_array_equal(team.pack(**parts), v)
                 with self.assertRaises(ValueError):
                     team.pack(a=parts["a"])
+
+
+def test_swept_group_order():
+    from robophysics.contact import Sphere, _inverse_blocks
+    from robophysics.rigid import LinkPairs
+
+    rng = np.random.default_rng(40)
+    probes = [Sphere(i, (0, 0, 0), 0.05) for i in range(100)]
+    grouped = LinkPairs(probes, [(0, 1), (7, 9)], groups=np.arange(100) // 5)
+    dense = LinkPairs(probes, grouped.indices)
+    points = rng.normal(size=(100, 3))
+    velocities = rng.normal(size=(100, 3)) * 10.0
+    radii = rng.uniform(0.01, 0.2, 100)
+    args = (points, velocities, radii, 0.02)
+    assert grouped.candidates(*args) == dense.candidates(*args)
+    mass = np.kron(np.eye(7), np.eye(9) + np.ones((9, 9)))
+    mass[5, 11] = mass[11, 5] = 1.0e-13
+    inv, blocks = _inverse_blocks(mass)
+    assert len(blocks) == 6
+    np.testing.assert_allclose(inv, np.linalg.inv(mass), atol=1.0e-15)

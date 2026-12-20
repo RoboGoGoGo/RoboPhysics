@@ -75,10 +75,40 @@ def _link_candidates(centers, speeds, radii, pairs, dt):
     return hits
 
 
+@njit(cache=True)
+def _group_candidates(points, speeds, radii, groups, dt):
+    # Sweep conservative intervals on the longest axis, then do the same
+    # relative swept-sphere test as for explicitly requested pairs.
+    hits = []
+    span = np.empty(3)
+    for axis in range(3):
+        span[axis] = np.max(points[:, axis]) - np.min(points[:, axis])
+    axis = np.argmax(span)
+    reach = radii + dt * np.sqrt((speeds * speeds).sum(axis=1)) + 1.0e-7
+    start = points[:, axis] - reach
+    order = np.argsort(start)
+    for a in range(len(order)):
+        i = order[a]
+        end = points[i, axis] + reach[i]
+        for b in range(a + 1, len(order)):
+            j = order[b]
+            if start[j] > end:
+                break
+            if groups[i] == groups[j]:
+                continue
+            d2, u2 = 0.0, 0.0
+            for k in range(3):
+                d2 += (points[i, k] - points[j, k]) ** 2
+                u2 += (speeds[i, k] - speeds[j, k]) ** 2
+            if d2 <= (radii[i] + radii[j] + dt * np.sqrt(u2) + 1.0e-7) ** 2:
+                hits.append((min(i, j), max(i, j)))
+    return hits
+
+
 class LinkPairs:
     """Explicit collision pairs indexed into the robot sphere sequence."""
 
-    def __init__(self, spheres, pairs):
+    def __init__(self, spheres, pairs, *, groups=None):
         self.spheres = tuple(spheres)
         unique = set()
         for i, j in pairs:
@@ -89,8 +119,43 @@ class LinkPairs:
             if self.spheres[i].body == self.spheres[j].body:
                 raise ValueError("Cannot pair probes on the same link")
             unique.add((min(i, j), max(i, j)))
-        self.indices = np.array(sorted(unique), dtype=np.int64).reshape(-1, 2)
-        self.indices.flags.writeable = False
+        self.explicit = np.array(sorted(unique), dtype=np.int64).reshape(-1, 2)
+        self.explicit.flags.writeable = False
+        self.groups = None
+        if groups is not None:
+            labels = np.asarray(groups)
+            if labels.shape != (len(spheres),) or labels.dtype.kind not in "iu":
+                raise ValueError("Expected one integer group per probe")
+            by_link = {}
+            for s, g in zip(spheres, labels, strict=False):
+                if by_link.setdefault(s.body, g) != g:
+                    raise ValueError("One link cannot belong to different groups")
+            if any(labels[i] != labels[j] for i, j in unique):
+                raise ValueError("Cross-group pairs already enabled")
+            self.groups = labels.copy()
+            self.groups.flags.writeable = False
+
+    @property
+    def indices(self):
+        """Materialize the fixed candidate set for batched graph capture."""
+        if self.groups is None:
+            return self.explicit
+        i, j = np.triu_indices(len(self.groups), 1)
+        cross = self.groups[i] != self.groups[j]
+        all_pairs = np.vstack((self.explicit, np.column_stack((i[cross], j[cross]))))
+        result = all_pairs[np.lexsort((all_pairs[:, 1], all_pairs[:, 0]))]
+        result.flags.writeable = False
+        return result
+
+    def candidates(self, points, speeds, radii, dt):
+        hits = [
+            tuple(self.explicit[k])
+            for k in _link_candidates(points, speeds, radii, self.explicit, dt)
+        ]
+        if self.groups is not None and len(points):
+            hits.extend(_group_candidates(points, speeds, radii, self.groups, dt))
+            hits.sort()
+        return hits
 
 
 @njit(cache=True)
@@ -404,8 +469,9 @@ def _solve(
                 dry[j] = new
             free = v[j] - joint_inv[j, j] * stops[j]
             new = (max(lower[j], min(upper[j], free)) - free) / joint_inv[j, j]
-            for k in range(len(dry)):
-                v[k] += joint_inv[k, j] * (new - stops[j])
+            if new != stops[j]:
+                for k in range(len(dry)):
+                    v[k] += joint_inv[k, j] * (new - stops[j])
             stops[j] = new
     if _unresolved(v, lower, upper, stops):
         _resolve(v, lower, upper, joint_inv, stops)
@@ -1035,8 +1101,8 @@ def _integrate(
             )
 
     if spheres and link_pairs is not None:
-        for k in _link_candidates(points, speeds, radii, link_pairs.indices, dt):
-            i, j = map(int, link_pairs.indices[k])
+        for pair in link_pairs.candidates(points, speeds, radii, dt):
+            i, j = map(int, pair)
             if i in boxes or j in boxes:
                 a = boxes.get(j) or Fixed(points[j], radius=radii[j])
                 b = boxes.get(i) or Fixed(points[i], radius=radii[i])
@@ -1243,7 +1309,11 @@ def _integrate(
     jac = np.array([row[5] for row in rows], dtype=float).reshape(-1, 3, row_width)
     response = np.empty((len(rows), row_width, 3))
     jt = jac.transpose(0, 2, 1)
-    response[:, :n] = joint_inv @ jt[:, :n]
+    if c is not None and c.blocks and not fixtures:
+        for block in c.blocks:
+            response[:, block] = joint_inv[block, block] @ jt[:, block]
+    else:
+        response[:, :n] = joint_inv @ jt[:, :n]
     if sparse:
         # Unused slots have zero Jacobians. Assign distinct valid indices so
         # scattering a zero update never overwrites an active body's velocity.

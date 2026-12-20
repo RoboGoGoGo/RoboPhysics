@@ -1,7 +1,6 @@
 """Multiple URDF articulations in a single constrained dynamics solve."""
 
 from dataclasses import dataclass, replace
-from itertools import product
 
 import numpy as np
 
@@ -93,8 +92,7 @@ class Team:
                 label = r.sphere_names[i] if r.sphere_names else None
                 labels.append(f"{name}.{label or i}")
             self.probes[name] = range(np0, len(probes))
-            if collide:
-                pairs.extend(product(range(np0), self.probes[name]))
+
             for i, j in LinkPairs(r.spheres, mount.self_pairs).indices.tolist():
                 pairs.append((i + np0, j + np0))
         arm = Arm(
@@ -112,7 +110,12 @@ class Team:
             couplings=tuple(couplings),
             **{k: np.concatenate(v) for k, v in states.items()},
         )
-        self.pairs = LinkPairs(probes, pairs)
+        groups = (
+            np.repeat(np.arange(len(members)), [len(r) for r in self.probes.values()])
+            if collide
+            else None
+        )
+        self.pairs = LinkPairs(probes, pairs, groups=groups)
 
     def world_options(self):
         return dict(self.robot.world_options(), link_pairs=self.pairs, q=self.q, v=self.v)
