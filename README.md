@@ -122,6 +122,42 @@ python -m pip install "git+https://github.com/RoboGoGoGo/RoboPhysics.git@dcf013c
 
 ## Generate robot training data
 
+### New physics for each episode
+
+`simulate` builds a fresh model and runs two controls from one shared reset.
+Change `seed` to vary the start and dynamics. Use `reset=False` to hold
+poses fixed or `dynamics=False` to vary placement alone. The camera and
+lighting stay fixed. The two lanes differ by one command channel.
+
+```python
+from robophysics.diversity import TASKS, sample_task, simulate
+
+normal, alternative = simulate("curved_pick", seed=42)
+for run in (normal, alternative):
+    print(run["physics"]["trial"], run["frames"][-1]["success"])
+task = sample_task("door", seed=7)  # Complete configuration for robophysics.make
+```
+
+The [12 profiles](robophysics/diversity.py) vary payload position or initial
+joint angle and applicable mass, inertia, damping, friction, spring, seal,
+motor and bond properties. They are synthetic stress ranges. For example,
+the curved pickup offsets the sphere up to 1 mm and varies the rim tolerance.
+Each run keeps the sampled configuration under `physics.config`, each
+command on its resulting frame and all intervening contact impulses.
+Use `paired=False` for one lane. Goals are evaluated from the resulting
+states. Either control can fail or succeed.
+
+Across seeds 0–7 the [combined sweep](docs/physics-sweep.json) produced 96
+distinct starts across 12 tasks and 75 pairs with different terminal outcomes.
+The [fixed-start sweep](docs/dynamics-sweep.json) produced eight distinct
+default pose histories per task from one reset per task. Counts compare
+positions in metres and rotation entries rounded to six decimal places.
+These are simulation checks, not policy or hardware results. Reproduce
+with `python -m scripts.physics_sweep build/sweep.json --workers 4` and
+add `--mode dynamics` for the fixed-start experiment. Use fresh output paths.
+
+### Camera archives
+
 Run this command from an [editable checkout](#installation-options) with a new
 output filename. It records **64 episodes and 1,440 action transitions** across
 [eight manipulation tasks](#run-a-manipulation-episode).

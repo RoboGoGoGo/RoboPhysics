@@ -1,0 +1,99 @@
+{
+  "mode": "both",
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "tasks": {
+    "curved_pick": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 3,
+      "comparison_pass": 0,
+      "outcome_changed": 3
+    },
+    "vacuum_pick": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 3,
+      "comparison_pass": 0,
+      "outcome_changed": 3
+    },
+    "tripod_pick": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 8,
+      "comparison_pass": 0,
+      "outcome_changed": 8
+    },
+    "motor_lift": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 8,
+      "comparison_pass": 0,
+      "outcome_changed": 8
+    },
+    "jaw_center": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 8,
+      "comparison_pass": 1,
+      "outcome_changed": 7
+    },
+    "gripper": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 8,
+      "comparison_pass": 0,
+      "outcome_changed": 8
+    },
+    "soft_landing": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 6,
+      "comparison_pass": 0,
+      "outcome_changed": 6
+    },
+    "coil_lift": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 2,
+      "comparison_pass": 0,
+      "outcome_changed": 2
+    },
+    "snap_strip": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 8,
+      "comparison_pass": 0,
+      "outcome_changed": 8
+    },
+    "door": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 8,
+      "comparison_pass": 0,
+      "outcome_changed": 8
+    },
+    "drawer": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 8,
+      "comparison_pass": 0,
+      "outcome_changed": 8
+    },
+    "push": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 0,
+      "comparison_pass": 6,
+      "outcome_changed": 6
+    }
+  }
+}
