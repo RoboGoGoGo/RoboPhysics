@@ -342,3 +342,19 @@ smallest stable timestep across all materials. Unattached deformable
 surfaces can pass through one another. The shared solve supplies coupling
 through stitches, robot probes and the grid. It excludes general
 material-to-material collision, granular and bonded network models.
+
+### Colliding fragments and loose grains
+
+Set `particle_contacts=True` on `robophysics.bonded.BondedMaterial` or in a
+task network to enable contact among spherical nodes on CPU and CUDA. Supply
+`bonds=[]` for loose grains. Intact edges exclude that pair until fracture.
+After fracture the fragments can press and slide against each other without
+rebonding. The normal penalty uses contact_stiffness and contact_damping,
+and friction limits tangential drag. Inspect `material.particle_impulse`
+for net internal contact impulse per node in N s, before pin constraints.
+Robot pad forces and floor impulses stay separate.
+
+This model is for small groups with equal mass and radius. It allocates
+quadratic pair storage per world, checks a conservative worst-case timestep
+and uses translational particles without spin. It supports spherical robot
+probes and a plane. Use the separate grain solver for larger bulk studies.

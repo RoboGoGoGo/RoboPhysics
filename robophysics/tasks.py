@@ -195,7 +195,7 @@ def _model(model, dt):
                 "contact_stiffness",
                 "contact_damping",
             ],
-            ["friction", "yield_strain", "break_strain", "pinned"],
+            ["friction", "yield_strain", "break_strain", "pinned", "particle_contacts"],
         )
         opts["material"] = BondedMaterial(**model["network"])
     if "surfaces" in model:

@@ -28,20 +28,26 @@ class BondedMaterial:
     yield_strain: float = np.inf
     break_strain: float = np.inf
     pinned: tuple = ()
+    particle_contacts: bool = False
 
     def bind(self, dt, probes):
         nodes = np.asarray(self.points, dtype=float)
         ids = np.asarray(self.bonds)
+        if type(self.particle_contacts) is not bool:
+            raise ValueError("Expected a Boolean for particle_contacts")
+        if self.particle_contacts and ids.shape == (0,):
+            ids = np.empty((0, 2), dtype=int)
         if (
             nodes.ndim != 2
             or nodes.shape[1] != 3
             or not np.isfinite(nodes).all()
             or ids.ndim != 2
             or ids.shape[1] != 2
-            or not len(ids)
+            or not len(nodes)
+            or (not len(ids) and not self.particle_contacts)
             or ids.dtype.kind not in "iu"
-            or ids.min() < 0
-            or ids.max() >= len(nodes)
+            or ids.min(initial=0) < 0
+            or ids.max(initial=0) >= len(nodes)
             or len(np.unique(np.sort(ids, axis=1), axis=0)) != len(ids)
             or any(type(i) is not int or not 0 <= i < len(nodes) for i in self.pinned)
         ):
@@ -65,6 +71,10 @@ class BondedMaterial:
         degree = abs(incidence).sum(0).max()
         rate = 2 * degree * self.damping + len(probes) * self.contact_damping
         k = 2 * degree * self.stiffness + len(probes) * self.contact_stiffness
+        if self.particle_contacts:
+            # Conservative graph Laplacian bound for any contact subset.
+            k += len(nodes) * self.contact_stiffness
+            rate += len(nodes) * self.contact_damping
         if dt * (dt * k + 2 * rate) >= 4 * self.mass:
             raise ValueError("Reduce timestep for material stiffness and damping")
         fixed = np.zeros((len(nodes), 1), bool)
@@ -82,7 +92,15 @@ class BondedMaterial:
             "material.contact_impulse": np.zeros((len(probes), len(nodes), 3)),
             "material.floor_impulse": np.zeros_like(nodes),
         }
-        return _Network(self, incidence, initial, fixed), state
+        fallback = None
+        if self.particle_contacts:
+            # Antisymmetric normal even for coincident particle centres.
+            index = np.arange(len(nodes))
+            fallback = np.sign(index[:, None] - index[None, :])[..., None] * np.array(
+                [1.0, 0.0, 0.0]
+            )
+            state["material.particle_impulse"] = np.zeros_like(nodes)
+        return _Network(self, incidence, initial, fixed, fallback), state
 
 
 @dataclass(frozen=True)
@@ -91,9 +109,49 @@ class _Network:
     incidence: object
     initial: object
     fixed: object
+    fallback: object
 
     def on_device(self, array):
-        return _Network(self.spec, array(self.incidence), array(self.initial), array(self.fixed))
+        return _Network(
+            self.spec,
+            array(self.incidence),
+            array(self.initial),
+            array(self.fixed),
+            None if self.fallback is None else array(self.fallback),
+        )
+
+    def _particles(self, xp, p, v, active, dt):
+        """Equal and opposite normal and Coulomb forces on unbonded pairs."""
+        m = self.spec
+        delta = p[:, :, None] - p[:, None, :]
+        dist = xp.sqrt(dot(delta, delta))
+        normal = xp.where(
+            (dist > 1e-12)[..., None], delta / xp.clip(dist[..., None], 1e-12, None), self.fallback
+        )
+        touching = (dist < 2 * m.radius) & (abs(self.fallback[..., 0]) > 0)
+        if len(self.initial):
+            # The off-diagonal graph Laplacian is -1 for an intact edge.
+            laplacian = self.incidence.T @ (active[..., None] * self.incidence)
+            touching = touching & (laplacian >= 0)
+        rel = v[:, :, None] - v[:, None, :]
+        speed = dot(normal, rel)
+        pressure = xp.where(
+            touching,
+            xp.clip(
+                m.contact_stiffness * (2 * m.radius - dist) - m.contact_damping * speed, 0.0, None
+            ),
+            0.0,
+        )
+        tangent = rel - normal * speed[..., None]
+        # Limit total tangential drag by the larger endpoint degree to avoid
+        # velocity reversal when several neighbours slip at once.
+        degree = touching.sum(-1)
+        count = xp.maximum(degree[:, :, None], degree[:, None, :])
+        drag = xp.minimum(
+            m.friction * pressure / xp.sqrt(dot(tangent, tangent) + 1.0e-24),
+            0.5 * m.mass / dt / xp.clip(count, 1, None),
+        )
+        return (pressure[..., None] * normal - drag[..., None] * tangent).sum(2)
 
     def advance(self, xp, state, gravity, dt, floor, probes):
         """All inputs carry a leading lane dimension. Return generalized reaction."""
@@ -117,6 +175,11 @@ class _Network:
         force = xp.where(active, m.stiffness * elastic + m.damping * rate, 0.0)
         loss = 0.5 * m.stiffness * (intact * extension**2 - active * elastic**2)
         loads = state["material.force"] - self.incidence.T @ (force[..., None] * axis)
+        extra = {}
+        if m.particle_contacts:
+            particles = self._particles(xp, p, v, active, dt)
+            loads = loads + particles
+            extra["material.particle_impulse"] = dt * particles
         reactions, normals, impulses = [], [], []
         joint = 0.0
         for center, linear, angular, speed, spin, radius, mu in probes:
@@ -158,6 +221,7 @@ class _Network:
             velocity[..., :2] = tangent * scale[..., None]
         velocity = xp.where(self.fixed, 0.0, velocity)
         return joint, {
+            **extra,
             "material.position": p + dt * velocity,
             "material.velocity": velocity,
             "material.rest_length": rest,
