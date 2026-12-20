@@ -211,7 +211,9 @@ def _model(model, dt):
         table = opts.setdefault("surfaces", {})
         for entry in model["contact_pairs"]:
             _fields(
-                entry, ["sites", "friction"], ["kinetic", "transition", "restitution", "threshold"]
+                entry,
+                ["sites", "friction"],
+                ["kinetic", "transition", "restitution", "threshold", "rolling", "spinning"],
             )
             sites = entry["sites"]
             if not isinstance(sites, list) or len(sites) != 2:

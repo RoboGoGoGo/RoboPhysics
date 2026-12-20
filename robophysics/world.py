@@ -182,6 +182,12 @@ class World:
                     or not isinstance(value, ContactPair)
                 ):
                     raise ValueError("Expected Surface entries or ContactPair for known sites")
+                if value.resistance and not (
+                    pair[0].startswith("body.")
+                    and (pair[1] == "floor" or pair[1].startswith("fixed."))
+                    and bodies[int(pair[0].split(".")[1])].radius is not None
+                ):
+                    raise ValueError("Rolling and spinning require a sphere on a fixed surface")
         self._cups = tuple(cups)
         if any(
             not isinstance(c, SuctionCup)

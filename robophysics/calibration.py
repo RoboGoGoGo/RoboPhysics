@@ -90,6 +90,39 @@ def fit_surface(compression, rate, force, *, friction):
     return Surface(friction, k, d), rms
 
 
+def fit_resistance(time, speed, spin, *, radius, friction, gravity=9.81):
+    """Fit a level solid-sphere coast from horizontal speed and axial rad/s.
+
+    Use the unpowered, rolling-without-slip interval before either rate
+    reaches zero. Returns the contact pair and RMS residuals in m/s, rad/s.
+    """
+    t = np.asarray(time, dtype=float)
+    if (
+        t.ndim != 1
+        or len(t) < 3
+        or not np.isfinite(t).all()
+        or np.any(np.diff(t) <= 0)
+        or not (0 < radius < np.inf and 0 < gravity < np.inf)
+    ):
+        raise ValueError("Expected increasing timestamps, positive radius and gravity")
+    values = np.column_stack((_array(speed, t.shape), _array(spin, t.shape)))
+    if np.any(values * values[0] <= 0):
+        raise ValueError("Exclude stops and reversals")
+    rates = abs(values)
+    dt = t - t.mean()
+    slope = dt @ rates / (dt @ dt)
+    if np.any(slope > 0):
+        raise ValueError("Expected passive deceleration")
+    # Rolling effective mass is m + I/r². Spin acts on I alone.
+    roll, twirl = -slope * np.array([1.4, 0.4 * radius]) / gravity
+    if friction < (5 / 7) * roll:
+        raise ValueError("Insufficient traction for rolling without slip")
+    residual = rates - rates.mean(axis=0) - dt[:, None] * slope
+    return ContactPair(friction, rolling=float(roll), spinning=float(twirl)), np.sqrt(
+        np.mean(residual**2, axis=0)
+    )
+
+
 @dataclass(frozen=True)
 class Variation:
     """Uniform fractional half widths relative to the supplied nominal model."""
@@ -143,7 +176,7 @@ class Variation:
                     friction=s.friction * scale,
                     kinetic=None if s.kinetic is None else s.kinetic * scale,
                     **(
-                        {}
+                        {"rolling": s.rolling * scale, "spinning": s.spinning * scale}
                         if isinstance(s, ContactPair)
                         else {
                             "stiffness": s.stiffness * factors(self.stiffness),

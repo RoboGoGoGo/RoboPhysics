@@ -80,7 +80,7 @@ the torque equation avoids differentiating quantized speeds. The fit uses
 overlapping windows without reversals and estimates 0.16361 kg m²,
 3.24449 Nm, 0.02761 Nm s/rad and 0.07340 Nm respectively.
 
-The two other controllers provide separate evaluation records. Start each
+Three other controllers provide separate evaluation records. Start each
 nonoverlapping window at the measured state, integrate the rigid solver with
 trapezoid-averaged measured torque at the logged timestamps, then score the
 first endpoint at or beyond the horizon. No feedback within a window.
@@ -92,6 +92,38 @@ first endpoint at or beyond the horizon. No feedback within a window.
 | DDP | 50 ms | 119 | 0.00704 | 0.2087 |
 | DDP | 200 ms | 29 | 0.02697 | 0.2102 |
 
-These are short-horizon, unloaded results for one apparatus. The fitted
+The [full replay report](held-out-hinge.json) adds a third evaluation log,
+500 ms windows, bias and absolute-error percentiles. Reproduce it with
+`python benchmarks/measured_hinge.py`. The no-loss comparison removes
+damping and dry friction from the fitted model without refitting inertia.
+
+| Held-out log at 500 ms | Windows | Fitted angle RMS (rad) | No-loss angle RMS (rad) |
+|---|---:|---:|---:|
+| Direct collocation | 7 | 0.0666 | 0.1316 |
+| DDP | 11 | 0.0824 | 0.1569 |
+| Energy shaping | 39 | 0.9290 | 0.9587 |
+
+The energy-shaping error is large even with dissipation. Treat this
+as a failed transfer case. These are short-horizon, unloaded log replays. The fitted
 equivalent link has an arbitrary mass/COM split. This evidence cannot
 establish accuracy for a loaded manipulator, contacts or motor currents.
+
+## Sphere coast
+
+`ContactPair(friction=0.46, rolling=0.014, spinning=0.009)` illustrates
+dimensionless coefficients for a free sphere against the floor or a fixed
+shape. Set the pair by site name. Defaults are zero. After the linear
+contact solve, each normal impulse J supplies separate angular budgets
+of coefficient × radius × J. Each opposes its component of angular
+velocity and stops at zero. The split can leave one step of rolling slip.
+Wrench channels include both torques. Contact events report transverse
+rolling impulse as a world-space vector and axial spin as a scalar in N m s.
+
+For a level solid sphere coasting under gravity, call
+`pair, rms = fit_resistance(time, speed, spin, radius=r, friction=mu)`
+with seconds, horizontal m/s and signed axial rad/s. Use a straight,
+no-slip segment before either motion stops. Friction must be known
+separately. The slope of speed estimates rolling via the effective mass
+1.4 m and axial deceleration estimates spin via inertia 0.4 m r².
+These coefficients have synthetic checks at 2, 1 and 0.5 ms. The hinge
+records contain no sphere or gripper measurements.

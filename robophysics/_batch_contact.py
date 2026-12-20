@@ -32,6 +32,7 @@ class Contact:
     normal: object
     impulse: object
     spin_impulse: object = None
+    rolling_impulse: object = None
 
 
 @dataclass
@@ -121,6 +122,7 @@ class Contacts:
         if self.n:
             prepare_arm(self)
         self.surfaces = opts.get("surfaces", {})
+        self.resistance = {}
         self.pad = opts.get("pad_compliance")
         if self.pad is not None and not isinstance(self.pad, PadCompliance):
             raise ValueError("Expected PadCompliance")
@@ -518,12 +520,18 @@ class Contacts:
                 self.twists[len(rows)] = self._twist(tree, a, b, point, n, inverse)
             rows.append((jac, response, n, active, target, inv_n, inv_t, mu, softness, adhesion))
             if len(rows) > len(self.records):
+                resist = pair and pair.resistance
+                if resist:
+                    self.resistance[len(self.records)] = (int(a.name.split(".")[1]), pair)
                 self.records.append(
                     Contact(
                         a.name,
                         "floor" if b is None else b.name,
                         *(self.batch._copy(self.zero3) for _ in range(3)),
-                        self.batch._copy(self.batch._zero) if self.lever and pad else None,
+                        self.batch._copy(self.batch._zero)
+                        if (self.lever and pad) or resist
+                        else None,
+                        self.batch._copy(self.zero3) if resist else None,
                     )
                 )
             record = self.records[len(rows) - 1]
@@ -748,6 +756,17 @@ class Contacts:
         rows = self._constraints(x, tree, velocity, inverse)
         bilateral = self._bilateral(tree, x[None, "arm.q"]) if self.closures else ()
         velocity = self._solve(velocity, inverse, rows, bounds, bilateral)
+        for idx, (i, pair) in self.resistance.items():
+            record = self.records[idx]
+            start = self.base + 6 * i + 3
+            omega = velocity[:, start : start + 3]
+            inertia = self.shapes[i][1][..., 0]
+            roll, spin = pair.angular_impulses(
+                xp, omega, record.normal, record.impulse, self.world._bodies[i].radius, inertia
+            )
+            omega[:] = omega + (roll + spin[:, None] * record.normal) / inertia[..., None]
+            record.spin_impulse[:] = spin
+            record.rolling_impulse[:] = roll
         if n:
             y[None, "arm.v"] = velocity[:, :n]
             q = x[None, "arm.q"] + self.dt * velocity[:, :n]

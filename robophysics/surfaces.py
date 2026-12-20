@@ -42,11 +42,31 @@ class ContactPair:
     transition: float = 0.01
     restitution: float = 0.0
     threshold: float = 0.1
+    rolling: float = 0.0
+    spinning: float = 0.0
 
     def __post_init__(self):
         Surface(self.friction, kinetic=self.kinetic, transition=self.transition)
+        if not (0 <= self.rolling < np.inf and 0 <= self.spinning < np.inf):
+            raise ValueError("Expected finite nonnegative resistance coefficients")
         if not (0 <= self.restitution <= 1 and 0 <= self.threshold < np.inf):
             raise ValueError("Expected restitution in [0,1] and a nonnegative speed threshold")
+
+    @property
+    def resistance(self):
+        return bool(self.rolling or self.spinning)
+
+    def angular_impulses(self, xp, omega, normal, impulse, radius, inertia):
+        """Sphere on a fixed surface. Return transverse and axial impulses in N m s."""
+        axial = (omega * normal).sum(-1)
+        tangent = omega - axial[..., None] * normal
+        rate = xp.sqrt((tangent * tangent).sum(-1))
+        budget = xp.maximum((impulse * normal).sum(-1), axial * 0) * radius
+        # Each component can at most remove the corresponding angular momentum.
+        k = xp.minimum(inertia, self.rolling * budget / xp.where(rate > 0, rate, 1.0))
+        cap = self.spinning * budget
+        spin = xp.maximum(-cap, xp.minimum(cap, -inertia * axial))
+        return -k[..., None] * tangent, spin
 
 
 def pair_key(a, b):

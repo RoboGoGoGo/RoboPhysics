@@ -1,6 +1,8 @@
 """Separate identification and open-loop validation on DFKI hardware logs."""
 
 import hashlib
+import json
+from dataclasses import asdict, replace
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -15,6 +17,7 @@ SOURCE = (
     "results/control_method_"
 )
 DIGESTS = {
+    "energy_shaping": "e1844e56f87cf763bdecb3f6f7e5b622a9a3b2d71e907b48ed6148b0a059c209",
     "ilqr": "f678b8650c167b04476be244f1b2d807d3e0949c5d7b7fa58522164bdcad0afe",
     "direct_collocation": "c3f990980169815b93ab37078780e13803327dcb6fc9e019f2d261b988cdaf8f",
     "ddp": "14748fd189abae7b6392a016f2f0494b54bb2a8c014bc435a84b58dbecb2da35",
@@ -35,7 +38,7 @@ def trace(name):
     return np.loadtxt(path, delimiter=",", skiprows=1).T
 
 
-def replay(model, data, horizon):
+def replay(model, data, horizon, *, detailed=False):
     t, q, v, tau = data
     errors = []
     i = 0
@@ -56,12 +59,44 @@ def replay(model, data, horizon):
             )
         errors.append([pos[0] - q[end], vel[0] - v[end]])
         i = end
-    return len(errors), np.sqrt(np.mean(np.square(errors), axis=0))
+    if not errors:
+        raise ValueError("No complete evaluation windows")
+    rms = np.sqrt(np.mean(np.square(errors), axis=0))
+    if detailed:
+        return {
+            "windows": len(errors),
+            "rms": rms.tolist(),
+            "p95_absolute": np.quantile(np.abs(errors), 0.95, axis=0).tolist(),
+            "bias": np.mean(errors, axis=0).tolist(),
+        }
+    return len(errors), rms
+
+
+def evaluate():
+    fit = fit_hinge(*trace("ilqr"), window=20)
+    models = {"fitted": fit.model(), "no_losses": replace(fit, damping=0.0, friction=0.0).model()}
+    results = []
+    for name in ("direct_collocation", "ddp", "energy_shaping"):
+        data = trace(name)
+        for duration in (0.05, 0.2, 0.5):
+            results.append(
+                {
+                    "log": name,
+                    "horizon_s": duration,
+                    **{
+                        key: replay(model, data, duration, detailed=True)
+                        for key, model in models.items()
+                    },
+                }
+            )
+    return {
+        "fit_log": "ilqr",
+        "sha256": DIGESTS,
+        "fit": asdict(fit),
+        "units": ["rad", "rad/s"],
+        "evaluations": results,
+    }
 
 
 if __name__ == "__main__":
-    fit = fit_hinge(*trace("ilqr"), window=20)
-    print(fit)
-    for name in ("direct_collocation", "ddp"):
-        for duration in (0.05, 0.2):
-            print(name, duration, replay(fit.model(), trace(name), duration))
+    print(json.dumps(evaluate(), indent=2, allow_nan=False))

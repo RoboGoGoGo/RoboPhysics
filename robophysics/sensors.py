@@ -151,6 +151,11 @@ class Sensor:
 
 
 def _impacts(env):
+    for row in _wrench_impacts(env):
+        yield row[:-1]
+
+
+def _wrench_impacts(env):
     """Normalize signs so each record reports the impulse on the first site."""
     batch = isinstance(env, WorldBatch)
     model = env._world if batch else env
@@ -169,9 +174,17 @@ def _impacts(env):
             for i in range(len(model._spheres)):
                 impulse = impulses[..., i, j, :]
                 if batch or np.any(impulse):
-                    yield f"node.{j}", f"probe.{i}", p[..., j, :], n[..., i, j, :], impulse, 0.0
+                    yield (
+                        f"node.{j}",
+                        f"probe.{i}",
+                        p[..., j, :],
+                        n[..., i, j, :],
+                        impulse,
+                        0.0,
+                        None,
+                    )
             if np.isfinite(model._options.get("floor", -np.inf)) and (batch or np.any(ground[j])):
-                yield f"node.{j}", "floor", p[..., j, :], up, ground[..., j, :], 0.0
+                yield f"node.{j}", "floor", p[..., j, :], up, ground[..., j, :], 0.0, None
     for hit in env.contacts:
         if isinstance(env, WorldBatch):
             a, b = hit.receiver, hit.other
@@ -197,7 +210,7 @@ def _impacts(env):
             else:
                 b = "floor"
             spin = hit.spin_impulse
-        yield a, b, hit.point, hit.normal, hit.impulse, spin
+        yield a, b, hit.point, hit.normal, hit.impulse, spin, hit.rolling_impulse
 
 
 def contact_events(env, *, probe_names=None, lane=None):
@@ -225,10 +238,12 @@ def contact_events(env, *, probe_names=None, lane=None):
             if name is not None:
                 labels[f"probe.{i}"] = str(name)
     events = []
-    for a, b, point, normal, impulse, spin in _impacts(env):
+    for a, b, point, normal, impulse, spin, roll in _wrench_impacts(env):
         if batch:
             if not np.isscalar(spin):
                 spin = env._host(spin[lane])
+            if roll is not None:
+                roll = env._host(roll[lane])
             impulse = env._host(impulse[lane])
             if not impulse.any():
                 continue
@@ -244,6 +259,7 @@ def contact_events(env, *, probe_names=None, lane=None):
                 "normal": normal.tolist(),
                 "impulse_Ns": impulse.tolist(),
                 "spin_impulse_Nms": float(spin),
+                **({"rolling_impulse_Nms": roll.tolist()} if roll is not None else {}),
             }
         )
     return events
@@ -276,7 +292,7 @@ def _contact_reader(env, model, source):
 
     def read(state, contacts):
         value = zero
-        for a, b, p, n, impulse, spin in contacts:
+        for a, b, p, n, impulse, spin, roll in contacts:
             if target not in (a, b):
                 continue
             if isinstance(source, Touch):
@@ -291,6 +307,8 @@ def _contact_reader(env, model, source):
                     moment = moment + n * spin[..., None]
                 elif spin:
                     moment = moment + n * spin
+                if roll is not None:
+                    moment = moment + roll
                 wrench = xp.concatenate((impulse, moment), -1)
                 value = value + wrench if target == a else value - wrench
         return value / env.dt
@@ -394,7 +412,7 @@ class SensorSuite:
 
     def _measure(self, state, index):
         xp = self._xp
-        contacts = list(_impacts(self.env)) if self._contact else ()
+        contacts = list(_wrench_impacts(self.env)) if self._contact else ()
         values = {}
         for name, s in self._sensors.items():
             raw = self._read[name](state, contacts)

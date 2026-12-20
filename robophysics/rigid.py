@@ -214,6 +214,7 @@ class Impact:
     other_sphere: int | None = None  # Opposite robot probe for a self contact
     fixture: int | None = None  # Moving fixture receiving the opposite impulse
     other_fixture: int | None = None  # Fixture receiving impulse for a moving pair
+    rolling_impulse: np.ndarray | None = None
 
 
 @njit(cache=True)
@@ -730,6 +731,7 @@ def _integrate(
     row_width = n + 6 * min(2, count)
     sparse = width > row_width
     rows = []
+    resistance = {}
 
     def add(
         index,
@@ -839,6 +841,14 @@ def _integrate(
                         relative += J[:, a : a + 6] @ velocity[b : b + 6]
             tangential = relative - normal * (normal @ relative)
             pair = surfaces.get(pair_key(first, second)) if first != second else None
+            if pair and pair.resistance:
+                if (
+                    receiver is None
+                    or bodies[receiver].radius is None
+                    or not (first == "floor" or first.startswith("fixed."))
+                ):
+                    raise ValueError("Resistance requires a sphere on a fixed surface")
+                resistance[len(rows)] = pair
             mu, layer = surface_response(
                 surfaces,
                 first,
@@ -1320,6 +1330,19 @@ def _integrate(
         if previous_contacts
         else np.zeros((len(rows), 3)),
     )
+    axial = lever * spin
+    rolling = {}
+    for idx, pair in resistance.items():
+        i = rows[idx][7]
+        body = bodies[i]
+        normal = rows[idx][2]
+        omega = velocity[n + 6 * i + 3 : n + 6 * i + 6]
+        roll, twirl = pair.angular_impulses(
+            np, omega, normal, impulses[idx], body.radius, body.inertia[0]
+        )
+        omega += (roll + twirl * normal) / body.inertia[0]
+        rolling[idx] = roll
+        axial[idx] += twirl
     if len(goals) and np.any(abs(bilateral @ velocity[:robot_n] - goals) > 1e-6):
         raise FloatingPointError("Unresolved robot constraint. Check anchors, limits or iterations")
     if not np.isfinite(velocity).all():
@@ -1348,13 +1371,14 @@ def _integrate(
             row[6] and row[10] is None and row[11] is None and row[12] is None,
             row[7],
             row[8],
-            lever * moment,
+            moment,
             row[10],
             row[11],
             row[12],
             row[13],
+            rolling.get(i),
         )
-        for row, p, moment in zip(rows, impulses, spin, strict=True)
+        for i, (row, p, moment) in enumerate(zip(rows, impulses, axial, strict=True))
         if row[2] @ p > 0 or (row[14] and np.any(p))
     ]
     return q + dt * velocity[:robot_n], velocity[:robot_n], impacts

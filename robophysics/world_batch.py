@@ -264,6 +264,7 @@ class WorldBatch:
                 self._copy(r.normal),
                 self._copy(r.impulse),
                 None if r.spin_impulse is None else self._copy(r.spin_impulse),
+                None if r.rolling_impulse is None else self._copy(r.rolling_impulse),
             )
             for r in self._contact.records
         )
@@ -275,6 +276,8 @@ class WorldBatch:
             for record in self._contact.records:
                 if record.spin_impulse is not None:
                     record.spin_impulse[selection] = 0.0
+                if record.rolling_impulse is not None:
+                    record.rolling_impulse[selection] = 0.0
                 for field in (record.point, record.normal, record.impulse):
                     field[selection] = 0.0
 
@@ -425,6 +428,8 @@ class WorldBatch:
                     r.point[:], r.normal[:], r.impulse[:] = old.point, old.normal, old.impulse
                     if old.spin_impulse is not None:
                         r.spin_impulse[:] = old.spin_impulse
+                    if old.rolling_impulse is not None:
+                        r.rolling_impulse[:] = old.rolling_impulse
 
     def step(self, actions=None, *, steps=1, contact_log=None):
         """Optionally append a list of per-lane contact events for each physics tick."""
