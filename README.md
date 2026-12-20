@@ -1225,3 +1225,10 @@ camera-to-world pose with axes right, down and forward. Omit the parent for a
 fixed world view. `camera_ticks(steps, control_hz, camera_hz)` from the same
 module returns the nearest simulation ticks, including reset and the final
 state. Use the actual tick divided by the control rate for each timestamp.
+
+For an instantaneous 2D LiDAR scan call
+`robophysics.lidar.scan(scene, sensor_to_world, beams=360)` on a StaticScene
+of the current surroundings. Exclude the sensor carrier. Beam zero points
+along sensor +X and positive angles turn towards +Y. Missing ranges are
+positive infinity. The second return contains evaluation-only shape indices
+with −1 for misses. A surface inside the minimum range blocks farther hits.
