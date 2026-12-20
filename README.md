@@ -20,6 +20,8 @@ The core runs headlessly with Python 3.10+ and NumPy.
 
 **Terrain and disturbances** · [Record a 12-axis dog on rough ground, slopes or steps](docs/robotics-readiness.md#terrain-trials). [Vary physical parameters across CUDA worlds](docs/cuda.md#vary-physics-within-a-batch) and replay matched control pairs.
 
+**Mixed materials** · [Press a cloth-covered elastic pad](docs/deformable-materials.md#shared-material-steps) and record the actuator, textile and seam loads. [Fit rolling and spinning resistance](docs/calibration.md#sphere-coast) and inspect held-out hardware errors.
+
 ## Video gallery
 
 [**Watch all ten simulations in 45 seconds**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/robophysics.mp4) · [Render them locally](#render-the-videos)

@@ -379,6 +379,38 @@ class SoftBody:
         liquid advances once. liquid_impulses records its load on each node,
         including pinned nodes. Place water outside the solid at reset.
         """
+        from ._wet_sheet import integrate
+
+        stage = self._stages(
+            dt,
+            gravity=gravity,
+            forces=forces,
+            floor=floor,
+            iterations=iterations,
+            liquid=liquid,
+            tank_origin=tank_origin,
+            _constraints=_constraints,
+            friction=friction,
+            planes=planes,
+        )
+        integrate([stage], dt, gravity, liquid, tank_origin, _constraints, iterations)
+        return self.reaction.copy()
+
+    def _stages(
+        self,
+        dt,
+        *,
+        gravity,
+        iterations,
+        liquid,
+        tank_origin,
+        _constraints,
+        forces=None,
+        floor=-np.inf,
+        friction=0.5,
+        planes=(),
+    ):
+        # Stage the optional wet boundary, then yield after each dry projection.
         if (
             not 0 < dt <= self.max_dt
             or not floor < np.inf
@@ -397,21 +429,19 @@ class SoftBody:
         g = _array(gravity, (3,))
         free = self.v + dt * (g + force / self.mass[:, None])
         if liquid is not None:
-            from ._wet_sheet import exchange
+            from ._wet_sheet import Surface
 
             velocity = free.copy()
             ids = self.pinned
             velocity[ids] = (self.targets[ids] - self.x[ids]) / dt
-            wet, reaction = exchange(
-                liquid,
-                dt,
-                g,
-                _array(tank_origin, (3,)),
-                _constraints,
-                self.x,
+            wet = np.zeros_like(self.x)
+            yield Surface(
+                self.x - _array(tank_origin, (3,)),
                 self.surface[0],
                 velocity,
                 np.where(ids, 0.0, 1 / self.mass),
+                None,
+                wet,
             )
             # Include the fluid load even on driven vertices. Their supports
             # supply the opposite impulse when imposing the prescribed motion.
@@ -432,7 +462,7 @@ class SoftBody:
             if np.isfinite(floor):
                 plane_impulses = -(self.mass[~ids] @ (v - free)[~ids])[None]
         else:
-            x, plane_impulses = self._resolve(
+            x, plane_impulses = yield from self._resolve(
                 dt, free, planes, floor, friction, iterations, _constraints
             )
             v = (x - self.x) / dt
@@ -443,14 +473,12 @@ class SoftBody:
         if self.branches:
             self._history_update(F, next_F, dt)
         if liquid is not None:
-            liquid._commit(reaction, np.empty((0, 6)))
             self.liquid_impulses[:] = wet
         else:
             self.liquid_impulses.fill(0)
         self.plane_impulses = plane_impulses
         self.reaction[:] = self.mass[:, None] * (v - free)
         self.x[:], self.v[:] = x, v
-        return self.reaction.copy()
 
     def _resolve(self, dt, free, planes, floor, friction, iterations, constraints):
         x = self.x + dt * free
@@ -460,6 +488,7 @@ class SoftBody:
         if constraints is not None:
             w = np.where(self.pinned, 0.0, 1 / self.mass)
             constraints.prepare_surface(self.x, self.surface[0], x, w)
+            yield x, w
         if np.isfinite(floor):
             planes += (Plane((0, 0, floor), (0, 0, 1), friction=friction),)
         if planes:
@@ -473,6 +502,7 @@ class SoftBody:
                 constraints.solve(x)
             if planes:
                 _resolve_planes(self.x, x, self.pinned, points, normals, motion, mu, corrections)
+            yield None
         impulses = (
             -np.einsum("i,pij->pj", self.mass, corrections) / dt if planes else np.empty((0, 3))
         )

@@ -444,9 +444,12 @@ class Liquid:
             raise ValueError("Invalid timestep or gravity")
         data = np.empty((len(boundaries), 7))
         peak = np.linalg.norm(self.v, axis=1).max()
-        if membrane is not None:
-            speed = np.linalg.norm(membrane.velocity, axis=1).max()
-            if not np.isfinite(speed) or not np.isfinite(membrane.x).all():
+        surfaces = (
+            [] if membrane is None else membrane if isinstance(membrane, list) else [membrane]
+        )
+        for surface in surfaces:
+            speed = np.linalg.norm(surface.velocity, axis=1).max()
+            if not np.isfinite(speed) or not np.isfinite(surface.x).all():
                 raise ValueError("Invalid membrane state")
             peak = max(peak, speed)
         if solids is not None and len(solids.radii):
@@ -473,7 +476,7 @@ class Liquid:
             raise ValueError("Acoustic or viscous timestep limit exceeded")
         self._grid.fill(0.0)
         offsets = None
-        if membrane is not None and membrane.thickness is not None:
+        if any(surface.thickness is not None for surface in surfaces):
             offsets = np.zeros((*self._grid.shape[:3], 3))
         retain = np.exp(-dt / self.residual_time) if self.residual_time else 0.0
         initial = None
@@ -499,10 +502,14 @@ class Liquid:
         if offsets is not None:
             from ._wet_sheet import project
 
-            project(self._grid, self.dx, membrane, offsets)
+            for surface in surfaces:
+                if surface.thickness is not None:
+                    project(self._grid, self.dx, surface, offsets)
         if retain:
             _subtract_initial(self._grid, initial, retain)
-        if membrane is not None and membrane.thickness is None:
+        for surface in surfaces:
+            if surface.thickness is not None:
+                continue
             from ._wet_elastic import project_solid
 
             project_solid(
@@ -514,7 +521,7 @@ class Liquid:
                 self.x,
                 self.v,
                 retain,
-                membrane,
+                surface,
             )
         peak = _gather(
             self._grid,

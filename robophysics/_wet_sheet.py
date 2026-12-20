@@ -17,16 +17,47 @@ class Surface(NamedTuple):
     impulse: np.ndarray
 
 
-def exchange(
-    liquid, dt, gravity, origin, constraints, x, faces, velocity, inverse, *, thickness=None
-):
-    """Stage a fluid update. A sheet has a thickness and can be wet on either side."""
-    surface = Surface(x - origin, faces, velocity, inverse, thickness, np.zeros_like(x))
-    if constraints is None:
-        reaction = liquid._advance(dt, gravity, (), np.empty((0, 0)), membrane=surface)
-    else:
-        reaction = constraints.liquid_impulses(liquid, dt, origin, membrane=surface)
-    return surface.impulse, reaction
+def integrate(stages, dt, gravity, liquid, tank_origin, constraints, iterations, seams=()):
+    """One fluid transfer, followed by interleaved constraint projections."""
+    if liquid is not None:
+        from .arm import _array
+
+        origin = _array(tank_origin, (3,))
+        surfaces = [next(stage) for stage in stages]
+        if constraints is None:
+            reaction = liquid._advance(dt, gravity, (), np.empty((0, 0)), membrane=surfaces)
+        else:
+            reaction = constraints.liquid_impulses(liquid, dt, origin, membrane=surfaces)
+    impulses = np.zeros((len(seams), 3))
+    if constraints is not None:
+        # Prepare all manifolds from the same pre-contact robot state.
+        predicted = [next(stage) for stage in stages]
+        for _ in range(iterations):
+            for stage in stages:
+                next(stage)
+            for k, (a, i, b, j, compliance) in enumerate(seams):
+                x, w = predicted[a]
+                y, u = predicted[b]
+                alpha = compliance / dt**2
+                delta = (y[j] - x[i] - alpha * impulses[k]) / (w[i] + u[j] + alpha)
+                x[i] += w[i] * delta
+                y[j] -= u[j] * delta
+                impulses[k] += delta
+        bounds = constraints.bounds
+        dq = constraints.dq
+        if not np.isfinite(dq).all() or (
+            bounds is not None
+            and (np.any(dq < bounds[:, 0] - 1e-10) or np.any(dq > bounds[:, 1] + 1e-10))
+        ):
+            raise FloatingPointError("Unresolved material contact joint limits")
+    # Resume each generator to check the final deformation and publish its state.
+    for stage in stages:
+        for _ in stage:
+            if constraints is not None:
+                raise RuntimeError("Mismatched material iteration count")
+    if liquid is not None:
+        liquid._commit(reaction, np.empty((0, 6)))
+    return impulses / dt
 
 
 @njit(cache=True)

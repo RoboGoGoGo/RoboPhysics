@@ -303,3 +303,42 @@ self-contact, continuous collision detection and finite-size payload
 contact. Start with separated surfaces and resolve fast motion with small
 steps. [Tests](../tests/test_cable.py) cover support reactions, bending,
 guide impulses, floor friction and temporal refinement.
+
+## Shared material steps
+
+```sh
+python benchmarks/covered_pad.py build/press.csv
+```
+
+The [example](../benchmarks/covered_pad.py) drives a URDF probe into
+a textile skin attached to a soft pad by 25 vertex stitches. The 500
+steps at 0.1 ms produced 1.014 N peak contact load. Columns separate
+probe load on each surface, maximum seam load and attachment gap.
+The textile carried the direct probe load and transferred it to the pad.
+
+```python
+from robophysics.contact import Stitch
+
+q, v, contacts = robot.step_materials(
+    q, v, effort, dt, {"film": film, "pad": pad},
+    stitches=[Stitch("film", 0, "pad", 12, compliance=1e-5)],
+    options={"pad": {"floor": 0.0}},
+    liquid=water, tank_origin=(0, 0, 0), iterations=16,
+)
+```
+
+Choose initially coincident vertices. Zero compliance constrains them
+together. Positive values in m/N allow stretch. Attachment impulses in
+N s on the first endpoints are in contacts.stitch_impulses, in input
+order. Each contacts[name] contains dry probe impulses on that material.
+The optional shared particle grid advances once, exchanging momentum with
+the robot, sheets and elastic solids before the dry solve. Inspect
+water.boundary_impulses and each material's liquid_impulses separately.
+All dry contact rows share one robot motion and joint friction budget.
+A failed mixed step leaves the material and liquid states unchanged.
+
+This CPU path requires independent joints and spherical probes. Use the
+smallest stable timestep across all materials. Unattached deformable
+surfaces can pass through one another. The shared solve supplies coupling
+through stitches, robot probes and the grid. It excludes general
+material-to-material collision, granular and bonded network models.

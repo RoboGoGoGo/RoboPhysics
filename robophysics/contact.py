@@ -418,6 +418,158 @@ def _result(q, constraints, dt):
     return q + constraints.dq, constraints.dq / dt, contacts
 
 
+@dataclass(frozen=True)
+class Stitch:
+    """Coincident material vertices. Compliance in m/N, zero for a rigid seam."""
+
+    first: str
+    i: int
+    second: str
+    j: int
+    compliance: float = 0.0
+
+    def _bind(self, materials):
+        if self.first == self.second or not 0 <= self.compliance < np.inf:
+            raise ValueError("Expected distinct stitched materials and nonnegative compliance")
+        free = False
+        for name, index in ((self.first, self.i), (self.second, self.j)):
+            if (
+                name not in materials
+                or type(index) is not int
+                or not 0 <= index < len(materials[name].x)
+            ):
+                raise ValueError("Invalid stitch vertex")
+            free |= not materials[name].pinned[index]
+        if not free:
+            raise ValueError("A stitch needs a movable endpoint")
+        keys = list(materials)
+        return keys.index(self.first), self.i, keys.index(self.second), self.j, self.compliance
+
+
+class MaterialContacts(dict):
+    """Per-material dry contacts and ordered seam impulses on first endpoints in N s."""
+
+    def __init__(self, contacts, stitch_impulses):
+        super().__init__(contacts)
+        self.stitch_impulses = stitch_impulses
+
+
+def step_materials(
+    arm,
+    q,
+    v,
+    effort,
+    dt,
+    materials,
+    spheres,
+    *,
+    iterations=12,
+    liquid=None,
+    tank_origin=(0.0, 0.0, 0.0),
+    limits=None,
+    frictionloss=None,
+    options=None,
+    stitches=(),
+):
+    """Advance named sheets and soft solids with one robot and optional shared liquid.
+
+    Returns q, v and dry contacts keyed by material. Read wet impulses from
+    liquid.boundary_impulses and each material.liquid_impulses. Surfaces
+    interact through the robot, shared grid and optional stitches. Direct surface collisions are excluded.
+    """
+    from copy import copy
+
+    from ._wet_sheet import integrate
+    from .elastic import SoftBody
+    from .liquid import Liquid
+    from .sheet import Sheet
+
+    if (
+        not isinstance(materials, dict)
+        or not materials
+        or len({id(m) for m in materials.values()}) != len(materials)
+    ):
+        raise ValueError("Expected distinct named materials")
+    options = {} if options is None else options
+    if (
+        not isinstance(options, dict)
+        or options.keys() - materials.keys()
+        or (liquid is not None and not isinstance(liquid, Liquid))
+    ):
+        raise ValueError("Expected per-material options and an optional Liquid")
+    if liquid is not None and not all(a.flags.writeable for a in liquid._state()):
+        raise ValueError("Expected writable liquid state")
+    q, shared = _prepare_step(arm, q, v, effort, dt, spheres, limits, frictionloss)
+    stages = []
+    groups = {}
+    pending = []
+    for name, model in materials.items():
+        if (
+            not isinstance(name, str)
+            or not name.isidentifier()
+            or not isinstance(model, (Sheet, SoftBody))
+        ):
+            raise ValueError("Expected named sheets or soft solids")
+        solid = isinstance(model, SoftBody)
+        allowed = {"forces", "floor"}
+        if solid:
+            allowed.update(("planes", "friction"))
+        opts = options.get(name, {})
+        if not isinstance(opts, dict) or opts.keys() - allowed:
+            raise ValueError(f"Invalid material settings for {name}")
+        # Stage writable history only. Preserve immutable topology and user views.
+        work = copy(model)
+        fields = ("x", "v", "liquid_impulses") + (
+            ("reaction", "relaxed_strain")
+            if solid
+            else ("_edge_force", "_hinge_force", "rest_angles")
+        )
+        for field in fields:
+            value = getattr(model, field)
+            if not value.flags.writeable:
+                raise ValueError("Expected writable material state")
+            setattr(work, field, value.copy())
+        pending.append((model, work, fields))
+        # A separate manifold per surface shares the same dq and dry impulses.
+        constraints = copy(shared)
+        constraints.rows = []
+        groups[name] = constraints
+        stages.append(
+            work._stages(
+                dt,
+                gravity=arm.gravity,
+                iterations=iterations,
+                liquid=liquid,
+                tank_origin=tank_origin,
+                _constraints=constraints,
+                **opts,
+            )
+        )
+    seams = []
+    used = set()
+    for stitch in stitches:
+        if not isinstance(stitch, Stitch):
+            raise ValueError("Expected Stitch attachments")
+        bound = stitch._bind(materials)
+        key = frozenset((bound[:2], bound[2:4]))
+        if key in used:
+            raise ValueError("Duplicate stitch")
+        used.add(key)
+        seams.append(bound)
+    loads = integrate(stages, dt, arm.gravity, liquid, tank_origin, shared, iterations, seams)
+    for model, work, fields in pending:
+        for field in fields:
+            getattr(model, field)[:] = getattr(work, field)
+        if isinstance(model, SoftBody):
+            model.dissipated = work.dissipated
+            model.plane_impulses = work.plane_impulses
+    return (
+        q + shared.dq,
+        shared.dq / dt,
+        MaterialContacts({name: _result(q, group, dt)[2] for name, group in groups.items()}, loads),
+    )
+
+
 def step_elastic(
     arm,
     q,

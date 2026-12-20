@@ -216,6 +216,35 @@ class Sheet:
         _constraints=None,
     ):
         """Advance one step. A supplied fluid advances once alongside the sheet."""
+        from ._wet_sheet import integrate
+
+        stage = self._stages(
+            dt,
+            gravity=gravity,
+            forces=forces,
+            floor=floor,
+            iterations=iterations,
+            liquid=liquid,
+            tank_origin=tank_origin,
+            _constraints=_constraints,
+            fluid=fluid,
+        )
+        integrate([stage], dt, gravity, liquid, tank_origin, _constraints, iterations)
+
+    def _stages(
+        self,
+        dt,
+        *,
+        gravity,
+        iterations,
+        liquid,
+        tank_origin,
+        _constraints,
+        forces=None,
+        floor=-np.inf,
+        fluid=None,
+    ):
+        # Stage the optional wet boundary, then yield after each dry projection.
         g = np.asarray(gravity, dtype=float)
         if (
             not np.isfinite(dt)
@@ -239,15 +268,14 @@ class Sheet:
             raise ValueError("Invalid pin target")
         v[self.pinned] = (self.targets[self.pinned] - self.x[self.pinned]) / dt
         if liquid is not None:
-            from ._wet_sheet import exchange
+            from ._wet_sheet import Surface
             from .arm import _array
 
             if fluid is not None:
                 raise ValueError("Choose either particle liquid or ambient fluid exchange")
             origin = _array(tank_origin, (3,))
-            wet, reaction = exchange(
-                liquid, dt, g, origin, _constraints, self.x, self.faces, v, w, thickness=m.thickness
-            )
+            wet = np.zeros_like(self.x)
+            yield Surface(self.x - origin, self.faces, v, w, m.thickness, wet)
         if fluid is not None:
             area, normals = _geometry(self.x, self.faces)
             centers = self.x[self.faces].mean(axis=1)
@@ -266,6 +294,7 @@ class Sheet:
             _predict_forces(x, w, self.edges, self.hinges, le, lh)
         if _constraints is not None:
             _constraints.prepare(self, x, w)
+            yield x, w
         rows = None
         passes = iterations if _constraints is None and self._features is None else 1
         for _ in range(iterations // passes):
@@ -289,6 +318,7 @@ class Sheet:
                 if rows is None:
                     rows = _self_contact.contacts(self.x, x, *self._features, m.thickness)
                 _self_contact.project(self.x, x, w, m.thickness, self._self_friction, *rows)
+            yield None
         if not np.all(np.isfinite(x)):
             raise FloatingPointError("Non-finite sheet state")
         if np.isfinite(m.yield_angle):
@@ -302,6 +332,5 @@ class Sheet:
         self.x[:] = x
         if liquid is not None:
             self.liquid_impulses[:] = wet
-            liquid._commit(reaction, np.empty((0, 6)))
         else:
             self.liquid_impulses.fill(0.0)

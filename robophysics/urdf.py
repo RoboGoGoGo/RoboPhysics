@@ -194,6 +194,26 @@ class Robot(Articulation):
             raise ValueError("State exceeds position and velocity bounds")
         return q, effort, np.column_stack((lower, upper))
 
+    def step_materials(self, q, v, effort, dt, materials, **options):
+        """Advance a named set of deformables with this robot in a shared solve."""
+        from .contact import step_materials
+
+        if self.couplings or any(s.radius is None for s in self.spheres):
+            raise ValueError("Material coupling requires independent joints and spherical probes")
+        q, effort, limits = self._inputs(q, effort, dt)
+        return step_materials(
+            self.arm,
+            q,
+            v,
+            effort,
+            dt,
+            materials,
+            self.spheres,
+            limits=limits,
+            frictionloss=self.frictionloss,
+            **options,
+        )
+
     def step_material(self, q, v, effort, dt, material, **options):
         """Step a sheet, elastic body or liquid in place using the imported robot."""
         from .contact import step, step_elastic, step_liquid
