@@ -142,12 +142,10 @@ class BatchTests(unittest.TestCase):
                 batch.step({"thermalmass.0.power": action})
         self.assertEqual(before, batch.state_dict())
 
-    def test_reject_unsupported_models(self):
-        for w in (
-            World(Machine(Circuit(Battery(1, 10, 1), Resistor("+", "a", 1))), dt=0.01),
-        ):
-            with self.assertRaises(ValueError):
-                WorldBatch(w, 3)
+    def test_reject_unsupported_circuit(self):
+        world = World(Machine(Circuit(Battery(1, 10, 1), Resistor("+", "a", 1))), dt=0.01)
+        with self.assertRaises(ValueError):
+            WorldBatch(world, 3)
 
     @unittest.skipUnless(find_spec("torch"), "requires CUDA extra")
     def test_cuda_equivalence(self):

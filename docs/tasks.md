@@ -7,6 +7,41 @@ You can also [open a door, push a drawer or squeeze a ball](../README.md#run-a-m
 Each JSON file defines a task. Its `kwargs.scene` either describes a physical
 model or selects a packaged experiment. Both run directly in Python.
 
+## Record matched robot episodes
+
+Run `python -m scripts.record_robot_trials build/robot-trials.zip` from a
+checkout. Choose a new output file for each run. The archive includes
+vacuum pickup, coupled jaw centering, a motorized lift and a compliant
+landing. The two trials in each task share a reset and differ on one
+control channel. The task JSON preserves the instruction, physical
+model, camera calibration, action bounds, units and state names.
+
+```python
+from io import BytesIO
+from zipfile import ZipFile
+import numpy as np
+
+with ZipFile("build/robot-trials.zip") as archive:
+    with np.load(BytesIO(archive.read("vacuum_pick/default.npz")), allow_pickle=False) as episode:
+        images = episode["rgb"][:-1]
+        actions = episode["action"]
+        next_state = episode["state"][1:]
+        print(images.shape, actions.shape, next_state.shape)
+```
+
+The camera sees physical geometry. Studio also offers illustrative
+housings. Each archive has N actions and N+1 observations, including
+reset. At index t the policy sees the image and state before action t.
+The reward and success flag at t correspond to the resulting frame at
+t+1. Use `time_s` to align the frames and contact lists. Contacts cover
+only the last physics tick of each control interval. Zero axial depth
+and instance ID zero denote the background.
+
+These are demonstration and comparison episodes. Keep paired runs in
+the same split to avoid evaluating on a familiar reset. Vary the
+physical model and initial conditions before using these tasks to
+evaluate generalization.
+
 The [spring button](../robophysics/tasks_data/button.json) puts a spherical
 probe against an 18 mm plunger. Compare `record("button")` from
 `robophysics.viewer` with `record("button", [[0.4]] * 40)` and
