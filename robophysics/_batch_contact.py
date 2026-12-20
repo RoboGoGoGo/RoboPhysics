@@ -11,7 +11,7 @@ from ._batch_solids import pairs as solid_pairs
 from .arm import _array
 from .contact import LinkBox, Sphere
 from .link_geometry import LinkMesh
-from .mechanisms import JointCoupling
+from .mechanisms import DistanceClosure, JointCoupling, advance_root
 from .rigid import LinkPairs, PadCompliance
 from .scene import Fixed, StaticScene
 from .surfaces import response as surface_response
@@ -402,6 +402,15 @@ class Contacts:
             else:
                 a, ja = anchor(c.first, data[0])
                 b, jb = anchor(c.second, data[1])
+                if isinstance(c, DistanceClosure):
+                    length = self.xp.sqrt(dot(a - b, a - b))
+                    self.batch._bad |= length < 1e-12
+                    axis = (a - b) / self.xp.where(length > 0, length, 1.0)[:, None]
+                    yield (
+                        mv((ja - jb).swapaxes(-1, -2), axis),
+                        (c.length - length) * (c.stabilization / self.dt),
+                    )
+                    continue
                 for i in range(3):
                     yield ja[:, i] - jb[:, i], (b[:, i] - a[:, i]) * (c.stabilization / self.dt)
 
@@ -414,6 +423,8 @@ class Contacts:
         equations = []
         for row, target in bilateral:
             response = mv(inverse[:, :, : self.n], row)
+            for prior, _, direction in equations:
+                response = response - direction * dot(prior, response[:, : self.n])[:, None]
             k = dot(row, response[:, : self.n])
             equations.append((row, target, response / xp.where(k > 1e-14, k, np.inf)[:, None]))
         # A row inactive in every CPU lane cannot change during this solve.
@@ -530,6 +541,11 @@ class Contacts:
             if self.speed is not None:
                 for j in range(n):
                     self.batch._bad |= abs(velocity[:, j]) > float(self.speed[j]) + 1e-9
+            if self.world._free_root:
+                y[None, "arm.base_rotation"] = advance_root(
+                    xp, self.identity, x[None, "arm.base_rotation"], velocity, self.dt
+                )
+                q[:, 3:6] = 0
             y[None, "arm.q"] = q
         for i, b in enumerate(self.world._bodies):
             start = self.base + 6 * i

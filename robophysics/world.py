@@ -33,7 +33,7 @@ from .functional import (
     Valve,
     Vent,
 )
-from .mechanisms import JointCoupling, validate
+from .mechanisms import JointCoupling, advance_root, mounted_arm, validate
 from .rigid import Body
 from .surfaces import SuctionCup, Surface
 
@@ -139,6 +139,7 @@ class World:
         effort_limits=None,
         joint_drive=None,
         motor=None,
+        free_root=False,
         cups=(),
         aliases=None,
         **options,
@@ -207,6 +208,25 @@ class World:
             raise ValueError(f"Unsupported world options: {options.keys() - allowed}")
         if options and not (arm is not None or bodies or machine.fixtures):
             raise ValueError("Rigid options require a rigid system")
+        self._free_root = free_root
+        if free_root:
+            if (
+                arm is None
+                or len(arm.mass) < 7
+                or not np.array_equal(arm.joint[1:7], np.arange(6))
+                or not np.array_equal(arm.parent[1:7], np.arange(6))
+                or not np.array_equal(arm.slide[:6], [True] * 3 + [False] * 3)
+                or not np.array_equal(arm.axis[:6], np.vstack((np.eye(3), np.eye(3)[::-1])))
+                or np.any(arm.offset[1:7])
+                or np.any(arm.rotation[1:7] != np.eye(3))
+                or np.any(arm.mass[1:7])
+                or np.any(arm.armature[:6])
+                or any(
+                    isinstance(c, JointCoupling) and min(c.driver, c.follower) < 6
+                    for c in options.get("constraints", ())
+                )
+            ):
+                raise ValueError("Expected mobile URDF root coordinates")
         self._dt = float(dt)
         self._machine, self._bodies, self._arm, self._spheres, self._options, names = deepcopy(
             (machine, bodies, arm, spheres, options, {} if aliases is None else aliases)
@@ -273,6 +293,9 @@ class World:
                 self._extra[key] = np.zeros((len(bodies), 3))
                 self._actions.add(key)
         model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
+        if self._free_root:
+            model = (*model, "free_root")
+            self._extra["arm.base_rotation"] = np.eye(3)
         if self._motor is not None:
             model = (*model, self._motor)
         if self._cups:
@@ -422,10 +445,24 @@ class World:
             raise ValueError(f"Out of range: {key}")
         return value
 
+    def _root_effort(self, mass, bias, origins, rotations):
+        # Cancel the moving Euler axes' acceleration at the chart origin.
+        # Rates now integrate body angular velocity throughout the step.
+        z, y, x = self._extra["arm.v"][3:6]
+        return self._extra["arm.effort"] + mass[:, 3:6] @ np.array([-y * x, z * x, -z * y])
+
     def _validate(self, state):
         if not isinstance(state, dict) or state.keys() != self._fields.keys() | self._extra.keys():
             raise ValueError("Unexpected state fields")
         values = {key: self._validated_field(key, value) for key, value in state.items()}
+        if self._free_root:
+            frame = values["arm.base_rotation"]
+            if (
+                np.any(values["arm.q"][3:6])
+                or not np.allclose(frame.T @ frame, np.eye(3), atol=1e-8, rtol=0)
+                or np.linalg.det(frame) < 0
+            ):
+                raise ValueError("Invalid free root frame or nonzero tangent angles")
         speed = self._options.get("speed_limits")
         if speed is not None and np.any(abs(values["arm.v"]) > speed + 1e-9):
             raise ValueError("Arm state outside joint speed limits")
@@ -534,16 +571,26 @@ class World:
                                 lo = np.maximum(lo, bounds[:, 0])
                                 hi = np.minimum(hi, bounds[:, 1])
                             opts["limits"] = np.column_stack((lo, hi))
+                        arm = self._arm
+                        effort = self._extra["arm.effort"]
+                        if self._free_root:
+                            arm = mounted_arm(arm, self._extra["arm.base_rotation"])
+                            effort = self._root_effort
                         q, v, hits = self._machine.step_scene(
-                            self._arm,
+                            arm,
                             self._extra["arm.q"],
                             self._extra["arm.v"],
-                            self._extra["arm.effort"],
+                            effort,
                             self.dt,
                             self._bodies,
                             self._spheres,
                             **opts,
                         )
+                        if self._free_root:
+                            q[3:6] = 0
+                            self._extra["arm.base_rotation"] = advance_root(
+                                np, np.eye(3), self._extra["arm.base_rotation"], v, self.dt
+                            )
                         self._extra.update({"arm.q": q, "arm.v": v})
                     self._tick += 1
             self.contacts = tuple(hits)

@@ -143,7 +143,7 @@ class Robot(Articulation):
     sphere_names: tuple[str | None, ...] = ()
     couplings: tuple[JointCoupling, ...] = ()
 
-    def world_options(self):
+    def world_options(self, *, free_root=False):
         """Supply the imported dynamics, contacts and actuator ratings to World."""
         options = {
             "arm": self.arm,
@@ -153,6 +153,19 @@ class Robot(Articulation):
             "effort_limits": self.effort,
             "frictionloss": self.frictionloss,
         }
+        if free_root:
+            if tuple(self.joint_names[:6]) != (
+                "base_x",
+                "base_y",
+                "base_z",
+                "base_yaw",
+                "base_pitch",
+                "base_roll",
+            ):
+                raise ValueError("Free root requires a mobile URDF")
+            options["free_root"] = True
+            options["limits"] = self.limits.copy()
+            options["limits"][3:6] = [-np.inf, np.inf]
         if self.couplings:
             options["constraints"] = self.couplings
         return options

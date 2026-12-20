@@ -80,7 +80,11 @@ class Tree:
             p, j = arm.parent[i], arm.joint[i]
             parent = self.rotations[p]
             offset = mv(parent, solver.offset[i])
-            rot = parent @ solver.rot[i]
+            rot = parent @ (
+                x[None, "arm.base_rotation"]
+                if i == 4 and solver.world._free_root
+                else solver.rot[i]
+            )
             w, dw, acc = omega[p], alpha[p], accel[p]
             chain = self.columns[p].copy()
             if j >= 0:
@@ -95,7 +99,8 @@ class Tree:
                 if not arm.slide[j]:
                     rot = rot @ rotation(xp, solver.identity, solver.axis[j], q[:, j])
                     relative = axis * v[:, j : j + 1]
-                    dw = dw + cross(xp, w, relative)
+                    if i > 6 or not solver.world._free_root:
+                        dw = dw + cross(xp, w, relative)
                     w = w + relative
             self.origins.append(point)
             self.rotations.append(rot)

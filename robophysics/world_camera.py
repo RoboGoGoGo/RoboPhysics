@@ -140,7 +140,12 @@ class WorldCamera:
             else:
                 offsets[index], rotations[index] = fixture.transform(read(name + ".q"))
         if self._links:
-            _, _, origins, frames = dynamics(self._model._arm, read("arm.q"), read("arm.v"))
+            arm = self._model._arm
+            if self._model._free_root:
+                from .mechanisms import mounted_arm
+
+                arm = mounted_arm(arm, read("arm.base_rotation"))
+            _, _, origins, frames = dynamics(arm, read("arm.q"), read("arm.v"))
             for index, body in self._links:
                 offsets[index] = origins[body]
                 rotations[index] = frames[body]

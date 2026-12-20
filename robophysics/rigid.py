@@ -1240,8 +1240,13 @@ def _integrate(
         )
     bilateral, goals = equations(arm, constraints, c, q, dt)
     directions = bilateral @ joint_inv[:robot_n, :robot_n]
-    effective = (directions * bilateral).sum(axis=1)
-    directions /= np.where(effective > 1e-14, effective, np.inf)[:, None]
+    # Remove components that would disturb earlier closure equations.
+    # Redundant rows are checked against the final velocity below.
+    for i, row in enumerate(bilateral):
+        for j in range(i):
+            directions[i] -= directions[j] * (bilateral[j] @ directions[i])
+        k = row @ directions[i]
+        directions[i] /= k if k > 1e-14 else np.inf
     impulses, spin = _solve(
         velocity,
         columns,

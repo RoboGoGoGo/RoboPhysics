@@ -199,7 +199,22 @@ linear and angular coordinate speed caps in m/s and rad/s. The root needs
 positive mass and inertia. Six unactuated coordinates precede the URDF
 joints in x, y, z, yaw, pitch, roll order. Contacts, gravity and internal
 joint reactions move the base. Pitch is limited to ±1.56 rad to avoid
-the Euler singularity. This representation is unsuitable for flips.
+the Euler singularity by default.
+
+For unrestricted rotation use `World(dt=..., **robot.world_options(free_root=True))`.
+The orientation lives in `arm.base_rotation`, a body-to-world rotation matrix.
+Initialize it through a checkpoint for a tilted start. Positions 3 through 5
+in `arm.q` stay zero. Their velocities are body angular velocity in Z,Y,X
+order. The solver recenters the local rotation coordinates every tick and
+integrates the frame with the rotation exponential. Speed caps still apply.
+Use this mode through World or WorldBatch, including their cameras.
+
+`DistanceClosure(first, second, a, b, length=...)` joins local anchors with
+a rigid rod. Use two distinct point closures on one axis to model a hinge.
+The solver projects each new closure direction into the null space of
+earlier rows, which allows redundant constraints and coupled loops.
+Inconsistent equations still fail the residual check. Initialize the
+mechanism in a feasible pose and avoid coincident rod endpoints.
 
 ## Robot interaction with deformable materials
 

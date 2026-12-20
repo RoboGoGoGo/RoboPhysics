@@ -51,3 +51,36 @@ class Mechanisms(unittest.TestCase):
         if not torch.cuda.is_available():
             self.skipTest("requires CUDA")
         mechanisms("cuda")
+        root_check("cuda")
+
+
+def root_check(device):
+    from robophysics.mechanisms import DistanceClosure
+
+    root = ET.fromstring("""<robot name="free"><link name="base"><inertial>
+      <mass value="1"/><inertia ixx=".1" iyy=".1" izz=".1" ixy="0" ixz="0" iyz="0"/>
+    </inertial></link></robot>""")
+    robot = load_urdf(root, base_speed=(50, 50), gravity=(0, 0, 0))
+    w = World(dt=0.01, v=[0, 0, 0, 1, 10, 2], iterations=2, **robot.world_options(free_root=True))
+    batch = WorldBatch(w, 2, device=device)
+    if device == "cuda":
+        batch.capture()
+    state = w.step(steps=32)
+    batch.step(steps=32)
+    np.testing.assert_allclose(state["arm.v"], [0, 0, 0, 1, 10, 2], atol=1.0e-10)
+    assert state["arm.base_rotation"][2, 2] < -0.9
+    for key in ("arm.base_rotation", "arm.q", "arm.v"):
+        np.testing.assert_allclose(batch.state_dict()[0]["state"][key], state[key], atol=1e-9)
+    w.restore(w.state_dict())
+    closure = DistanceClosure(1, 2, (0, 0, 0), (0, 0, 0), length=0.1)
+    w = World(dt=0.001, arm=jaws(), q=[0, 0.1], constraints=[closure, closure])
+    batch = WorldBatch(w, 2, device=device)
+    cmd = {"arm.effort": [1, 0]}
+    batch.step(cmd)
+    expected = w.step(cmd)
+    np.testing.assert_allclose(expected["arm.v"], [0.00625, 0.00625])
+    np.testing.assert_allclose(batch.state_dict()[0]["state"]["arm.v"], expected["arm.v"])
+
+
+def test_root():
+    root_check("cpu")

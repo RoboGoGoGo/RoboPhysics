@@ -86,6 +86,41 @@ def equations(arm, constraints, tree, q, dt):
 
             a, ja = anchor(c.first, c.a)
             b, jb = anchor(c.second, c.b)
+            if isinstance(c, DistanceClosure):
+                length = np.linalg.norm(a - b)
+                if length < 1.0e-12:
+                    raise ValueError("Coincident rod anchors")
+                rows.append((a - b) @ (ja - jb) / length)
+                targets.append((c.length - length) * c.stabilization / dt)
+                continue
             rows.extend(ja - jb)
             targets.extend((b - a) * (c.stabilization / dt))
     return np.array(rows, dtype=float).reshape(len(rows), len(q)), np.asarray(targets, dtype=float)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DistanceClosure(PointClosure):
+    """Massless rod with spherical ends, length in metres."""
+
+    length: float
+
+    def __post_init__(self):
+        super().__post_init__()
+        if not 0 < self.length < np.inf:
+            raise ValueError("Expected a positive rod length")
+
+
+def mounted_arm(arm, frame):
+    """Recenter the ZYX chain at the current frame, with zero local angles."""
+    rotation = arm.rotation.copy()
+    rotation[4] = frame
+    return arm._replace(rotation=rotation)
+
+
+def advance_root(xp, identity, frame, v, dt):
+    from ._batch_arm import dot, rotation
+
+    omega = xp.stack((v[..., 5], v[..., 4], v[..., 3]), -1)
+    speed = xp.sqrt(dot(omega, omega))
+    unit = omega / xp.where(speed > 0, speed, 1.0)[..., None]
+    return frame @ rotation(xp, identity, unit, dt * speed)
