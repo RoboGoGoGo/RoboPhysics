@@ -1,0 +1,46 @@
+[
+  {
+    "walk": "both",
+    "seconds": 3.0,
+    "forward_m": 0.3586416894234208,
+    "yaw_rad": -0.017178146696942235,
+    "impulse_Ns": [
+      5.387342623699432,
+      5.262095524593433
+    ],
+    "both_loaded_s": 0.271
+  },
+  {
+    "walk": "left",
+    "seconds": 3.0,
+    "forward_m": 0.34589680286804547,
+    "yaw_rad": 0.49915493838369285,
+    "impulse_Ns": [
+      9.958776581812169,
+      0.0
+    ],
+    "both_loaded_s": 0.0
+  },
+  {
+    "walk": "right",
+    "seconds": 3.0,
+    "forward_m": 0.34385619155530034,
+    "yaw_rad": -0.48654859733361017,
+    "impulse_Ns": [
+      0.0,
+      9.776434182871016
+    ],
+    "both_loaded_s": 0.0
+  },
+  {
+    "walk": "neither",
+    "seconds": 3.0,
+    "forward_m": -2.4814587115562503e-05,
+    "yaw_rad": -2.998122444165328e-05,
+    "impulse_Ns": [
+      0.0,
+      0.0
+    ],
+    "both_loaded_s": 0.0
+  }
+]
