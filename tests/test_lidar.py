@@ -24,3 +24,13 @@ def test_ranges_rotation_and_near_occlusion():
     for bad in (np.diag([1, 1, -1, 1]), np.zeros((4, 4)), np.eye(3)):
         with pytest.raises(ValueError):
             scan(scene, bad)
+
+
+def test_vertical_channels():
+    scene = StaticScene([Fixed([2, 0, 2], radius=0.25), Fixed([0, 3, 0], radius=0.5)])
+    r, i = scan(scene, np.eye(4), beams=4, elevations_deg=(-45, 0, 45))
+    assert i.shape == (3, 4) and (i >= 0).sum() == 2
+    assert r[2, 0] == pytest.approx(np.sqrt(8) - 0.25)
+    assert r[1, 1] == pytest.approx(2.5)
+    with pytest.raises(ValueError):
+        scan(scene, np.eye(4), elevations_deg=(90, 15))
