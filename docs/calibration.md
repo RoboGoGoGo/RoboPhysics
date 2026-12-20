@@ -68,3 +68,30 @@ Probes from the same named geometry share a friction draw. Zero nominal
 values stay zero. Save the seed, widths, input models, engine revision
 and model ID with each episode. A batch shares one physical model across
 its lanes. Construct separate batches for distinct parameter draws.
+
+## Measured revolute joint
+
+Run `python -m benchmarks.measured_hinge` from the repository. It caches three
+[DFKI pendulum logs](https://github.com/dfki-ric-underactuated-lab/torque_limited_simple_pendulum/tree/dbd72be94453939a75e0833ab0da00816daa1329/results)
+in build/ and checks their SHA-256 digests. Only data_measured.csv is used.
+The iLQR record fits inertia, peak gravitational torque, viscous and dry
+friction with `fit_hinge(time, angle, speed, torque, window=20)`. Integrating
+the torque equation avoids differentiating quantized speeds. The fit uses
+overlapping windows without reversals and estimates 0.16361 kg m²,
+3.24449 Nm, 0.02761 Nm s/rad and 0.07340 Nm respectively.
+
+The two other controllers provide separate evaluation records. Start each
+nonoverlapping window at the measured state, integrate the rigid solver with
+trapezoid-averaged measured torque at the logged timestamps, then score the
+first endpoint at or beyond the horizon. No feedback within a window.
+
+| Log | Horizon | Windows | Angle RMS (rad) | Speed RMS (rad/s) |
+|---|---:|---:|---:|---:|
+| Direct collocation | 50 ms | 68 | 0.00708 | 0.2083 |
+| Direct collocation | 200 ms | 17 | 0.02863 | 0.2256 |
+| DDP | 50 ms | 119 | 0.00704 | 0.2087 |
+| DDP | 200 ms | 29 | 0.02697 | 0.2102 |
+
+These are short-horizon, unloaded results for one apparatus. The fitted
+equivalent link has an arbitrary mass/COM split. This evidence cannot
+establish accuracy for a loaded manipulator, contacts or motor currents.

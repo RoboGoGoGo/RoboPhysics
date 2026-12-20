@@ -145,3 +145,84 @@ class Variation:
                 for k, s in sorted(surfaces.items())
             }
         return options
+
+
+@dataclass(frozen=True)
+class HingeFit:
+    """Effective single pendulum parameters in SI units, zero pointing down."""
+
+    inertia: float
+    gravity_moment: float
+    damping: float
+    friction: float
+    rms_torque: float
+
+    def model(self):
+        """Rigid equivalent with the same pivot inertia and first moment.
+
+        Individual mass, COM and link inertia are not separately identifiable.
+        Use only for unloaded motion about this pivot.
+        """
+        from .arm import Arm
+
+        radius = self.inertia * 9.81 / (2 * self.gravity_moment)
+        arm = Arm(
+            np.array([0, 0]),
+            np.array([-1, 0]),
+            np.zeros((2, 3)),
+            np.array([np.eye(3)] * 2),
+            np.array([[0.0, 1.0, 0.0]]),
+            np.array([[0.0, 0.0, 0.0], [0.0, 0.0, -radius]]),
+            np.array([np.zeros((3, 3)), np.eye(3) * self.inertia / 2]),
+            np.array([0.0, self.gravity_moment / (radius * 9.81)]),
+            np.zeros(1),
+            np.array([self.damping]),
+            np.array([0.0, 0.0, -9.81]),
+            np.array([False]),
+        )
+        return {"arm": arm, "frictionloss": np.array([self.friction])}
+
+
+def fit_hinge(time, angle, speed, torque, *, window):
+    """Fit unloaded hinge dynamics by matching angular impulse on sliding windows.
+
+    Samples are simultaneous (s, rad, rad/s, Nm). Window counts intervals.
+    Use unwrapped angles with zero at stable equilibrium and measured torque
+    at the joint. Windows with a reversal or a stationary sample are excluded.
+    """
+    t = np.asarray(time, dtype=float)
+    if (
+        t.ndim != 1
+        or not np.isfinite(t).all()
+        or np.any(np.diff(t) <= 0)
+        or type(window) is not int
+        or not 0 < window < len(t)
+    ):
+        raise ValueError("Expected increasing timestamps and a valid window")
+    q, v, u = (_array(a, t.shape) for a in (angle, speed, torque))
+    samples = np.column_stack((np.sin(q), v, np.sign(v), u))
+    integral = np.vstack(
+        (np.zeros(4), np.cumsum((samples[:-1] + samples[1:]) * (0.5 * np.diff(t))[:, None], axis=0))
+    )
+    spans = np.lib.stride_tricks.sliding_window_view(v, window + 1)
+    use = (spans.min(1) > 0) | (spans.max(1) < 0)
+    avg = (integral[window:] - integral[:-window]) / (t[window:] - t[:-window])[:, None]
+    design = np.column_stack(((v[window:] - v[:-window]) / (t[window:] - t[:-window]), avg[:, :3]))[
+        use
+    ]
+    y = avg[use, 3]
+    scale = np.linalg.norm(design, axis=0)
+    if len(y) < 5 or np.any(scale == 0) or np.linalg.cond(design / scale) > 1e5:
+        raise ValueError("Insufficient independent sliding motion")
+    # Both friction terms may lie on the nonnegative boundary.
+    candidates = []
+    for columns in ([0, 1, 2, 3], [0, 1, 2], [0, 1, 3], [0, 1]):
+        c = np.zeros(4)
+        c[columns] = np.linalg.lstsq(design[:, columns], y, rcond=None)[0]
+        if np.all(c >= 0) and min(c[:2]) > 0:
+            candidates.append(
+                HingeFit(*map(float, c), float(np.mean((design @ c - y) ** 2) ** 0.5))
+            )
+    if not candidates:
+        raise ValueError("No physical hinge fit")
+    return min(candidates, key=lambda fit: fit.rms_torque)
