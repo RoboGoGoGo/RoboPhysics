@@ -1,0 +1,100 @@
+{
+  "backend": "robophysics",
+  "task": "motor-lift",
+  "instruction": "Raise the ball to 148 mm with a delayed electric lift.",
+  "control_hz": 50,
+  "max_steps": 26,
+  "cameras": [
+    "side"
+  ],
+  "camera_size": [
+    96,
+    128
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 250,
+      "model": {
+        "type": "assembly",
+        "robot": {
+          "urdf": "<robot name=\"motor_lift\"><link name=\"base\"/><link name=\"platform\"><inertial><mass value=\"0.17\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision name=\"platform\"><geometry><box size=\".104 .072 .01\"/></geometry></collision></link><joint name=\"platform\" type=\"prismatic\"><parent link=\"base\"/><child link=\"platform\"/><origin xyz=\"0 0 .025\"/><axis xyz=\"0 0 1\"/><limit lower=\"0\" upper=\"0.14\" effort=\"9\" velocity=\"0.7\"/><dynamics damping=\".5\"/></joint></robot>",
+          "exact_boxes": true,
+          "drive": {
+            "kp": [
+              250
+            ],
+            "kd": [
+              14
+            ]
+          },
+          "motor": {
+            "time_constant": 0.012,
+            "delay": 2,
+            "efficiency": 0.87,
+            "no_load_speed": 1.2,
+            "backlash": 0.002
+          }
+        },
+        "floor": 0,
+        "iterations": 8,
+        "objects": [
+          {
+            "name": "ball",
+            "type": "ball",
+            "params": {
+              "mass": 0.06,
+              "position": [
+                0,
+                0,
+                0.048
+              ],
+              "radius": 0.018
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "center",
+          "source": "ball.body.position"
+        },
+        {
+          "name": "command",
+          "source": "arm.target_q"
+        },
+        {
+          "name": "carriage",
+          "source": "arm.q"
+        },
+        {
+          "name": "motor_N",
+          "source": "arm.motor_effort"
+        },
+        {
+          "name": "drive_N",
+          "source": "arm.effort"
+        }
+      ],
+      "goal": {
+        "field": "center.2",
+        "target": 0.148,
+        "tolerance": 0.004
+      },
+      "cameras": {
+        "side": {
+          "eye": [
+            0.16,
+            -0.42,
+            0.18
+          ],
+          "target": [
+            0,
+            0,
+            0.07
+          ]
+        }
+      }
+    }
+  }
+}

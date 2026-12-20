@@ -8,10 +8,14 @@ from xml.etree import ElementTree
 import numpy as np
 
 from . import assemblies, objects
+from .actuation import JointMotor
 from .camera import Pinhole
 from .fill import make_station
+from .rigid import LinkPairs
 from .sensors import LoadCell, Pressure, Sensor, SensorSuite, Touch, Wrench
+from .surfaces import SuctionCup, Surface
 from .urdf import load_urdf
+from .world import JointDrive
 from .world_batch import WorldBatch
 from .world_camera import WorldCamera
 
@@ -28,6 +32,7 @@ _BUILDERS = {
         objects.heater,
         objects.scale,
         objects.ball,
+        objects.box,
         objects.roller_conveyor,
         assemblies.latched_drawer,
         assemblies.gear_pair,
@@ -68,7 +73,9 @@ def _model(model, dt):
         world = make_station(dt=dt, **{k: v for k, v in model.items() if k != "type"})
         return world, ("arm.effort",), (0.6,), ("N m",)
     _fields(
-        model, ["type"], ["objects", "robot", "materials", "floor", "floor_friction", "iterations"]
+        model,
+        ["type"],
+        ["objects", "robot", "materials", "floor", "floor_friction", "iterations", "surfaces"],
     )
     if model["type"] != "assembly":
         raise ValueError("Expected station or assembly model")
@@ -90,34 +97,84 @@ def _model(model, dt):
         params = entry.get("params", {}).copy()
         if "material" in entry:
             if (
-                build not in (objects.ball, objects.parallel_gripper, objects.roller_conveyor)
+                build
+                not in (
+                    objects.ball,
+                    objects.box,
+                    objects.parallel_gripper,
+                    objects.roller_conveyor,
+                )
                 or "friction" in params
             ):
                 raise ValueError(
-                    "Expected a single contact material on a ball, gripper or conveyor"
+                    "Expected a single contact material on a ball, box, gripper or conveyor"
                 )
             if entry["material"] not in materials:
                 raise ValueError("Unknown contact material")
             params.update(materials[entry["material"]])
         parts[name] = build(**params)
     opts = {k: model[k] for k in ("floor", "floor_friction", "iterations") if k in model}
+    if "surfaces" in model:
+        if not isinstance(model["surfaces"], dict):
+            raise ValueError("Expected contact sites mapped to surface properties")
+        opts["surfaces"] = {}
+        for target, entry in model["surfaces"].items():
+            _fields(entry, ["friction"], ["stiffness", "damping"])
+            opts["surfaces"][target] = Surface(**entry)
     names, limits, units = (), (), ()
     if "robot" in model:
         spec = model["robot"]
-        _fields(spec, ["urdf"], ["q", "v"])
+        _fields(
+            spec,
+            ["urdf"],
+            ["q", "v", "exact_boxes", "approximate", "motor", "drive", "cups", "link_pairs"],
+        )
+        if any(type(spec.get(k, False)) is not bool for k in ("exact_boxes", "approximate")):
+            raise ValueError("Expected boolean collision options")
         xml = spec["urdf"]
         if not isinstance(xml, str) or "<!" in xml:
             raise ValueError("Expected inline URDF without XML declarations or entities")
         try:
-            robot = load_urdf(ElementTree.fromstring(xml))
+            robot = load_urdf(
+                ElementTree.fromstring(xml),
+                exact_boxes=spec.get("exact_boxes", False),
+                approximate=spec.get("approximate", False),
+            )
         except ElementTree.ParseError as exc:
             raise ValueError("Expected inline URDF XML") from exc
-        if not np.isfinite(robot.limits).all() or (robot.effort <= 0).any():
-            raise ValueError("Provide bounded moving joints with positive effort limits")
+        if not np.isfinite(robot.limits).all():
+            raise ValueError("Provide bounded moving joints")
+        active = np.flatnonzero(robot.effort > 0)
         opts.update(robot.world_options(), q=spec.get("q"), v=spec.get("v"))
-        names = tuple(f"arm.{j}.effort" for j in robot.joint_names)
-        limits = tuple(map(float, robot.effort))
-        units = tuple("N" if slide else "N m" for slide in robot.arm.slide)
+        if "motor" in spec:
+            _fields(
+                spec["motor"],
+                [],
+                ["time_constant", "delay", "efficiency", "no_load_speed", "backlash"],
+            )
+            opts["motor"] = JointMotor(**spec["motor"])
+        if "link_pairs" in spec:
+            opts["link_pairs"] = LinkPairs(robot.spheres, spec["link_pairs"])
+        if "drive" in spec:
+            _fields(spec["drive"], ["kp", "kd"])
+            opts["joint_drive"] = JointDrive(**spec["drive"])
+            names = tuple(f"arm.{robot.joint_names[i]}.target_q" for i in active)
+            limits = tuple(float(robot.limits[i, 1]) for i in active)
+            units = tuple("m" if robot.arm.slide[i] else "rad" for i in active)
+        else:
+            control = "command" if "motor" in spec else "effort"
+            names = tuple(f"arm.{robot.joint_names[i]}.{control}" for i in active)
+            limits = tuple(float(robot.effort[i]) for i in active)
+            units = tuple("N" if robot.arm.slide[i] else "N m" for i in active)
+        if "cups" in spec:
+            cups = []
+            for i, cup in enumerate(spec["cups"]):
+                _fields(cup, ["probe", "axis", "radius"], ["tolerance", "max_pressure"])
+                cups.append(SuctionCup(**cup))
+                names += (f"arm.cup.{i}.vacuum",)
+                limits += (cups[-1].max_pressure,)
+                units += ("Pa",)
+            opts["cups"] = cups
     world = objects.join(**parts).world(dt=dt, **opts)
     return world, names, limits, units
 
@@ -159,9 +216,23 @@ class TaskBatch:
         self.control_hz = control_hz
         self.device = device
         model, names, limits, units = _model(scene["model"], 1 / hz)
-        self._joints = len(names)
+        self._cups = len(model._cups)
+        self._joints = len(names) - self._cups
+        self._control = "arm.effort"
         low = [-x for x in limits]
         high = list(limits)
+        if self._cups:
+            low[self._joints :] = [0.0] * self._cups
+        self._active = None
+        if model._effort_limits is not None:
+            active = np.flatnonzero(model._effort_limits > 0)
+            if len(active) < len(model._effort_limits):
+                self._active = active
+            if model._drive is not None:
+                self._control = "arm.target_q"
+                low[: self._joints] = np.asarray(model._options["limits"])[active, 0].tolist()
+            elif model._motor is not None:
+                self._control = "arm.command"
         state = model.observe()
         self._keys = []
         for row in scene.get("actions", []):
@@ -192,6 +263,8 @@ class TaskBatch:
         self.action_names, self.units = names, units
         self.low, self.high = tuple(low), tuple(high)
         self.world = WorldBatch(model, size, device=device)
+        if self._active is not None:
+            self._active = self.world._array(self._active)
         self.suite = SensorSuite(
             self.world, _channels(scene["sensors"]), stride=hz // control_hz, seed=seed
         )
@@ -258,9 +331,17 @@ class TaskBatch:
             or not (xp.isfinite(a) & (a >= self._low) & (a <= self._high)).all()
         ):
             raise ValueError("Invalid action shape or values outside bounds")
-        controls = {k: a[:, i] for i, k in enumerate(self._keys, self._joints)}
+        end = self._joints + self._cups
+        controls = {k: a[:, i] for i, k in enumerate(self._keys, end)}
+        if self._cups:
+            controls["arm.vacuum"] = a[:, self._joints : end]
         if self._joints:
-            controls["arm.effort"] = a[:, : self._joints]
+            command = a[:, : self._joints]
+            if self._active is not None:
+                full = xp.zeros_like(self.world._state[None, self._control])
+                full[:, self._active] = command
+                command = full
+            controls[self._control] = command
         state = self._state(self.suite.step(controls))
         if self.goal is None:
             return state, xp.zeros_like(state[:, 0]), None

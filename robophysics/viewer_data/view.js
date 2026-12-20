@@ -291,7 +291,7 @@ const sensorNames = {
   "pose.1": "Swing angle",
   "rates.0": "Cart speed",
   "rates.1": "Swing rate",
-  load_N: key === "softscale" ? "Tared support force" : "Scale load",
+  load_N: key === "soft_landing" ? "Pad force" : key === "softscale" ? "Tared support force" : "Scale load",
   shaft_rad: "Shaft angle",
   stroke_mm: key === "press" ? "Platen travel" : "Piston position",
   tilt_deg: "Pendulum angle",
@@ -316,6 +316,26 @@ const sensorNames = {
   temperature_K: "Temperature",
   volume_ml: "Volume",
   slide_m: "Slide",
+  "height.0": "Parcel X",
+  "height.1": "Parcel Y",
+  "height.2": "Parcel height",
+  "center.0": key === "jaw_center" ? "Block offset" : "Ball X",
+  "center.1": key === "jaw_center" ? "Block Y" : "Ball Y",
+  "center.2": key === "jaw_center" ? "Block height" : "Ball height",
+  "jaw.0": "Left travel",
+  "jaw.1": "Right travel",
+  "tool_load.0": "Tool force X",
+  "tool_load.1": "Tool force Y",
+  "tool_load.2": "Tool force Z",
+  "tool_load.3": "Tool moment X",
+  "tool_load.4": "Tool moment Y",
+  "tool_load.5": "Tool moment Z",
+  vacuum_Pa: "Vacuum",
+  motor_N: "Motor force",
+  carriage: "Carriage travel",
+  command: "Target travel",
+  lift: "Cup travel",
+  height: "Ram height",
   "ball.0": "Ball X",
   "ball.1": "Ball Y",
   "ball.2": "Ball Z",
@@ -323,6 +343,8 @@ const sensorNames = {
 const signal = (name) => (run.example ? sensorNames[name] || label(name) : name);
 function unit(name) {
   if (!run.example) return "";
+  if (name.startsWith("tool_load.")) return Number(name.split(".")[1]) < 3 ? " N" : " N m";
+  if (/^(center|jaw|height)\./.test(name) || ["height", "carriage", "command", "lift"].includes(name)) return " m";
   if (/^(ball|striker|position)\./.test(name) || name === "slide") return " m";
   if (name === "joints.0" || name === "pose.1") return " rad";
   if (name === "joints.1" || name === "pose.0") return " m";

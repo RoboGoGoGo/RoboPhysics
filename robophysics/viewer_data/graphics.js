@@ -6,6 +6,10 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    vacuum_pick: ["Vacuum pickup", "Manipulation", -1.19, 0.32],
+    jaw_center: ["Self-centering vise", "Manipulation", -1.15, 0.58],
+    motor_lift: ["Motorized lift", "Electric drives", -1.22, 0.29],
+    soft_landing: ["Compliant landing", "Dynamics", -1.12, 0.25],
     pinch: ["Soft grasp", "Elastic solids", -1.33, 0.29],
     relay: ["Water relay", "Liquid", -1.28, 0.4],
     differential: ["Differential drive", "Electric drives", -1.33, 1.18],
@@ -190,7 +194,85 @@ const Studio = (() => {
       cyl(trim, x, y, 49, r - 4, 4, 2, f);
       box(yellow, x + r / 2, y, 51, r - 3, 4, 2, 0.5, f);
     }
-    if (example === "gears") {
+    if (["vacuum_pick", "motor_lift", "soft_landing"].includes(example)) {
+      const pick = example === "vacuum_pick", lift = example === "motor_lift";
+      const paint = pick ? teal : lift ? blue : "#bd5e36";
+      const top = pick ? 218 : lift ? 175 : 192;
+      const deck = pick || lift ? 0 : -12;
+      box(dark, 0, 8, deck - 10, 185, 148, 19, 5);
+      box(rail, 0, 8, deck - 1, 182, 145, 2, 1);
+      for (const s of [-1, 1]) {
+        const x = 69 * s;
+        for (const y of [-51, 69]) screw(x, y, deck);
+        if (deck) box(trim, x, 37, deck / 2, 23, 40, -deck, 2);
+        box(trim, x, 48, top / 2, 15, 22, top, 2);
+        box(dark, x, 36, top / 2, 5, 2, top - 5, 0);
+        cyl(rail, x, 27, top / 2, 4, top);
+        for (const z of [7, top - 6]) box(paint, x, 35, z, 21, 38, 12, 2);
+        for (let z = 16; z < top - 10; z += 8)
+          box(white, x - s * 6, 36, z, z % 32 ? 2 : 5, 1, 0.8, 0);
+        const shaft = pick ? 37 : lift ? 0 : 7;
+        cyl(trim, x, 27, shaft, 8, 21, 2, tip);
+        cyl(rail, x, 27, shaft, 8.5, 14, 2, tip);
+        box(paint, x, 13, shaft, 15, 31, 12, 2, tip);
+        box(paint, s * 51, 0, shaft, 39, 14, 12, 2, tip);
+      }
+      box(dark, 0, 43, top, 162, 30, 10, 2);
+      for (const s of [-1, 1]) screw(68 * s, 46, top + 5);
+      if (pick) {
+        box(teal, 0, 0, 37, 80, 19, 12, 2, tip);
+        cyl(trim, 0, 0, 28, 13, 27, 2, tip);
+        cyl(rail, 0, 0, 9, 7, 14, 2, tip);
+        for (let i = 0; i < 4; i++)
+          cyl(pad, 0, 0, 3 - i * 5, 10 + 1.6 * i, 4.8, 2, tip);
+        cyl(dark, 0, 0, -15, 16, 2, 2, tip);
+        cyl(orange, 0, -12, 25, 4, 3, 1, tip, "vacuum_Pa");
+        box("#cf8e51", 0, 0, 0, 76, 56, 50, 1.5, "body.0");
+        box("#f6bb77", 0, 0, 0, 15, 56.4, 50.4, 0.4, "body.0");
+        box(white, 21, -28, 3, 22, 0.6, 15, 0.2, "body.0");
+        for (let i = 0; i < 8; i++)
+          box(pad, 14 + 2 * i, -28.35, 3, i % 3 ? 0.6 : 1.4, 0.3, 10, 0, "body.0");
+      } else if (lift) {
+        box(blue, 0, 0, 0, 104, 72, 10, 2, tip);
+        box(trim, 0, 0, 5, 96, 64, 0.4, 0, tip);
+        for (let x = -42; x <= 42; x += 12) box(yellow, x, -36, 0, 6, 1, 8, 0, tip);
+        ball(orange, 0, 0, 0, 18, "body.0");
+        cyl(trim, 0, 50, top + 17, 17, 25);
+        for (let j = 0; j < 4; j++) cyl(dark, 0, 50, top + 11 + 4 * j, 19, 2);
+        cyl(rail, 0, 50, top / 2, 4, top);
+        box(blue, 0, 45, 0, 20, 21, 11, 1, tip);
+        for (const s of [-1, 1]) box(teal, s * 68, 21, 130, 20, 2, 3, 0);
+      } else {
+        box(paint, 0, 0, 7, 91, 14, 12, 1, tip);
+        cyl(trim, 0, 0, 5, 22, 36, 2, tip);
+        cyl(rail, 0, 0, -13, 24, 7, 2, tip);
+        cyl(pad, 0, 0, -20, 25, 10, 2, tip);
+        for (let z = -8; z <= 14; z += 5) cyl(rail, 0, 0, z, 23, 1, 2, tip);
+        cyl(orange, 0, 0, 24, 18, 3, 2, tip);
+        cyl(teal, 0, 0, -6, 36, 12, 2, null, "landing_pad");
+      }
+    } else if (example === "jaw_center") {
+      box(dark, 0, 0, -12, 187, 110, 23, 5);
+      box(rail, 0, 0, -1, 184, 107, 2, 1);
+      box(teal, 0, 0, 0, 3, 99, 0.25, 0);
+      for (const s of [-1, 1]) {
+        const link = s < 0 ? tip : "probe.1";
+        box(trim, s * 81, 0, 10, 15, 95, 20, 3);
+        for (const y of [-35, 35]) screw(s * 81, y, 20);
+        for (const y of [-29, 29]) {
+          cyl(rail, s * 47, y, 11, 4, 65, 0);
+          cyl(trim, 0, y, -10, 7, 30, 0, link);
+        }
+        box(blue, s * 8, 0, -8, 20, 66, 19, 3, link);
+        box(blue, s * 6, 0, 3, 14, 41, 28, 2, link);
+        box(pad, -s * 4, 0, 0, 4, 30, 32, 1, link);
+        for (const y of [-12, 12]) screw(s * 6, y, 17, 2, link);
+        for (let i = 1; i <= 12; i++)
+          box(dark, s * i * 5, -45, 0.3, 0.65, i % 2 ? 4 : 9, 0.3, 0);
+      }
+      box(orange, 0, 0, 0, 40, 36, 40, 1.4, "body.0");
+      box(white, 0, 0, 0, 2.5, 36.25, 40.25, 0.3, "body.0");
+    } else if (example === "gears") {
       box(dark, -8, 0, 6, 218, 158, 18, 5);
       box(rail, -8, 0, 16, 210, 150, 4, 2);
       for (const [x, radius, count, link, color] of [
@@ -1027,6 +1109,13 @@ const Studio = (() => {
 
   function displayPose(part, frame) {
     const pose = frame.poses[part.id] || fixed;
+    if (part.signal === "landing_pad") {
+      const compressed = fixed.slice();
+      const depth = clamp(0.025 - frame.state[0], 0, 0.012);
+      compressed[11] = 1 - depth / 0.012;
+      compressed[2] = -depth;
+      return compressed;
+    }
     if (part.signal === "piston") {
       const piston = pose.slice();
       piston[11] += pose[2] / (part.half[2] * 2);
@@ -1261,6 +1350,7 @@ const Studio = (() => {
         const fill = liquid ? clamp(value * 0.2, 0, 60) : -1;
         if (fill === 0) continue;
         let color = part.signal === "pressed" && value ? rgb("#42de9a") : part.color;
+        if (part.signal === "vacuum_Pa" && value > 0) color = rgb("#4dd89b");
         if (part.signal === "heat_W" && value > 0) color = rgb("#fc6426");
         if (options.muted?.has(part.id)) continue;
         if (options.focus != null && part.id !== options.focus) color = color.map((x) => 0.64 + 0.3 * x);

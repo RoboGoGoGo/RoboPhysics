@@ -155,7 +155,7 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![Studio library with a soft grasp, water relay and differential drive](docs/studio-library.png)
 
-Explore 128 simulations across manipulation, mechanisms, dynamics, electric
+Explore 132 simulations across manipulation, mechanisms, dynamics, electric
 drives, vibrations, thermal systems, fluid systems, pneumatics, liquid,
 fabric, grains, cables, elastic solids and viscoelasticity. Search by task,
 control or sensor, filter by category and bookmark simulations in your browser.
@@ -315,7 +315,16 @@ In [Spring button](http://localhost:8767/scene/button), compare 1.2 N and
 The [Ball pusher](http://localhost:8767/scene/push) overshoots its 22 cm
 goal with 2 N. Choose **Push with 0.28 N** to reach 21.92 cm.
 
-[Download all 128 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+In [Vacuum pickup](http://localhost:8767/scene/vacuum_pick), hold the
+lift target fixed and vent the cup. Watch the tool rise without the
+parcel. [Self-centering vise](http://localhost:8767/scene/jaw_center) uses
+one actuator to close two geared jaws around a free box.
+[Motorized lift](http://localhost:8767/scene/motor_lift) records the
+command, motor effort and platform motion separately.
+[Compliant landing](http://localhost:8767/scene/soft_landing) measures
+the transient force on a spring and damper pad.
+
+[Download all 132 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs for both trials. Each pair changes one input
 channel and ends with one trial inside the goal band and one outside.
@@ -377,6 +386,10 @@ print(info, frame.rgb.shape)  # success at 1.0 s, (120, 160, 3)
 
 | Scene | Example action | What to measure |
 | --- | --- | --- |
+| [vacuum_pick](robophysics/tasks_data/vacuum_pick.json) | `[0.092, 50000]` m and Pa | Lift the parcel center to 105 mm |
+| [jaw_center](robophysics/tasks_data/jaw_center.json) | `[0.034]` m | Bring the block within 1.5 mm of center |
+| [motor_lift](robophysics/tasks_data/motor_lift.json) | `[0.111]` m | Lift the ball center to 148 mm |
+| [soft_landing](robophysics/tasks_data/soft_landing.json) | `[0]` N for 11 steps, then `[-2.04]` N | Hold a pad load of 4 N |
 | [turret](robophysics/tasks_data/turret.json) | 0.12 N m at the base, add 2 N extension after 16 steps | Press the spring stop with 2 N |
 | [latch](robophysics/tasks_data/latch.json) | `[1, 0]` N for 6 steps, then `[1, 2]` N | Release the catch and pull the drawer 12 cm |
 | [catch](robophysics/tasks_data/catch.json) | `[3]` N | Catch a falling ball and support its 0.785 N weight |

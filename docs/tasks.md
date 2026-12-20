@@ -600,14 +600,26 @@ plugins or remote assets.
   `supply`, `aperture` and `probes`. Its command is arm torque in ±0.6 N m.
 - An assembly can include one fixed-base `robot` with inline `urdf` XML and
   optional `q` and `v`. Use bounded revolute or prismatic joints, fixed links
-  and spherical collision geometry. Joint actions follow URDF tree traversal
-  order. Commands must respect effort limits. The solver enforces position
-  and speed limits. Floor height, `floor_friction` and solver `iterations`
-  are optional model fields. The floor is absent unless specified.
+  and spherical collision geometry. Enable `exact_boxes` on the robot
+  for oriented boxes or `approximate` for enclosing sphere chains. Specify
+  `link_pairs` by probe indices for selected self-contact. The solver enforces
+  URDF speed and position limits and linear mimic constraints. Zero-rated
+  joints are passive and omitted from the action vector.
+- Joint controls follow URDF traversal order. The default expects effort.
+  Optional `robot.drive` contains joint-order `kp` and `kd` vectors and
+  changes actions to absolute position targets with URDF bounds. The
+  optional `robot.motor` accepts [motor parameters](world.md#motor-response).
+  For `robot.cups`, specify a list of [suction cup](world.md#suction-and-contact-layers)
+  arguments. One vacuum input in Pa follows the joint inputs for each cup.
+  See [vacuum pickup](../robophysics/tasks_data/vacuum_pick.json) and
+  [coupled jaws](../robophysics/tasks_data/jaw_center.json).
+- Optional model fields include `floor`, `floor_friction`, `iterations`
+  and `surfaces`. The floor is absent unless specified. Each surface
+  maps a contact site to friction and optional stiffness and damping.
 - Assembly `objects` is an ordered list of unique names, types and optional
   constructor `params`. Supported [object factories](objects.md) include
   door, drawer, button, parallel_gripper, motor, screw_press, heater, scale,
-  ball and roller_conveyor. Named `materials` set contact friction for balls,
+  ball, box and roller_conveyor. Named `materials` set contact friction for balls, boxes,
   grippers and rollers. Drawer friction is joint resistance in newtons.
   [Connected assemblies](objects.md#connected-assemblies) provide additional
   named mechanisms and prewired circuits. WorldBatch

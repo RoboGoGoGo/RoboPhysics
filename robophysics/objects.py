@@ -339,6 +339,12 @@ def pump(shaft, valve, *, coefficient=3.0, efficiency=0.6):
     return Assembly(ports={"pump": valve.pump})
 
 
+def box(position=(0, 0, 0), *, mass=0.1, half_extents=(0.02, 0.02, 0.02), friction=0.5):
+    """A free box with uniform density and a named rigid body."""
+    body = Body(mass, position, half_extents=half_extents, friction=friction)
+    return Assembly(bodies=(body,), ports={"body": body})
+
+
 def ball(position=(0, 0, 0), *, mass=0.1, radius=0.02, friction=0.5):
     body = Body(mass, position, radius=radius, friction=friction)
     return Assembly(bodies=(body,), ports={"body": body})

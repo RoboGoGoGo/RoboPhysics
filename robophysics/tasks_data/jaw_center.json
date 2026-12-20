@@ -1,0 +1,104 @@
+{
+  "backend": "robophysics",
+  "task": "jaw-center",
+  "instruction": "Center the offset block between the two geared jaws.",
+  "control_hz": 50,
+  "max_steps": 16,
+  "cameras": [
+    "side"
+  ],
+  "camera_size": [
+    96,
+    128
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 250,
+      "model": {
+        "type": "assembly",
+        "robot": {
+          "urdf": "<robot name=\"jaw_center\"><link name=\"base\"/><link name=\"left\"><inertial><mass value=\"0.12\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision name=\"left\"><geometry><box size=\".012 .03 .032\"/></geometry></collision></link><joint name=\"left\" type=\"prismatic\"><parent link=\"base\"/><child link=\"left\"/><origin xyz=\"-.054 0 .022\"/><axis xyz=\"1 0 0\"/><limit lower=\"0\" upper=\"0.04\" effort=\"4\" velocity=\"0.22\"/><dynamics damping=\".5\"/></joint><link name=\"right\"><inertial><mass value=\"0.12\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision name=\"right\"><geometry><box size=\".012 .03 .032\"/></geometry></collision></link><joint name=\"right\" type=\"prismatic\"><parent link=\"base\"/><child link=\"right\"/><origin xyz=\".054 0 .022\"/><axis xyz=\"-1 0 0\"/><limit lower=\"0\" upper=\"0.04\" effort=\"0\" velocity=\"0.22\"/><dynamics damping=\".5\"/><mimic joint=\"left\" multiplier=\"1\"/></joint></robot>",
+          "exact_boxes": true,
+          "drive": {
+            "kp": [
+              480,
+              0
+            ],
+            "kd": [
+              15,
+              0
+            ]
+          },
+          "link_pairs": [
+            [
+              0,
+              1
+            ]
+          ]
+        },
+        "floor": 0,
+        "iterations": 10,
+        "objects": [
+          {
+            "name": "block",
+            "type": "box",
+            "params": {
+              "mass": 0.08,
+              "position": [
+                0.013,
+                0,
+                0.02
+              ],
+              "half_extents": [
+                0.02,
+                0.018,
+                0.02
+              ],
+              "friction": 0.22
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "center",
+          "source": "block.body.position"
+        },
+        {
+          "name": "jaw",
+          "source": "arm.q"
+        },
+        {
+          "name": "left_N",
+          "source": "probe.0",
+          "kind": "touch"
+        },
+        {
+          "name": "right_N",
+          "source": "probe.1",
+          "kind": "touch"
+        }
+      ],
+      "goal": {
+        "field": "center.0",
+        "target": 0,
+        "tolerance": 0.0015
+      },
+      "cameras": {
+        "side": {
+          "eye": [
+            0.12,
+            -0.28,
+            0.14
+          ],
+          "target": [
+            0,
+            0,
+            0.07
+          ]
+        }
+      }
+    }
+  }
+}

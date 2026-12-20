@@ -1,0 +1,105 @@
+{
+  "backend": "robophysics",
+  "task": "vacuum-pick",
+  "instruction": "Lift the parcel until its center reaches 105 mm. Maintain the vacuum seal.",
+  "control_hz": 50,
+  "max_steps": 22,
+  "cameras": [
+    "side"
+  ],
+  "camera_size": [
+    96,
+    128
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 250,
+      "model": {
+        "type": "assembly",
+        "robot": {
+          "urdf": "<robot name=\"vacuum_pick\"><link name=\"base\"/><link name=\"lift\"><inertial><mass value=\"0.12\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision name=\"lift\"><geometry><sphere radius=\"0.016\"/></geometry></collision></link><joint name=\"lift\" type=\"prismatic\"><parent link=\"base\"/><child link=\"lift\"/><origin xyz=\"0 0 .066\"/><axis xyz=\"0 0 1\"/><limit lower=\"0\" upper=\"0.14\" effort=\"12\" velocity=\"0.55\"/><dynamics damping=\".5\"/></joint></robot>",
+          "exact_boxes": true,
+          "drive": {
+            "kp": [
+              165
+            ],
+            "kd": [
+              10
+            ]
+          },
+          "cups": [
+            {
+              "probe": 0,
+              "axis": [
+                0,
+                0,
+                -1
+              ],
+              "radius": 0.009
+            }
+          ]
+        },
+        "floor": 0,
+        "iterations": 8,
+        "objects": [
+          {
+            "name": "parcel",
+            "type": "box",
+            "params": {
+              "mass": 0.08,
+              "position": [
+                0,
+                0,
+                0.025
+              ],
+              "half_extents": [
+                0.038,
+                0.028,
+                0.025
+              ]
+            }
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "height",
+          "source": "parcel.body.position"
+        },
+        {
+          "name": "vacuum_Pa",
+          "source": "arm.vacuum"
+        },
+        {
+          "name": "tool_load",
+          "source": "probe.0",
+          "kind": "wrench"
+        },
+        {
+          "name": "lift",
+          "source": "arm.q"
+        }
+      ],
+      "goal": {
+        "field": "height.2",
+        "target": 0.105,
+        "tolerance": 0.004
+      },
+      "cameras": {
+        "side": {
+          "eye": [
+            0.16,
+            -0.42,
+            0.18
+          ],
+          "target": [
+            0,
+            0,
+            0.07
+          ]
+        }
+      }
+    }
+  }
+}
