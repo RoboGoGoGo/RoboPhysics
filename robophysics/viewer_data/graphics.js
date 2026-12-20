@@ -6,6 +6,7 @@ const Studio = (() => {
   const data = JSON.parse(document.getElementById("data").textContent);
   // Built-ins without artwork still appear with their recorded collision geometry.
   const featured = {
+    snap_strip: ["Breakable strip", "Manipulation", -1.35, 0.28],
     tripod_pick: ["Three-finger pickup", "Manipulation", -1.19, 0.38],
     curved_pick: ["Spherical vacuum pickup", "Manipulation", -1.19, 0.32],
     coil_lift: ["Voltage-driven slider", "Manipulation", -1.19, 0.32],
@@ -197,7 +198,20 @@ const Studio = (() => {
       cyl(trim, x, y, 49, r - 4, 4, 2, f);
       box(yellow, x + r / 2, y, 51, r - 3, 4, 2, 0.5, f);
     }
-    if (example === "tripod_pick") {
+    if (example === "snap_strip") {
+      box(dark, 0, 0, -8, 166, 100, 15, 4);
+      box(rail, 0, 0, -1, 162, 96, 2);
+      for (let side of [-1, 1]) {
+        box(trim, side * 55, 0, 54, 14, 30, 108, 3);
+        box(teal, side * 48, 0, 100, 16, 30, 18, 2);
+        box(rail, side * 55, 0, 8, 30, 54, 16, 3);
+      }
+      for (let i = 0; i < 5; i++)
+        ball(i === 2 ? orange : yellow, 0, 0, 0, 9, "node." + i);
+      ball(pad, 0, 0, 0, 11, tip);
+      cyl(blue, 0, 0, 15, 11, 30, 2, tip);
+      cyl(rail, 0, 0, 49, 6, 38, 2, tip);
+    } else if (example === "tripod_pick") {
       box(dark, 0, 0, -10, 224, 224, 19, 6);
       box(rail, 0, 0, -1, 216, 216, 2);
       ball(orange, 0, 0, 0, 30, "body.0");

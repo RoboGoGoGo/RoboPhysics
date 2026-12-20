@@ -1,0 +1,144 @@
+{
+  "backend": "robophysics",
+  "task": "snap-strip",
+  "instruction": "Press the center of the strip until the left anchor bond breaks.",
+  "control_hz": 50,
+  "max_steps": 18,
+  "cameras": [
+    "side"
+  ],
+  "camera_size": [
+    96,
+    128
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 500,
+      "model": {
+        "type": "assembly",
+        "robot": {
+          "urdf": "<robot name=\"snap_strip\"><link name=\"base\"/><link name=\"lift\"><inertial><mass value=\"0.12\"/><inertia ixx=\".0001\" iyy=\".0001\" izz=\".0001\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision name=\"lift\"><geometry><sphere radius=\".011\"/></geometry></collision></link><joint name=\"lift\" type=\"prismatic\"><parent link=\"base\"/><child link=\"lift\"/><origin xyz=\"0 0 .13\"/><axis xyz=\"0 0 -1\"/><limit lower=\"0\" upper=\".1\" effort=\"12\" velocity=\"0.55\"/><dynamics damping=\".5\"/></joint></robot>",
+          "exact_boxes": true,
+          "drive": {
+            "kp": [
+              320
+            ],
+            "kd": [
+              10
+            ]
+          }
+        },
+        "floor": 0,
+        "iterations": 3,
+        "objects": [],
+        "network": {
+          "points": [
+            [
+              -0.04,
+              0,
+              0.1
+            ],
+            [
+              -0.02,
+              0,
+              0.1
+            ],
+            [
+              0.0,
+              0,
+              0.1
+            ],
+            [
+              0.02,
+              0,
+              0.1
+            ],
+            [
+              0.04,
+              0,
+              0.1
+            ]
+          ],
+          "bonds": [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              3
+            ],
+            [
+              3,
+              4
+            ]
+          ],
+          "pinned": [
+            0,
+            4
+          ],
+          "radius": 0.009,
+          "mass": 0.01,
+          "stiffness": 400.0,
+          "damping": 0.4,
+          "contact_stiffness": 800,
+          "contact_damping": 1,
+          "friction": 0.5,
+          "yield_strain": 0.08,
+          "break_strain": 0.3
+        }
+      },
+      "sensors": [
+        {
+          "name": "travel",
+          "source": "arm.q"
+        },
+        {
+          "name": "force",
+          "source": "probe.0",
+          "kind": "touch"
+        },
+        {
+          "name": "intact",
+          "source": "material.intact"
+        },
+        {
+          "name": "rest_length",
+          "source": "material.rest_length"
+        },
+        {
+          "name": "loss",
+          "source": "material.loss"
+        },
+        {
+          "name": "position",
+          "source": "material.position"
+        }
+      ],
+      "goal": {
+        "field": "intact.0",
+        "target": 0,
+        "tolerance": 0.1
+      },
+      "cameras": {
+        "side": {
+          "eye": [
+            0.16,
+            -0.42,
+            0.18
+          ],
+          "target": [
+            0,
+            0,
+            0.07
+          ]
+        }
+      }
+    }
+  }
+}

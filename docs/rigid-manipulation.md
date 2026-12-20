@@ -442,8 +442,8 @@ normal force. No vacuum leakage or lip dynamics are simulated.
 `scene.sweep_sphere(center, radius, displacement)` checks the entire
 straight-line path against fixed spheres, oriented boxes and triangle
 faces, edges and vertices. It returns the earliest fraction in [0,1],
-shape index and outward normal, or None. The scalar rigid solver uses the
+shape index and outward normal, or None. Set `continuous=True` on World, step_scene or step_bodies to use the
 impact tangent plane for speculative sphere contacts against translating
-primitives. This avoids false stops on glancing misses. A step still solves
-one set of impulses. Rotating geometry, subsequent impacts within a step
-and the batched solver have no continuous collision guarantee.
+primitives. The flag also works with CPU and CUDA WorldBatch. This avoids false stops on glancing misses. A step still solves
+one set of impulses. Rotating geometry, mesh pairs in WorldBatch and subsequent impacts
+within a step have no continuous collision guarantee.

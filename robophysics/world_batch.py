@@ -97,6 +97,7 @@ class WorldBatch:
             "link_pairs",
             "constraints",
             "surfaces",
+            "continuous",
             "pad_compliance",
             "frictionloss",
             "scene",

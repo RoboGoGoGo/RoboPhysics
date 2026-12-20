@@ -155,7 +155,7 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![Studio library with a soft grasp, water relay and differential drive](docs/studio-library.png)
 
-Explore 135 simulations across manipulation, mechanisms, dynamics, electric
+Explore 136 simulations across manipulation, mechanisms, dynamics, electric
 drives, vibrations, thermal systems, fluid systems, pneumatics, liquid,
 fabric, grains, cables, elastic solids and viscoelasticity. Search by task,
 control or sensor, filter by category and bookmark simulations in your browser.
@@ -329,7 +329,7 @@ with [Spherical vacuum pickup](http://localhost:8767/scene/curved_pick)
 and inspect current and winding temperature in the
 [Voltage-driven slider](http://localhost:8767/scene/coil_lift).
 
-[Download all 135 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 136 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs for both trials. Each pair changes one input
 channel and ends with one trial inside the goal band and one outside.

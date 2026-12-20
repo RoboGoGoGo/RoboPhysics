@@ -14,6 +14,7 @@ def run_trials(case, device):
         "jaw_center",
         "soft_landing",
         "tripod_pick",
+        "snap_strip",
         "coil_lift",
         "curved_pick",
     ):

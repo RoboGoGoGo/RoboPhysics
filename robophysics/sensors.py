@@ -152,6 +152,26 @@ class Sensor:
 
 def _impacts(env):
     """Normalize signs so each record reports the impulse on the first site."""
+    batch = isinstance(env, WorldBatch)
+    model = env._world if batch else env
+    if model._network is not None:
+
+        def field(key):
+            return env._state[None, key] if batch else model._extra[key]
+
+        p = field("material.contact_point")
+        n = field("material.contact_normal")
+        impulses = field("material.contact_impulse")
+        ground = field("material.floor_impulse")
+        up = ground[..., 0, :] * 0
+        up[..., 2] = 1.0
+        for j in range(p.shape[-2]):
+            for i in range(len(model._spheres)):
+                impulse = impulses[..., i, j, :]
+                if batch or np.any(impulse):
+                    yield f"node.{j}", f"probe.{i}", p[..., j, :], n[..., i, j, :], impulse, 0.0
+            if np.isfinite(model._options.get("floor", -np.inf)) and (batch or np.any(ground[j])):
+                yield f"node.{j}", "floor", p[..., j, :], up, ground[..., j, :], 0.0
     for hit in env.contacts:
         if isinstance(env, WorldBatch):
             a, b = hit.receiver, hit.other
@@ -231,6 +251,8 @@ def _contact_reader(env, model, source):
     target = model.aliases.get(source.target, source.target)
     scene = model._options.get("scene")
     allowed = {name for name, part in model._objects.items() if isinstance(part, (Fixture, Body))}
+    if model._network is not None:
+        allowed.update(f"node.{i}" for i in range(len(model._network.spec.points)))
     allowed.update(f"probe.{i}" for i in range(len(model._spheres)))
     if scene is not None:
         allowed.update(f"fixed.{i}" for i in range(len(scene.shapes)))

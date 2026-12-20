@@ -10,6 +10,7 @@ import numpy as np
 
 from .actuation import JointMotor, SeriesMotor
 from .arm import _array
+from .bonded import BondedMaterial, scalar_probes
 from .fixture import Fixture
 from .functional import (
     Battery,
@@ -140,6 +141,7 @@ class World:
         joint_drive=None,
         motor=None,
         free_root=False,
+        material=None,
         cups=(),
         aliases=None,
         **options,
@@ -153,7 +155,9 @@ class World:
         if machine.time or len(set(bodies)) != len(bodies):
             raise ValueError("Use a fresh machine and distinct rigid bodies")
         allowed = {"floor", "floor_friction", "iterations", "scene", "fixture_contacts"}
-        allowed.add("surfaces")
+        allowed.update(("surfaces", "continuous"))
+        if type(options.get("continuous", False)) is not bool:
+            raise ValueError("Expected boolean continuous option")
         if "surfaces" in options:
             scene = options.get("scene")
             sites = {"floor"}
@@ -293,6 +297,23 @@ class World:
                 self._extra[key] = np.zeros((len(bodies), 3))
                 self._actions.add(key)
         model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
+        self._network = None
+        if material is not None:
+            if (
+                not isinstance(material, BondedMaterial)
+                or not spheres
+                or any(s.radius is None for s in spheres)
+                or bodies
+                or machine.fixtures
+                or options.get("scene") is not None
+            ):
+                raise ValueError(
+                    "Bonded material requires spherical robot probes and optional floor only"
+                )
+            self._network, initial = deepcopy(material).bind(self.dt, self._spheres)
+            self._extra.update(initial)
+            self._actions.add("material.force")
+            model = (*model, self._network)
         if self._free_root:
             model = (*model, "free_root")
             self._extra["arm.base_rotation"] = np.eye(3)
@@ -445,6 +466,24 @@ class World:
             raise ValueError(f"Out of range: {key}")
         return value
 
+    def _coupled_effort(self, mass, bias, origins, rotations):
+        state = {k: v[None] for k, v in self._extra.items() if k.startswith("material.")}
+        reaction, fields = self._network.advance(
+            np,
+            state,
+            self._arm.gravity,
+            self.dt,
+            self._options.get("floor", -np.inf),
+            scalar_probes(self, origins, rotations),
+        )
+        self._extra.update({k: v[0] for k, v in fields.items()})
+        base = (
+            self._root_effort(mass, bias, origins, rotations)
+            if self._free_root
+            else self._extra["arm.effort"]
+        )
+        return base + reaction[0]
+
     def _root_effort(self, mass, bias, origins, rotations):
         # Cancel the moving Euler axes' acceleration at the chart origin.
         # Rates now integrate body angular velocity throughout the step.
@@ -455,6 +494,13 @@ class World:
         if not isinstance(state, dict) or state.keys() != self._fields.keys() | self._extra.keys():
             raise ValueError("Unexpected state fields")
         values = {key: self._validated_field(key, value) for key, value in state.items()}
+        if self._network is not None:
+            if (
+                np.any(values["material.rest_length"] <= 0)
+                or np.any(values["material.loss"] < 0)
+                or np.any(~np.isin(values["material.intact"], [0, 1]))
+            ):
+                raise ValueError("Invalid bond history")
         if self._free_root:
             frame = values["arm.base_rotation"]
             if (
@@ -576,6 +622,8 @@ class World:
                         if self._free_root:
                             arm = mounted_arm(arm, self._extra["arm.base_rotation"])
                             effort = self._root_effort
+                        if self._network is not None:
+                            effort = self._coupled_effort
                         q, v, hits = self._machine.step_scene(
                             arm,
                             self._extra["arm.q"],

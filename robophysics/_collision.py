@@ -181,7 +181,7 @@ def _separating_axes(a, b, relative_motion, padding):
         yield 0.5 * (p + s * u + q + t * v), normal, gaps[best]
 
 
-def manifold(a, b, relative_motion, padding):
+def manifold(a, b, relative_motion, padding, *, continuous=False):
     """Return world point, normal from a toward b, and signed separation."""
     if getattr(a, "solid", None) is not None or getattr(b, "solid", None) is not None:
         from .solid import solid_contacts
@@ -190,9 +190,14 @@ def manifold(a, b, relative_motion, padding):
     elif a.radius is None and b.radius is None:
         yield from _boxes(a, b, relative_motion, padding)
     else:
-        sphere, other, sign = (a, b, 1.0) if a.radius is not None else (b, a, -1.0)
+        sphere, other, sign = (a, b, 1.0) if b.radius is None else (b, a, -1.0)
         distance, normal = sphere_plane(
-            other, sphere.position, sphere.radius, -sign * relative_motion, padding
+            other,
+            sphere.position,
+            sphere.radius,
+            -sign * relative_motion,
+            padding,
+            continuous=continuous,
         )
         if not np.isfinite(distance):
             return
@@ -235,11 +240,11 @@ def sweep_primitive(shape, center, radius, motion):
     return (best, shape.rotation @ axis) if best <= 1 else None
 
 
-def sphere_plane(shape, center, radius, motion, padding=0.0):
+def sphere_plane(shape, center, radius, motion, padding=0.0, *, continuous=False):
     """Speculative contact against the tangent plane at first impact."""
     d, inward = distance(shape, center)
     gap = d - radius
-    if gap > 1.0e-7 and gap <= inward @ motion + 1.0e-12:
+    if continuous and gap > 1.0e-7 and gap <= inward @ motion + 1.0e-12:
         hit = sweep_primitive(shape, center, radius, motion)
         if hit is not None:
             t, outward = hit

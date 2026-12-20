@@ -8,7 +8,9 @@ from ._batch_arm import Tree, dot, mv, prepare_arm, rotation, skew
 from ._batch_boxes import box_contacts, drift
 from ._batch_solids import components, prepare_box
 from ._batch_solids import pairs as solid_pairs
+from ._batch_sweep import sweep
 from .arm import _array
+from .bonded import batch_probes
 from .contact import LinkBox, Sphere
 from .link_geometry import LinkMesh
 from .mechanisms import DistanceClosure, JointCoupling, advance_root
@@ -47,6 +49,7 @@ class Contacts:
         self.world = w = batch._world
         opts = w._options
         self.dt = batch.dt
+        self.network = None if w._network is None else w._network.on_device(batch._array)
         self.arm = w._arm
         self.n = 0 if self.arm is None else len(self.arm.axis)
         self.base = self.n + len(batch._groups)
@@ -239,7 +242,7 @@ class Contacts:
         unit = xp.where(outside[:, None], diff / xp.where(outside, d, 1.0)[:, None], inside)
         return xp.where(outside, d, -dot(face, clearance)), mv(site.rotation, unit)
 
-    def _pairs(self, x, tree):
+    def _pairs(self, x, tree, velocity):
         probes, fixtures, bodies = self._sites(x, tree)
 
         def floor(site):
@@ -273,10 +276,14 @@ class Contacts:
                         yield a, b, point, n, gap
                 else:
                     distance, n = self._distance(a, b.center)
+                    if self.world._options.get("continuous"):
+                        distance, n = sweep(self, b, a, velocity, distance, n)
                     point = b.center - (0.5 * (distance + b.radius))[:, None] * n
                     yield a, b, point, -n, distance - b.radius
                 return
             distance, n = self._distance(b, a.center)
+            if self.world._options.get("continuous"):
+                distance, n = sweep(self, a, b, velocity, distance, n)
             gap = distance - a.radius
             radius = a.radius if probe else (0.5 * (distance + a.radius))[:, None]
             yield a, b, a.center - radius * n, n, gap
@@ -309,7 +316,7 @@ class Contacts:
         xp = self.xp
         rows = []
         used = {}
-        for a, b, point, n, gap in self._pairs(x, tree):
+        for a, b, point, n, gap in self._pairs(x, tree, velocity):
             jac = self.batch._zero[:, None, None] + self.jac_template
             for site, sign in ((a, 1), (b, -1)):
                 if site is not None and site.jacobian is not None:
@@ -497,6 +504,19 @@ class Contacts:
         if n:
             inverse[:, :n, :n] = tree.inverse
             velocity[:, :n] = tree.velocity
+            if self.network is not None:
+                state = {k: x[None, k] for k in self.world._extra if k.startswith("material.")}
+                reaction, fields = self.network.advance(
+                    xp,
+                    state,
+                    self.gravity,
+                    self.dt,
+                    self.floor,
+                    batch_probes(self, tree, x[None, "arm.v"]),
+                )
+                velocity[:, :n] += self.dt * mv(tree.inverse, reaction)
+                for k, value in fields.items():
+                    y[None, k] = value
             for j in range(n):
                 lo = hi = None
                 if self.limits is not None:

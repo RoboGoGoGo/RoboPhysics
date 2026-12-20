@@ -387,3 +387,33 @@ Winding resistance increases with temperature. The transmission force
 saturates at the joint rating. Current is unrestricted. Rotor and circuit
 are solved together at the start-of-step joint velocity. Use a short
 timestep for stiff transmissions or light links and verify convergence.
+
+## Bonded materials
+
+`World(..., material=BondedMaterial(...))` from `robophysics.bonded`
+couples a robot with spherical probes to a network of point masses in
+World and WorldBatch. Supply XYZ `points` in metres, index pairs in
+`bonds`, mass per node in kg, node radius, axial and contact stiffnesses
+in N/m and damping in N s/m. Optionally pin node indices. The
+[press task](../robophysics/tasks_data/snap_strip.json) gives a full model.
+
+At the start of a step, each intact bond adjusts its rest length when
+elastic extension exceeds yield_strain times original length in either
+direction. Tensile strain relative to the original length at or above
+break_strain permanently removes the bond. Both limits default to infinity.
+Read material.rest_length, material.intact and material.loss for permanent
+set, connectivity and cumulative elastic energy released by yielding and
+fracture in J. Loss excludes viscous and sliding dissipation.
+
+Use material.force for persistent per-node forces. Read material.position,
+material.velocity and material.pad_force for node motion and net reactions
+on the probes. Touch, wrench and contact events use the node center for
+force application. The collision radius gives the contact onset. Record
+individual nodes with camera IDs node.0, node.1 and so on.
+
+Only an optional horizontal floor and robot probes collide with the
+network. There is no self-contact, bending law or tetrahedral fracture.
+Use diagonal bonds for shear resistance. This explicit model targets
+small networks. Check results at a shorter timestep, especially when a
+light tool touches several nodes. The timestep guard bounds the isolated
+network and does not include the articulated tool's effective mass.

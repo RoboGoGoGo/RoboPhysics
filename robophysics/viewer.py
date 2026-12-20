@@ -39,16 +39,16 @@ def _sample(camera, state, reward, info, action):
     world = camera.env
     offsets, rotations = camera._poses(0)
     contacts = []
-    for hit in world.contacts:
-        impulse = host(hit.impulse[0])
+    from .sensors import _impacts
+
+    for a, b, point, _, impulses, _ in _impacts(world):
+        impulse = host(impulses[0])
         if np.any(impulse):
             contacts.append(
                 {
-                    "a": hit.receiver,
-                    "b": hit.other.rsplit(".", 1)[0]
-                    if hit.other.startswith("fixture.")
-                    else hit.other,
-                    "point": host(hit.point[0]).tolist(),
+                    "a": a,
+                    "b": b,
+                    "point": host(point[0]).tolist(),
                     "force": (impulse / world.dt).tolist(),
                 }
             )
@@ -176,6 +176,7 @@ _DEMOS = {
     "push": ([2.0],),
     "vacuum_pick": ([0.092, 50000],),
     "jaw_center": ([0.034],),
+    "snap_strip": ([0.07],),
     "tripod_pick": ([0.012, 0.024, 0.024, 0.024], 9, [0.095, 0.024, 0.024, 0.024]),
     "curved_pick": ([0.09, 65000],),
     "coil_lift": ([1.92],),
@@ -242,6 +243,7 @@ _ALTERNATIVES = {
     "push": ("Push with 0.28 N", 0, 0.28),
     "vacuum_pick": ("Vent the cup", 1, 0),
     "jaw_center": ("Stop before centering", 0, 0.019),
+    "snap_strip": ("Limit press travel", 0, 0.01),
     "tripod_pick": ("Open the third finger", 3, 0),
     "curved_pick": ("Reduce the pressure", 1, 5000),
     "coil_lift": ("Reduce the voltage", 0, 1),

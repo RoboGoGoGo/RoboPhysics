@@ -12,7 +12,7 @@ model or selects a packaged experiment. Both run directly in Python.
 Run `python -m scripts.record_robot_trials build/robot-trials.zip` from a
 checkout. Choose a new output file for each run. The archive includes
 planar and spherical vacuum pickup, a three-finger grasp, coupled jaw
-centering, two motorized lifts and a compliant landing. The two trials in each task share a reset and differ on one
+centering, two motorized lifts, a breakable strip and a compliant landing. The two trials in each task share a reset and differ on one
 control channel. The task JSON preserves the instruction, physical
 model, camera calibration, action bounds, units and state names.
 
@@ -648,7 +648,10 @@ plugins or remote assets.
   arguments. One vacuum input in Pa follows the joint inputs for each cup.
   See [vacuum pickup](../robophysics/tasks_data/vacuum_pick.json) and
   [coupled jaws](../robophysics/tasks_data/jaw_center.json).
-- Optional model fields include `floor`, `floor_friction`, `iterations`
+- Use `network` for a bonded deformable material as in
+  [breakable strip](../robophysics/tasks_data/snap_strip.json).
+  See [material contact](world.md#bonded-materials) for constraints.
+- Optional model fields include `floor`, `floor_friction`, `continuous`, `iterations`
   and `surfaces`. The floor is absent unless specified. Each surface
   maps a contact site to friction and optional stiffness, damping, kinetic
   friction (`kinetic`) and transition speed (`transition`).

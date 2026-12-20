@@ -9,6 +9,7 @@ import numpy as np
 
 from . import assemblies, objects
 from .actuation import JointMotor, SeriesMotor
+from .bonded import BondedMaterial
 from .camera import Pinhole
 from .fill import make_station
 from .mesh import TriangleMesh
@@ -76,7 +77,17 @@ def _model(model, dt):
     _fields(
         model,
         ["type"],
-        ["objects", "robot", "materials", "floor", "floor_friction", "iterations", "surfaces"],
+        [
+            "objects",
+            "robot",
+            "materials",
+            "floor",
+            "floor_friction",
+            "iterations",
+            "surfaces",
+            "network",
+            "continuous",
+        ],
     )
     if model["type"] != "assembly":
         raise ValueError("Expected station or assembly model")
@@ -114,7 +125,25 @@ def _model(model, dt):
                 raise ValueError("Unknown contact material")
             params.update(materials[entry["material"]])
         parts[name] = build(**params)
-    opts = {k: model[k] for k in ("floor", "floor_friction", "iterations") if k in model}
+    opts = {
+        k: model[k] for k in ("floor", "floor_friction", "iterations", "continuous") if k in model
+    }
+    if "network" in model:
+        _fields(
+            model["network"],
+            [
+                "points",
+                "bonds",
+                "mass",
+                "radius",
+                "stiffness",
+                "damping",
+                "contact_stiffness",
+                "contact_damping",
+            ],
+            ["friction", "yield_strain", "break_strain", "pinned"],
+        )
+        opts["material"] = BondedMaterial(**model["network"])
     if "surfaces" in model:
         if not isinstance(model["surfaces"], dict):
             raise ValueError("Expected contact sites mapped to surface properties")

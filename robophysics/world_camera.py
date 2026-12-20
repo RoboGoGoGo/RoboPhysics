@@ -86,6 +86,13 @@ class WorldCamera:
                 geo.sphere(index, np.zeros(3), body.radius, color)
             else:
                 geo.box(index, np.zeros(3), body.half, color)
+        self._nodes = []
+        if model._network is not None:
+            spec = model._network.spec
+            for i in range(len(spec.points)):
+                index, color = assign(f"node.{i}")
+                self._nodes.append(index)
+                geo.sphere(index, np.zeros(3), spec.radius, color)
         self._links = []
         for i, probe in enumerate(model._spheres):
             index, color = assign(f"probe.{i}")
@@ -139,6 +146,8 @@ class WorldCamera:
                 rotations[index] = read(name + ".rotation")
             else:
                 offsets[index], rotations[index] = fixture.transform(read(name + ".q"))
+        if self._nodes:
+            offsets[self._nodes] = read("material.position")
         if self._links:
             arm = self._model._arm
             if self._model._free_root:

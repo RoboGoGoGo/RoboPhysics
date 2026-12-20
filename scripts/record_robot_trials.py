@@ -19,6 +19,7 @@ TASKS = (
     "motor_lift",
     "soft_landing",
     "tripod_pick",
+    "snap_strip",
     "coil_lift",
     "curved_pick",
 )

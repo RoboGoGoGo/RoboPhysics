@@ -1,14 +1,16 @@
 """Impulse contact between an articulated robot, free bodies and a horizontal table."""
 
 from dataclasses import dataclass
+from functools import partial
 from itertools import product
 
 import numpy as np
 
+from . import _collision
 from ._backend import njit
 from ._bounds import _resolve, _unresolved
 from ._collision import distance as shape_distance
-from ._collision import manifold, overlapping_pairs, sphere_plane
+from ._collision import overlapping_pairs
 from ._math import _cross, _dot
 from ._rotation import midpoint
 from .arm import _array
@@ -493,6 +495,7 @@ def step_scene(
     surfaces=None,
     suction=(),
     constraints=(),
+    continuous=False,
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -525,6 +528,7 @@ def step_scene(
         surfaces,
         suction,
         constraints,
+        continuous,
     )
 
 
@@ -546,6 +550,7 @@ def step_bodies(
     previous_contacts=(),
     fixture_contacts=False,
     surfaces=None,
+    continuous=False,
 ):
     """Advance free bodies and return dry impacts.
 
@@ -575,6 +580,7 @@ def step_bodies(
         previous_contacts=previous_contacts,
         fixture_contacts=fixture_contacts,
         surfaces=surfaces,
+        continuous=continuous,
     )
     return contacts
 
@@ -615,7 +621,10 @@ def _integrate(
     surfaces=None,
     suction=(),
     constraints=(),
+    continuous=False,
 ):
+    manifold = partial(_collision.manifold, continuous=continuous)
+    sphere_plane = partial(_collision.sphere_plane, continuous=continuous)
     if scene is not None and not isinstance(scene, StaticScene):
         raise ValueError("Expected a StaticScene")
     if pad_compliance is not None and not isinstance(pad_compliance, PadCompliance):
@@ -1010,6 +1019,12 @@ def _integrate(
                 for p, normal, gap in manifold(
                     a, b, dt * (speeds[i] - speeds[j]), sweep[i] + sweep[j]
                 ):
+                    add(i, p, normal, gap, spheres[i].friction, None, other_sphere=j)
+                continue
+            if continuous:
+                a = Fixed(points[j], radius=radii[j])
+                b = Fixed(points[i], radius=radii[i])
+                for p, normal, gap in manifold(a, b, dt * (speeds[i] - speeds[j]), 0.0):
                     add(i, p, normal, gap, spheres[i].friction, None, other_sphere=j)
                 continue
             axis = points[i] - points[j]
