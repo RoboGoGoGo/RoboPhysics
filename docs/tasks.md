@@ -12,7 +12,8 @@ model or selects a packaged experiment. Both run directly in Python.
 Run `python -m scripts.record_robot_trials build/robot-trials.zip` from a
 checkout. Choose a new output file for each run. The archive includes
 planar and spherical vacuum pickup, a three-finger grasp, coupled jaw
-centering, two motorized lifts, a breakable strip and a compliant landing. The two trials in each task share a reset and differ on one
+centering, two motorized lifts, a breakable strip and a compliant landing. The two trials in each task share a reset and
+differ on one
 control channel. The task JSON preserves the instruction, physical
 model, camera calibration, action bounds, units and state names.
 
@@ -29,12 +30,27 @@ with ZipFile("build/robot-trials.zip") as archive:
         print(images.shape, actions.shape, next_state.shape)
 ```
 
+Add `--variants 3` for three additional randomized pairs per task. This
+produces 64 episodes across eight tasks. Variant directories are listed
+in manifest.json. Each task.json stores the sampled model and camera.
+Robot link mass and inertia vary together by up to 10%, payload mass
+by 15%, surface friction by 20% and eye position by 15 mm per coordinate.
+Where present, contact or bond stiffness, motor response time and winding
+resistance vary by up to 10%. These are illustrative ranges. Check outcome
+labels on every rollout since a nominal demonstration can fail on a variant.
+Keep privileged `physics.*` arrays out of policy inputs. These fields contain
+the complete physics state at each observation for analysis and supervision.
+
 The camera sees physical geometry. Studio also offers illustrative
 housings. Each archive has N actions and N+1 observations, including
 reset. At index t the policy sees the image and state before action t.
 The reward and success flag at t correspond to the resulting frame at
-t+1. Use `time_s` to align the frames and contact lists. Contacts cover
-only the last physics tick of each control interval. Zero axial depth
+t+1. Use `time_s` to align the frames and contact lists. Each list includes
+all loaded contacts from every physics tick since the previous frame,
+with individual timestamps. Pass `contact_log=[]` as a named list to
+`TaskBatch.step` or `WorldBatch.step` to collect these events. The list
+receives one entry per physics tick, grouped by batch lane. This optional
+path copies event data to the host. Zero axial depth
 and instance ID zero denote the background.
 
 These are demonstration and comparison episodes. Keep paired runs in

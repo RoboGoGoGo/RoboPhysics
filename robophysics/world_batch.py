@@ -345,7 +345,11 @@ class WorldBatch:
                 for r, old in zip(self._contact.records, previous, strict=True):
                     r.point[:], r.normal[:], r.impulse[:] = old.point, old.normal, old.impulse
 
-    def step(self, actions=None, *, steps=1):
+    def step(self, actions=None, *, steps=1, contact_log=None):
+        """Optionally append a list of per-lane contact events for each physics tick."""
+        if contact_log is not None and type(contact_log) is not list:
+            raise ValueError("Expected a list for contact_log")
+        pending = []
         actions = {} if actions is None else actions
         if (
             not isinstance(actions, dict)
@@ -362,11 +366,23 @@ class WorldBatch:
                 self._state[slot][:] = value
             self._bad[:] = False
             with np.errstate(over="raise", invalid="raise", divide="raise"):
-                for _ in range(steps):
+                for tick in range(1, steps + 1):
                     if self._graph is None:
                         self._advance()
                     else:
                         self._graph.replay()
+                    if contact_log is not None:
+                        from .sensors import contact_events
+
+                        self._has_contacts = self._contact is not None
+                        frame = []
+                        for lane in range(self.size):
+                            events = contact_events(self, lane=lane)
+                            time = float((self._ticks[lane] + tick) * self.dt)
+                            for event in events:
+                                event["time_s"] = time
+                            frame.append(events)
+                        pending.append(frame)
             if self._bad.any():
                 bad = np.flatnonzero(self._host(self._bad))
                 raise FloatingPointError(f"Invalid batch response in lanes {bad[:10].tolist()}")
@@ -377,6 +393,8 @@ class WorldBatch:
             raise
         self._has_contacts = self._contact is not None
         self._ticks += steps
+        if contact_log is not None:
+            contact_log.extend(pending)
         return self.observe()
 
     def _advance(self):

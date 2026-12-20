@@ -63,3 +63,20 @@ def test_cuda():
     if not torch.cuda.is_available():
         raise unittest.SkipTest("requires CUDA")
     bonded("cuda")
+
+
+def test_contact_interval():
+    from robophysics.task_config import TaskConfig
+    from robophysics.tasks import example
+
+    batch, _ = TaskConfig.from_dict(example("snap_strip")).build(2)
+    log = []
+    for _ in range(8):
+        batch.step([[0.07], [0.01]], contact_log=log)
+    assert len(log) == 80
+    assert all(len(tick) == 2 for tick in log)
+    assert any(e["other"] == "probe.0" for tick in log for e in tick[0])
+    for i, tick in enumerate(log, 1):
+        for lane in tick:
+            for e in lane:
+                assert e["time_s"] == i * batch.world.dt

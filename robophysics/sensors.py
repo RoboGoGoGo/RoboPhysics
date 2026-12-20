@@ -424,8 +424,13 @@ class SensorSuite:
         self._start(self.env.reset())
         return self.observe()
 
-    def step(self, actions=None):
-        state = self.env.step(actions, steps=self._stride)
+    def step(self, actions=None, *, contact_log=None):
+        if contact_log is None:
+            state = self.env.step(actions, steps=self._stride)
+        elif isinstance(self.env, WorldBatch):
+            state = self.env.step(actions, steps=self._stride, contact_log=contact_log)
+        else:
+            raise ValueError("Interval contact logs require a WorldBatch")
         values = self._measure(state, self._sample + 1)
         for name, value in values.items():
             queue = self._queues[name]

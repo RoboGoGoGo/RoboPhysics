@@ -389,7 +389,7 @@ class TaskBatch:
     def reset(self):
         return self._state(self.suite.reset())
 
-    def step(self, actions):
+    def step(self, actions, *, contact_log=None):
         """Advance one control interval. Return sensor state, reward and optional success."""
         xp = self._xp
         if xp is not np and isinstance(actions, xp.Tensor):
@@ -417,7 +417,7 @@ class TaskBatch:
                 full[:, self._active] = command
                 command = full
             controls[self._control] = command
-        state = self._state(self.suite.step(controls))
+        state = self._state(self.suite.step(controls, contact_log=contact_log))
         if self.goal is None:
             return state, xp.zeros_like(state[:, 0]), None
         error = abs(state[:, self._goal_index] - self.goal["target"])
