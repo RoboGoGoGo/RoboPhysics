@@ -6,8 +6,11 @@ import numpy as np
 
 from ._batch_arm import Tree, dot, mv, prepare_arm, rotation, skew
 from ._batch_boxes import box_contacts, drift
+from ._batch_solids import components, prepare_box
+from ._batch_solids import pairs as solid_pairs
 from .arm import _array
 from .contact import LinkBox, Sphere
+from .link_geometry import LinkMesh
 from .mechanisms import JointCoupling
 from .rigid import LinkPairs, PadCompliance
 from .scene import Fixed, StaticScene
@@ -34,6 +37,7 @@ class _Site:
     jacobian: object
     half: object = None
     rotation: object = None
+    parts: tuple = ()
 
 
 class Contacts:
@@ -60,8 +64,10 @@ class Contacts:
             or not 0 <= self.floor_mu < np.inf
         ):
             raise ValueError("Invalid batch contact settings")
-        if any(b.solid is not None for b in w._bodies):
-            raise ValueError("WorldBatch supports free spheres and boxes")
+        self.meshes = {
+            id(b): components(batch, getattr(b, "solid", None)) for b in (*w._spheres, *w._bodies)
+        }
+        self.box_data = prepare_box(batch)
         self.lanes = batch._array(np.arange(batch.size))
         self.slots = batch._array(np.arange(16))
         self.shapes = [
@@ -99,7 +105,9 @@ class Contacts:
         }
         self.probes = []
         for probe in w._spheres:
-            if not isinstance(probe, (Sphere, LinkBox)) or probe.body >= len(self.arm.mass):
+            if not isinstance(probe, (Sphere, LinkBox, LinkMesh)) or probe.body >= len(
+                self.arm.mass
+            ):
                 raise ValueError("Invalid arm probe")
             self.probes.append(
                 (
@@ -169,6 +177,7 @@ class Contacts:
                     robot,
                     half,
                     None if half is None else tree.rotations[p.body] @ rotation_local,
+                    self.meshes[id(p)],
                 )
             )
         fixtures = []
@@ -206,6 +215,7 @@ class Contacts:
                     body,
                     self.shapes[i][0],
                     x[b, "rotation"],
+                    self.meshes[id(b)],
                 )
             )
         return probes, fixtures, bodies
@@ -237,6 +247,11 @@ class Contacts:
             if site.radius is not None:
                 point = site.center - site.radius * n
                 yield site, None, point, n, point[:, 2] - self.floor
+            elif site.parts:
+                for part in site.parts:
+                    for vertex in part[0]:
+                        point = site.center + mv(site.rotation, vertex)
+                        yield site, None, point, n, point[:, 2] - self.floor
             else:
                 for i in range(8):
                     point = site.center
@@ -248,6 +263,10 @@ class Contacts:
         def pair(a, b, probe=False):
             # A probe contacts a fixed or moving fixture at the probe surface.
             # Free spheres and self-contact use the midpoint of both surfaces.
+            if a.parts or b.parts:
+                for point, n, gap in solid_pairs(self, a, b):
+                    yield a, b, point, n, gap
+                return
             if a.radius is None:
                 if b.radius is None:
                     for point, n, gap in box_contacts(self, a, b):
@@ -305,7 +324,7 @@ class Contacts:
             closing = dot(n, relative)
             other = "floor" if b is None else b.name
             adhesion = self.batch._zero
-            if other in self.cups and a.name.startswith("body."):
+            if other in self.cups and a.name.startswith("body.") and not a.parts:
                 index, cup, axis = self.cups[other]
                 probe = self.probes[cup.probe][0]
                 axis = mv(tree.rotations[probe.body], axis)

@@ -136,8 +136,8 @@ A numerical failure rolls back the whole call, including controls and time.
 | Sensors, water tanks, mounted loads, valves and pumps | Yes | Yes |
 | DC circuits | General resistive networks | Independent series paths in parallel across each battery, up to one switch per path |
 | Heat | Includes stiff flux solve | Constant conductance matrix with diagonal at most 10,000 times capacity divided by timestep |
-| Articulated arms and probe contacts | Yes | Hinge, slide and welded links with sphere and box probes, joint limits and dry friction |
-| Free bodies | Spheres, boxes, convex and compound shapes | Spheres and oriented boxes with translation and spin |
+| Articulated arms and probe contacts | Yes | Hinge, slide and welded links with sphere, box and convex mesh probes, joint limits and dry friction |
+| Free bodies | Spheres, boxes, convex and compound shapes | Spheres, oriented boxes and convex compounds with translation and spin |
 | Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres and oriented boxes |
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
 | Compliant contact and suction | Yes | Yes, excluding patch spin |
@@ -241,6 +241,12 @@ the receiver. Divide by `batch.dt` for the average contact force in N.
 Only nonzero impulses indicate loaded contacts. Reading these arrays
 returns detached copies. Restoring a checkpoint clears contact readings.
 
+For convex meshes, the batch solver uses per-component triangle and edge
+distances for spheres, all vertices for floor contact and one representative
+point per convex pair on the separating axis. The scalar solver retains
+larger face patches. Expect differences in rocking and friction moments.
+Use low-poly hulls since edge pairs contribute quadratically to memory and work.
+
 This path uses dense matrices and a fixed set of candidate pairs. Work
 grows quadratically with free sphere count. Use small scenes and check
 convergence by decreasing the timestep and increasing solver iterations
@@ -317,12 +323,12 @@ held = world.step({"arm.vacuum": [30000]}, steps=10)
 released = world.step({"arm.vacuum": [0]})
 ```
 
-The rim must fit inside a free box face within the configured gap and tilt
-tolerance. A cup seals against the first qualifying box in model order.
+The rim must fit a planar box face or the facing hemisphere of a free
+sphere within tolerance. A cup seals against the first qualifying payload in model order.
 Maximum pull is pressure times disk area. The friction cone uses the
 remaining compressive load including vacuum preload. The solver releases
 when pressure vanishes or the rim loses its seal. The model has no pump
-transient, bending moment, leak dynamics or adhesion to curved surfaces.
+transient, bending moment or leak dynamics.
 Use a wrench to read tensile forces. Touch reports compression only.
 
 Pass `surfaces={"body.0": Surface(friction=0.6, stiffness=1000, damping=20)}`

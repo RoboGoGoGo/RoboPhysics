@@ -26,3 +26,49 @@ def test_mesh():
     q, v, hits = tip.step([0], [0], [0], 0.001, floor=-0.08)
     assert hits
     np.testing.assert_allclose(v, 0, atol=1e-9)
+
+
+def mesh_lanes(device):
+    from robophysics.rigid import Body
+    from robophysics.solid import Solid
+    from robophysics.world_batch import WorldBatch
+
+    mesh = round_link(0.04, 0.08, capsule=False, sides=8)
+    b = Body(0.2, [0, 0, 0.04], solid=Solid(mesh))
+    sphere = Body(0.1, [0, 0, 0.1], radius=0.02)
+    scene = StaticScene([Fixed([0, 0, -0.01], half_extents=[0.3, 0.3, 0.01])])
+    w = World(dt=0.001, scene=scene, bodies=[b, sphere], iterations=12)
+    batch = WorldBatch(w, 2, device=device)
+    if device == "cuda":
+        batch.capture()
+    batch.step(steps=3)
+    for i, body in enumerate((b, sphere)):
+        np.testing.assert_allclose(
+            batch.state_dict()[0]["state"][f"body.{i}.position"], body.position, atol=1e-8
+        )
+    tip = read(
+        MODEL.replace('<sphere radius=".05"/>', '<mesh filename="tip"/>'), meshes={"tip": mesh}
+    )
+    w = World(dt=0.001, **tip.world_options(), bodies=[Body(0.1, [1, 0, 0.06], radius=0.02)])
+    batch = WorldBatch(w, 2, device=device)
+    batch.step(steps=2)
+    expected = w.step(steps=2)
+    np.testing.assert_allclose(
+        batch.state_dict()[0]["state"]["arm.v"], expected["arm.v"], atol=1e-8
+    )
+
+
+def test_mesh_lanes():
+    mesh_lanes("cpu")
+
+
+def test_cuda():
+    import unittest
+
+    try:
+        import torch
+    except ImportError:
+        raise unittest.SkipTest("requires torch") from None
+    if not torch.cuda.is_available():
+        raise unittest.SkipTest("requires CUDA")
+    mesh_lanes("cuda")
