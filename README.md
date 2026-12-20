@@ -1,19 +1,20 @@
 # RoboPhysics
 
-**RoboPhysics is an open-source Python simulator for robots and the machines they interact with.**
-Apply joint torques, measure contact forces, connect a switch to a motor,
-or run the same controller across thousands of independent worlds.
-The core runs headlessly with Python 3.10+ and NumPy. Numba and CUDA are optional.
+**RoboPhysics is an open-source Python simulator for robot control and training data generation.**
+Load a robot from URDF, give it a task and record what it sees and does.
+Replay the same starting state with a different action to see how contact,
+motion and task success change.
 
-![Two simulated Panda grippers follow the same path. The 12 N grip lifts the red block onto the blue target while the 0.5 N grip leaves it on the orange square.](docs/grip.gif)
+For vision-language-action (VLA) research, [record paired episodes](#generate-robot-training-data)
+with instructions, calibrated images, actions and outcomes. For controller
+experiments, [run independent worlds](#batch-simulation-and-cuda) on CPU or CUDA.
+The core runs headlessly with Python 3.10+ and NumPy.
 
-**Same robot, same initial state, different grip force.** With 12 N commanded
-per finger, the gripper lifts a 120 g block by 79.7 mm and moves it 110 mm
-to the blue square. At 0.5 N the block stays on the table. The solver computes
-the contact and friction forces at each step. The block remains a free body
-throughout both trials. [Reproduce the comparison](#grasping-and-contact).
+**Start here** · [Install](#install-and-run) · [Training data](#generate-robot-training-data) · [Videos](#video-gallery) · [3D viewer](#interactive-3d-viewer) · [First simulation](#compare-two-actions-in-python)
 
-[Videos](#video-gallery) · [Install](#install-and-run) · [GPU rendering](#detailed-gpu-rendering-with-robographics) · [3D viewer](#interactive-3d-viewer) · [Manipulation](#run-a-manipulation-episode) · [First simulation](#compare-two-actions-in-python) · [Build a machine](#build-a-machine) · [Robots](#bring-your-own-robot) · [Sensors](#sensors-and-cameras) · [CUDA](#batch-simulation-and-cuda) · [Materials](#materials-and-fluids) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
+**Build a simulation** · [Manipulation](#run-a-manipulation-episode) · [Robots](#bring-your-own-robot) · [Build a machine](#build-a-machine) · [Sensors](#sensors-and-cameras) · [Materials](#materials-and-fluids) · [GPU rendering](#detailed-gpu-rendering-with-robographics)
+
+**Run and evaluate** · [CUDA](#batch-simulation-and-cuda) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
 
 ## Video gallery
 
@@ -51,12 +52,14 @@ Some play in slow motion to make fast contacts and deformations easier to see.
 
 | System | What you can change | What you can observe |
 | --- | --- | --- |
-| Robot arms and grippers | Joint efforts, limits, damping, collision geometry and payload mass | Motion, contact impulses, slip and support forces |
+| [Fixed and floating robots](#bring-your-own-robot) | URDF geometry, joint drives, mimic joints and closed chains | Base motion, joint state and contact impulses |
+| [Grippers and suction cups](docs/world.md#suction-and-contact-layers) | Pad friction, compliance, cup pressure and rim geometry | Slip, spin resistance and seal loss on flat or spherical payloads |
+| [Series elastic actuators](docs/world.md#voltage-driven-elastic-actuators) | Drive voltage, winding resistance and transmission stiffness | Motor current, winding temperature and transmitted effort |
 | Mechanisms | Hinges, slides, gears, racks, springs, latches and lead screws | Travel, speed, load and release conditions |
 | Powered machines | Battery charge, motor load, switches, resistance and heat transfer | Voltage, current, shaft motion and temperature |
 | Water systems | Valve opening, pump drive, supply level and tank mounting | Flow, pressure, water inventory and scale readings |
 | [Pneumatics](docs/pneumatics.md) | Valve opening, wall heat, cylinder loading and stroke | Gas inventory, pressure, temperature, piston motion and end-stop impulses |
-| Deformable materials | Elastic parameters, mesh resolution, sheet stiffness and plastic yield | Displacement, reaction forces, folds and layer contact |
+| Deformable materials | Elastic parameters, mesh resolution, sheet stiffness and plastic yield | Displacement, reaction forces, folds, permanent deformation and broken bonds |
 | Fluids | Flow velocity, viscosity, grid size and moving boundaries | Velocity fields, liquid fronts and reaction impulses |
 
 Models use SI units. You can build a single interactive world, compare
@@ -114,8 +117,64 @@ selects the simulator source for version 0.2.1. Record dependency versions
 alongside your experiment.
 
 ```sh
-python -m pip install "git+https://github.com/RoboGoGoGo/RoboPhysics.git@9819a9eb9e9be878c2f99042e6eaf8ae0605a5cd"
+python -m pip install "git+https://github.com/RoboGoGoGo/RoboPhysics.git@dcf013cfd8f80b8d7cd07c284fcc04007c5f4f09"
 ```
+
+## Generate robot training data
+
+Run this command from an [editable checkout](#installation-options) with a new
+output filename. It records **64 episodes and 1,440 action transitions** across
+[eight manipulation tasks](#run-a-manipulation-episode).
+
+```sh
+python -m scripts.record_robot_trials build/readme-episodes.zip --variants 3 --seed 42
+```
+
+Each task starts with two scripted trials from the same reset. Only one
+control channel changes. In `tripod_pick`, for example, the comparison
+keeps the third finger open while the other fingers and lift follow the
+same commands. Omit `--variants 3` for just the 16 original episodes.
+The three additional pairs per task vary the camera position, link mass
+and inertia, and, where applicable, payload properties, stiffness and motor
+parameters.
+
+Read the instruction and match each image to the action taken from that view.
+
+```python
+import json
+from io import BytesIO
+from zipfile import ZipFile
+
+import numpy as np
+
+with ZipFile("build/readme-episodes.zip") as archive:
+    task = json.loads(archive.read("tripod_pick/task.json"))
+    print(task["config"]["instruction"])
+    height = task["state_names"].index("center.2")
+    for trial in ("default", "comparison"):
+        data = archive.read(f"tripod_pick/{trial}.npz")
+        with np.load(BytesIO(data), allow_pickle=False) as episode:
+            images = episode["rgb"][:-1]
+            actions = episode["action"]
+            final_mm = 1000 * episode["state"][-1, height]
+            print(trial, images.shape, actions.shape, f"{final_mm:.1f} mm")
+```
+
+Each trial pairs 30 RGB frames with 30 four-channel actions. The ball
+center finishes at **110.8 mm** with all three fingers closed and **30.0 mm**
+with the third finger open. The target is 110 mm.
+
+| File | How to use it |
+| --- | --- |
+| `manifest.json` | Find each episode by `folder` and `trial`. Check `final_success` because a randomized variant can change the outcome. Keep both trials in the same dataset split. |
+| `task.json` in each folder | Read the instruction, sampled model, action bounds, units and camera calibration shared by the pair. |
+| `default.npz` and `comparison.npz` | For N actions, `time_s`, `state`, `rgb`, `depth_m` and `instance` have N+1 samples including reset. Apply `action[t]` after observation t. Both `reward[t]` and `success[t]` describe observation t+1. |
+| `<trial>_contacts.json` | Inspect contact events from every physics tick between consecutive observations. The reset entry is empty. |
+
+Keep the privileged `physics.*` arrays separate from policy inputs. They
+provide simulator state for analysis and supervision. See the
+[recording guide](docs/tasks.md#record-matched-robot-episodes) for randomization
+ranges and more examples.
 
 ## Detailed GPU rendering with RoboGraphics
 
@@ -328,6 +387,8 @@ the third finger and watch the ball roll away. Compare the force traces
 with [Spherical vacuum pickup](http://localhost:8767/scene/curved_pick)
 and inspect current and winding temperature in the
 [Voltage-driven slider](http://localhost:8767/scene/coil_lift).
+In [Breakable strip](http://localhost:8767/scene/snap_strip), press down
+until the bond at the left anchor breaks.
 
 [Download all 136 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
@@ -395,6 +456,10 @@ print(info, frame.rgb.shape)  # success at 1.0 s, (120, 160, 3)
 | [jaw_center](robophysics/tasks_data/jaw_center.json) | `[0.034]` m | Bring the block within 1.5 mm of center |
 | [motor_lift](robophysics/tasks_data/motor_lift.json) | `[0.111]` m | Lift the ball center to 148 mm |
 | [soft_landing](robophysics/tasks_data/soft_landing.json) | `[0]` N for 11 steps, then `[-2.04]` N | Hold a pad load of 4 N |
+| [tripod_pick](robophysics/tasks_data/tripod_pick.json) | `[0.012, 0.024, 0.024, 0.024]` m for 9 steps, then raise the first target to 0.095 m | Lift the ball center to 110 mm with three fingers |
+| [curved_pick](robophysics/tasks_data/curved_pick.json) | `[0.09, 65000]` m and Pa | Lift the sphere center to 110 mm with suction |
+| [coil_lift](robophysics/tasks_data/coil_lift.json) | `[1.92]` V | Move the slider 80 mm and track current and winding temperature |
+| [snap_strip](robophysics/tasks_data/snap_strip.json) | `[0.07]` m | Press the strip until the left anchor bond breaks |
 | [turret](robophysics/tasks_data/turret.json) | 0.12 N m at the base, add 2 N extension after 16 steps | Press the spring stop with 2 N |
 | [latch](robophysics/tasks_data/latch.json) | `[1, 0]` N for 6 steps, then `[1, 2]` N | Release the catch and pull the drawer 12 cm |
 | [catch](robophysics/tasks_data/catch.json) | `[3]` N | Catch a falling ball and support its 0.785 N weight |
@@ -475,7 +540,8 @@ leave the target on a later step.
 
 Both `push` and `station` ship as JSON. To test a heavier payload, double
 the ball mass, save the task and build a fresh batch. Change the XML in
-`model.robot.urdf` to try another fixed-base robot.
+`model.robot.urdf` to try another robot. Match the controls and
+observations to its joints.
 
 ```python
 import json
@@ -600,8 +666,9 @@ fuel exhaustion and replay a checkpoint.
 
 ## Bring your own robot
 
-The URDF reader supports fixed-base trees with fixed, revolute, continuous
-and prismatic joints. It uses each link's mass, inertia and inertial frame.
+The URDF reader supports fixed and floating bases. It reads fixed,
+revolute, continuous and prismatic joints and uses each link's mass,
+inertia and inertial frame.
 The stepper rejects excessive efforts and applies damping, friction and joint bounds.
 Joint commands follow the order in `robot.joint_names`.
 
@@ -624,8 +691,25 @@ for _ in range(50):
 print(robot.joint_names, q, v)
 ```
 
-This loads the robot alone. Use `bodies=` and `scene=` to add payloads and
-fixed geometry. Collision spheres are supported directly. With
+### Moving bases and closed chains
+
+- For a mobile robot, use `robot = load_urdf(path, base_speed=(5.0, 10.0))`
+  to cap linear and angular coordinate speeds in m/s and rad/s. The root
+  needs positive mass and inertia. Six passive coordinates precede the joints.
+- For unrestricted rotation, build `World(dt=0.001, **robot.world_options(free_root=True))`
+  and read orientation from `arm.base_rotation`. The default Euler coordinates
+  limit pitch to ±1.56 rad.
+- Couple joints with URDF `<mimic>` or `JointCoupling`. Use `PointClosure`
+  to join two link-local anchors or `DistanceClosure` to hold them a fixed
+  distance apart. In task JSON, `robot.closures` identifies links by name.
+
+See [articulated dynamics](docs/articulated-dynamics.md#transmissions-closures-and-moving-bases)
+for initialization, coordinate order and constraint limits.
+
+### Collision geometry
+
+Use `bodies=` and `scene=` to add payloads and fixed geometry.
+Collision spheres are supported directly. With
 `approximate=True`, the reader encloses boxes and cylinders in chains of
 spheres, which can cause early contact. Use `exact_boxes=True` to preserve
 box faces. Pass `meshes={"package://arm/tip.obj": TriangleMesh.from_obj(path)}`
@@ -635,8 +719,11 @@ camera rendering. A `<capsule radius="..." length="..."/>` uses an
 analytic round segment against spheres, other capsules, boxes and the
 floor. Length excludes both caps. With `round_sides=16`, cylinders and
 the capsule shells used for camera rendering and mesh contact use
-inscribed triangular facets. Higher multiples of four reduce radial error. The reader also supports mimic joints and a moving base through
-`base_speed`. Add closures through the world constraints API.
+inscribed triangular facets. Higher multiples of four reduce radial error.
+
+For fast spheres, enable `continuous=True` in `World` to check for impacts
+between steps. See [continuous sphere queries](docs/rigid-manipulation.md#continuous-sphere-queries)
+for supported shapes and limits on rotation and multiple impacts.
 
 For free-space trajectories, `joint_rollout` accepts an array of efforts
 shaped `(batch, steps, joints)` and returns positions and velocities shaped
@@ -646,6 +733,14 @@ See [articulated dynamics](docs/articulated-dynamics.md) for the batched API
 and the supported subset of MJCF.
 
 ## Grasping and contact
+
+![Two simulated Panda grippers follow the same path. The 12 N grip lifts the red block onto the blue target while the 0.5 N grip leaves it on the orange square.](docs/grip.gif)
+
+**Same robot, same initial state, different grip force.** With 12 N commanded
+per finger, the gripper lifts a 120 g block by 79.7 mm and moves it 110 mm
+to the blue square. At 0.5 N the block stays on the table. The solver computes
+the contact and friction forces at each step. The block remains a free body
+throughout both trials.
 
 For low iteration budgets, pass the previous step's impacts back into `step_bodies`, `step_scene` or `step`. The solver matches nearby points on the same pair, damps the previous impulses and projects them into the current friction cone. The default starts each step from zero. Clear the history on resets, teleports, changes in ordering, time step or contact model. Keep history with your caller state for reproducible continuation.
 
@@ -848,6 +943,7 @@ reaction impulse on the tool.
 | [`Slab`](docs/conduction.md) | Layered heat conduction | Heat flux, thermal contact, tip temperature and strip bending. |
 | [`Cable`](docs/deformable-materials.md#elastic-cables) | Compliant line segments with bending and stretch | Driven pins, payloads, guide contact and support tension. |
 | [`Grains`](docs/grains.md) | Compliant sphere contacts with friction and spin | Dry grains of different sizes, translating tools and measured reaction impulses. |
+| [`BondedMaterial`](docs/world.md#bonded-materials) | A network of nodes and bonds. Yield changes the rest length and tensile fracture permanently breaks a bond. | Spherical robot probes and floor contact. No self-contact. |
 | `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | [Articulated pads and moving planes](docs/deformable-materials.md#robot-and-platen-contact), pins and floor contact. No fracture or permanent crushing. |
 | [`Maxwell`](docs/deformable-materials.md#stress-relaxation-and-material-loss) | Time-dependent branches on a `SoftBody` | Stress relaxation, creep and dissipated energy on CPU or CUDA. |
 | `Sheet` | Triangle mesh with stretch and bending constraints | Cloth, permanent folds, layer friction and robot contact. No tearing. |
@@ -918,6 +1014,32 @@ Each benchmark checks the result against scalar simulation. The
 explain which operations are timed. [CUDA solver results](docs/cuda.md)
 cover rigid contact, elastic solids, particle liquids and periodic flow.
 
+### Three-finger pickup on CUDA
+
+[`WorldBatch.rollout`](docs/world.md#time-major-controls) takes controls in
+time order and records selected state fields. In this benchmark half the
+worlds keep one finger open. The benchmark checks the final ball height
+in every world.
+
+| Independent worlds on RTX A6000 | Tensor solver, world-steps/s | Fused Triton solver, world-steps/s |
+| ---: | ---: | ---: |
+| 128 | 3,461 | 22,113 |
+| 1,024 | 19,164 | 94,413 |
+
+These aggregate rates include control validation, physics and three state
+traces after warmup and graph capture. They exclude camera rendering,
+sensor postprocessing and file writes.
+
+```sh
+python -m benchmarks.robot_batch --device cuda --worlds 128 1024
+python -m benchmarks.robot_batch --device cuda --worlds 128 1024 --fused
+```
+
+Use `WorldBatch(..., device="cuda", fused=True)` to opt in. The tensor
+solver handles systems with more than 32 velocities, unsupported joint
+limit layouts, dry joint friction, bilateral constraints or compliant
+spin patches.
+
 ## Accuracy and limits
 
 Run the 15 core checks from a checkout with `[fast]` installed. They cover free fall,
@@ -954,10 +1076,15 @@ observations to assess particular model parameters.
 
 | Dataset | Evaluation | Recorded error |
 | --- | --- | --- |
+| [DFKI pendulum](docs/calibration.md#measured-revolute-joint) | Fit hinge parameters on the iLQR record and predict angles 200 ms ahead on two held-out torque records | 0.02863 rad RMS for direct collocation and 0.02697 rad RMS for DDP |
 | [TCLab heater](docs/functional.md#reliability-checks) | Fit 200 readings and predict the next 401 | 0.652 K RMS |
 | [Treloar rubber](docs/deformable-materials.md#measured-rubber-stress) | Fit uniaxial stress and predict biaxial and planar stress | 0.890 and 0.367 MPa RMS |
 | [Ten elastomers at 25% compression](docs/relaxation.md) | Predict retained stress over the last two hours of a three-hour hold | 0.085 percentage points mean absolute error with a one-hour fit per material, 5.87 with transfer from the other nine |
 | [Martin and Moyce liquid fronts](docs/fluids.md#comparison-with-measured-liquid-fronts) | Double the column width with fixed drag and cells per width | 8.36% mean absolute relative error |
+
+Run `python -m benchmarks.measured_hinge` to reproduce the pendulum check.
+Each prediction window starts from a measured state. The results cover
+short motions of one unloaded hinge.
 
 These checks give no guarantee of physical robot performance. Calibrate
 the model against your equipment before relying on predicted forces,
@@ -966,8 +1093,10 @@ include data sources, tolerances and optional MuJoCo and PyBullet runs.
 
 ## Record and replay experiments
 
-RoboPhysics runs independently. Two optional applications read the same
-task JSON. Create `push.json` once and choose either workflow below.
+Use the [standalone recorder](#generate-robot-training-data) to export
+paired trials directly from RoboPhysics. For single-episode recording
+and replay, two optional applications read the same task JSON.
+Create `push.json` once and choose either workflow below.
 Use Python 3.12, Git and fresh output directories. Each application
 installs its pinned RoboPhysics revision.
 
