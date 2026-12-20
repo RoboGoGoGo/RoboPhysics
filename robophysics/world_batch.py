@@ -286,7 +286,7 @@ class WorldBatch:
         self._clear_contacts(selection)
         return self.observe()
 
-    def _action(self, key, value):
+    def _action(self, key, value, *, sequence=False):
         xp = self._xp
         flag = isinstance(self._initial["state"][key], bool)
         if xp is not np and isinstance(value, xp.Tensor):
@@ -299,7 +299,12 @@ class WorldBatch:
                 raise ValueError(f"Invalid action type for {key}")
             x = self._array(v.astype(bool if flag else float))
         shape = tuple(self._state[self._keys[key]].shape)
-        if tuple(x.shape) not in (shape[1:], shape) or not xp.isfinite(x).all():
+        valid = (
+            (x.ndim > 0 and len(x) > 0 and tuple(x.shape[1:]) == shape)
+            if sequence
+            else tuple(x.shape) in (shape[1:], shape)
+        )
+        if not valid or not xp.isfinite(x).all():
             raise ValueError(f"Invalid action shape or value for {key}")
         if key.endswith(".opening") and ((x < 0) | (x > 1)).any():
             raise ValueError("Expected valve opening in [0,1]")
@@ -349,7 +354,6 @@ class WorldBatch:
         """Optionally append a list of per-lane contact events for each physics tick."""
         if contact_log is not None and type(contact_log) is not list:
             raise ValueError("Expected a list for contact_log")
-        pending = []
         actions = {} if actions is None else actions
         if (
             not isinstance(actions, dict)
@@ -359,18 +363,62 @@ class WorldBatch:
         ):
             raise ValueError("Invalid controls or step count")
         inputs = {self._keys[k]: self._action(k, v) for k, v in actions.items()}
+        return self._run(inputs, steps, contact_log)
+
+    def rollout(self, actions, *, stride=1, fields=None):
+        """Apply time-major controls [time, lane, ...] and retain selected state.
+
+        Each action is held for stride physics ticks. Output includes the
+        starting observation. A failed trajectory rolls back all lanes.
+        """
+        if (
+            not isinstance(actions, dict)
+            or not actions
+            or actions.keys() - set(self.action_keys)
+            or type(stride) is not int
+            or stride < 1
+        ):
+            raise ValueError("Expected action sequences and a positive integer stride")
+        inputs = {self._keys[k]: self._action(k, v, sequence=True) for k, v in actions.items()}
+        length = len(next(iter(inputs.values())))
+        if any(len(x) != length for x in inputs.values()) or length * stride >= 2**53 - int(
+            self._ticks.max()
+        ):
+            raise ValueError("Invalid or inconsistent rollout lengths")
+        fields = tuple(self._keys if fields is None else fields)
+        if not fields or set(fields) - self._keys.keys():
+            raise ValueError("Expected known observation fields")
+        trace = {}
+        for key in fields:
+            value = self._state[self._keys[key]]
+            shape = (length + 1, *value.shape)
+            trace[key] = (
+                np.empty(shape, dtype=value.dtype) if self._xp is np else value.new_empty(shape)
+            )
+            trace[key][0] = value
+        return self._run(inputs, length * stride, None, trace, stride)
+
+    def _run(self, inputs, steps, contact_log, trace=None, stride=1):
+        pending = []
         before = {slot: self._copy(x) for slot, x in self._state.items()}
         previous = self.contacts
         try:
-            for slot, value in inputs.items():
-                self._state[slot][:] = value
+            if trace is None:
+                for slot, value in inputs.items():
+                    self._state[slot][:] = value
             self._bad[:] = False
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 for tick in range(1, steps + 1):
+                    if trace is not None and (tick - 1) % stride == 0:
+                        for slot, value in inputs.items():
+                            self._state[slot][:] = value[(tick - 1) // stride]
                     if self._graph is None:
                         self._advance()
                     else:
                         self._graph.replay()
+                    if trace is not None and tick % stride == 0:
+                        for key, dest in trace.items():
+                            dest[tick // stride] = self._state[self._keys[key]]
                     if contact_log is not None:
                         from .sensors import contact_events
 
@@ -395,13 +443,15 @@ class WorldBatch:
         self._ticks += steps
         if contact_log is not None:
             contact_log.extend(pending)
-        return self.observe()
+        return self.observe() if trace is None else trace
 
     def _advance(self):
         xp = self._xp
         x = self._state
         if self._motor is not None:
             self._motor.advance(xp, self._arm_state, self._drive, self._effort_limits)
+            for value in self._arm_state.values():
+                self._bad |= ~xp.isfinite(value.reshape(self.size, -1)).all(1)
         elif self._drive is not None:
             x[None, "arm.effort"][:] = self._drive._effort(
                 xp,

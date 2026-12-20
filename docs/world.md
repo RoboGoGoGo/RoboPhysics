@@ -417,3 +417,20 @@ Use diagonal bonds for shear resistance. This explicit model targets
 small networks. Check results at a shorter timestep, especially when a
 light tool touches several nodes. The timestep guard bounds the isolated
 network and does not include the articulated tool's effective mass.
+
+### Time-major controls
+
+`world_batch.rollout({"arm.effort": effort}, stride=5, fields=("arm.q", "arm.v"))`
+accepts physical controls with shape (steps, lanes, joints). For other
+actions use the same two leading dimensions followed by the corresponding
+per-world field shape. Each control is held for five ticks in this example.
+The returned arrays contain steps+1 samples starting at the current state.
+The batch advances to the last sample. A failed rollout restores every lane.
+Only selected fields are copied at control boundaries. CUDA data stays on
+device and the solver checks its failure flags once per sequence.
+
+Run `python -m benchmarks.robot_batch --device cuda --worlds 128 1024`
+to time three-finger pickup after graph capture and warmup. Half the lanes
+retract one finger. The benchmark checks terminal ball height in every lane.
+Timing includes control validation, physics and three state traces. It
+excludes cameras, sensor postprocessing and disk writes.

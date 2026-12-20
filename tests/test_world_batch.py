@@ -160,3 +160,23 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(FloatingPointError):
             batch.step({"thermalmass.0.power": torch.tensor([0, -200], device="cuda")}, steps=2)
         self.assertEqual(batch.state_dict(), before)
+
+
+def test_rollout():
+    from robophysics.fill import make_station
+
+    env = WorldBatch(make_station(), 2)
+    u = np.array([[[0.2], [0.1]], [[0.15], [0.0]], [[0.0], [0.3]]])
+    fields = ["arm.q", "arm.v"]
+    trace = env.rollout({"arm.effort": u}, stride=5, fields=fields)
+    saved = env.state_dict()
+    states = [env.reset()]
+    for command in u:
+        states.append(env.step({"arm.effort": command}, steps=5))
+    for key in fields:
+        np.testing.assert_array_equal(trace[key], np.stack([x[key] for x in states]))
+    assert env.state_dict() == saved
+    u[-1, 0, 0] = np.nan
+    with unittest.TestCase().assertRaises(ValueError):
+        env.rollout({"arm.effort": u}, stride=5)
+    assert env.state_dict() == saved
