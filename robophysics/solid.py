@@ -42,6 +42,40 @@ class Solid:
     overlapping material contributes to mass and inertia more than once.
     """
 
+    _boxes = None
+
+    @classmethod
+    def from_boxes(cls, centers, half_extents):
+        """Uniform solid assembled from local axis-aligned boxes in metres.
+
+        Rows correspond one-to-one. Touching pieces retain distinct vertex
+        indices. As for mesh components, overlapping volumes add mass twice.
+        """
+        centers = np.array(centers, dtype=float)
+        half = np.array(half_extents, dtype=float)
+        if (
+            centers.ndim != 2
+            or centers.shape[1] != 3
+            or not len(centers)
+            or centers.shape != half.shape
+            or not np.isfinite(centers).all()
+            or not np.isfinite(half).all()
+            or np.any(half <= 0)
+        ):
+            raise ValueError("Expected finite (N, 3) centers and positive half extents")
+        vertices = centers[:, None] + _CORNERS * half[:, None]
+        faces = []
+        for axis in _CORNERS.T:
+            for sign in (-1, 1):
+                a, b, c, d = np.flatnonzero(axis == sign)
+                faces.extend(((a, b, c), (c, b, d)))
+        triangles = np.asarray(faces) + 8 * np.arange(len(centers))[:, None, None]
+        result = cls(TriangleMesh(vertices.reshape(-1, 3), triangles.reshape(-1, 3)))
+        centers -= result.center
+        centers.flags.writeable = half.flags.writeable = False
+        result._boxes = centers, half
+        return result
+
     def __init__(self, mesh):
         if not isinstance(mesh, TriangleMesh):
             raise ValueError("Expected a TriangleMesh")
@@ -289,6 +323,40 @@ def _patch(a, b, motion, padding):
             yield point - 0.5 * shift, n, gap
 
 
+def _box_support(a, b, motion, padding):
+    """Cull pieces together and reuse the box solver on fully supported faces."""
+    from types import SimpleNamespace
+
+    from ._collision import _face_contacts, _interior_face
+
+    centers, halves = b.solid._boxes
+    rotation = b.rotation @ b.solid.axes.T
+    positions = centers @ rotation.T + b.position
+    extent = abs(a.rotation) @ a.half + padding + 1e-7
+    reach = halves @ abs(rotation).T + extent
+    delta = positions - a.position
+    mask = np.all(
+        (delta <= reach - np.minimum(motion, 0)) & (delta >= -reach - np.maximum(motion, 0)), axis=1
+    )
+    first = None
+    for i in np.flatnonzero(mask):
+        center, half = positions[i], halves[i]
+        face = _interior_face(a.position, a.rotation, a.half, center, rotation, half, motion)
+        if face:
+            k = abs(face) - 1
+            normal = a.rotation[:, k] * np.sign(face)
+            other = SimpleNamespace(position=center, rotation=rotation, half=half)
+            for point, gap in _face_contacts(a, other, k, normal, interior=True):
+                yield point, normal, gap
+        else:
+            # Keep swept clipping for edges and partial support.
+            if first is None:
+                first = next(_pieces(a))
+            v, n, e, _ = b.solid.parts[i]
+            R = b.rotation.T
+            yield from _patch(first, (b.position + v @ R, n @ R, e @ R), motion, padding)
+
+
 def solid_contacts(a, b, motion, padding):
     """Contact of a solid with another solid, box, sphere or static triangle."""
     if isinstance(a, np.ndarray):
@@ -300,6 +368,12 @@ def solid_contacts(a, b, motion, padding):
         return
     elif b.radius is not None:
         yield from sphere_contacts(a, b.position, b.radius, motion, padding)
+        return
+    elif (
+        getattr(a, "solid", None) is None
+        and getattr(getattr(b, "solid", None), "_boxes", None) is not None
+    ):
+        yield from _box_support(a, b, motion, padding)
         return
     else:
         left = _pieces(a)

@@ -217,6 +217,34 @@ class Body:
         self.velocity = np.zeros(3)
         self.angular_momentum = np.zeros(3)
 
+    @classmethod
+    def from_solid(cls, mass, position, solid, *, rotation=None, **options):
+        """Place a solid by its authored origin instead of its center of mass."""
+        if not isinstance(solid, Solid):
+            raise ValueError("Expected a Solid")
+        frame = np.eye(3) if rotation is None else _array(rotation, (3, 3))
+        if not _valid_frame(frame):
+            raise ValueError("Invalid body rotation")
+        center = _array(position, (3,)) + frame @ solid.center
+        body = cls(mass, center, solid=solid, **options)
+        body.rotation = frame @ solid.axes
+        return body
+
+    def authored_pose(self):
+        """Return the world position and rotation of the original geometry frame."""
+        if self.solid is None:
+            return self.position.copy(), self.rotation.copy()
+        frame = self.rotation @ self.solid.axes.T
+        return self.position - frame @ self.solid.center, frame
+
+    def apply_impulse(self, impulse, *, point=None):
+        """Apply a world-space impulse in N s, by default at the center of mass."""
+        impulse = _array(impulse, (3,))
+        if point is not None:
+            lever = _array(point, (3,)) - self.position
+            self.angular_momentum += np.cross(lever, impulse)
+        self.velocity += impulse / self.mass
+
     def _inverse_inertia(self):
         return (self.rotation / self.inertia) @ self.rotation.T
 

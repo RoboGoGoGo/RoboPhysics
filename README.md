@@ -823,6 +823,25 @@ depends on the jaw geometry, grip force, friction and load. The default
 Panda model checks the finger pads. Use `Panda(link_collisions=True)` for
 additional arm, wrist, palm and finger collision probes.
 
+For segmented objects built from local boxes, use `Solid.from_boxes`. Each
+row gives a local center and half extents in metres. Keep the boxes disjoint
+apart from shared boundaries because mass integrates over every piece.
+`Body.from_solid` accepts the authored pose. The solver tracks the center of
+mass and principal axes internally. Use `authored_pose()` to move the visual
+mesh after contact.
+
+```python
+from robophysics.rigid import Body, step_bodies
+from robophysics.solid import Solid
+
+shape = Solid.from_boxes([[0, 0, .05], [0, .08, .2]],
+                         [[.2, .1, .05], [.2, .02, .1]])
+item = Body.from_solid(4, [1, 0, 0], shape)
+item.apply_impulse([1, 0, 0], point=[1, .08, .25])
+step_bodies([item], .002, floor=0)
+origin, rotation = item.authored_pose()
+```
+
 Run this short lift test to compare the grips from the animation. Each
 `advance` takes a tool position in metres and a signed force per finger
 in newtons. Each call advances 20 physics steps of 2 ms.
