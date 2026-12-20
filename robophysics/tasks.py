@@ -70,6 +70,30 @@ def _named(rows):
         yield name, row
 
 
+def _import_robot(spec):
+    if any(type(spec.get(k, False)) is not bool for k in ("exact_boxes", "approximate")):
+        raise ValueError("Expected boolean collision options")
+    xml = spec["urdf"]
+    if not isinstance(xml, str) or "<!" in xml:
+        raise ValueError("Expected inline URDF without XML declarations or entities")
+    meshes = {}
+    for name, entry in spec.get("meshes", {}).items():
+        _fields(entry, ["vertices", "faces"], ["friction"])
+        meshes[name] = TriangleMesh(**entry)
+    try:
+        robot = load_urdf(
+            ElementTree.fromstring(xml),
+            exact_boxes=spec.get("exact_boxes", False),
+            approximate=spec.get("approximate", False),
+            meshes=meshes,
+            round_sides=spec.get("round_sides"),
+            base_speed=spec.get("base_speed"),
+        )
+    except ElementTree.ParseError as exc:
+        raise ValueError("Expected inline URDF XML") from exc
+    return robot
+
+
 def _model(model, dt):
     if not isinstance(model, dict):
         raise ValueError("Expected a model object")
@@ -83,6 +107,7 @@ def _model(model, dt):
         [
             "objects",
             "robot",
+            "team",
             "materials",
             "floor",
             "floor_friction",
@@ -179,7 +204,39 @@ def _model(model, dt):
                 raise ValueError("Duplicate contact pair")
             table[key] = ContactPair(**{k: v for k, v in entry.items() if k != "sites"})
     names, limits, units = (), (), ()
-    if "robot" in model:
+    if "team" in model:
+        from .team import Mount, Team
+
+        if "robot" in model:
+            raise ValueError("Choose a robot or a team")
+        spec = model["team"]
+        _fields(spec, ["members"], ["drive", "collide", "closures", "pad_compliance", "cups"])
+        members = {}
+        for name, row in _named(spec["members"]):
+            _fields(
+                row,
+                ["name", "urdf"],
+                [
+                    "q",
+                    "v",
+                    "position",
+                    "rotation",
+                    "self_pairs",
+                    "exact_boxes",
+                    "approximate",
+                    "round_sides",
+                    "meshes",
+                    "base_speed",
+                ],
+            )
+            members[name] = Mount(
+                _import_robot(row),
+                **{k: row[k] for k in ("position", "rotation", "q", "v", "self_pairs") if k in row},
+            )
+        team = Team(members, collide=spec.get("collide", True))
+        robot = team.robot
+        opts.update(team.world_options())
+    elif "robot" in model:
         spec = model["robot"]
         _fields(
             spec,
@@ -203,31 +260,14 @@ def _model(model, dt):
                 "closures",
             ],
         )
-        if any(type(spec.get(k, False)) is not bool for k in ("exact_boxes", "approximate")):
-            raise ValueError("Expected boolean collision options")
-        xml = spec["urdf"]
-        if not isinstance(xml, str) or "<!" in xml:
-            raise ValueError("Expected inline URDF without XML declarations or entities")
-        meshes = {}
-        for name, entry in spec.get("meshes", {}).items():
-            _fields(entry, ["vertices", "faces"], ["friction"])
-            meshes[name] = TriangleMesh(**entry)
-        try:
-            robot = load_urdf(
-                ElementTree.fromstring(xml),
-                exact_boxes=spec.get("exact_boxes", False),
-                approximate=spec.get("approximate", False),
-                meshes=meshes,
-                round_sides=spec.get("round_sides"),
-                base_speed=spec.get("base_speed"),
-            )
-        except ElementTree.ParseError as exc:
-            raise ValueError("Expected inline URDF XML") from exc
+        robot = _import_robot(spec)
+    if "robot" in model or "team" in model:
         mobile = spec.get("base_speed") is not None
         active = np.flatnonzero(robot.effort > 0)
         if "drive" in spec and not np.isfinite(robot.limits[active]).all():
             raise ValueError("Position control requires bounded active joints")
-        opts.update(robot.world_options(free_root=mobile), q=spec.get("q"), v=spec.get("v"))
+        if "robot" in model:
+            opts.update(robot.world_options(free_root=mobile), q=spec.get("q"), v=spec.get("v"))
         if "base_rotation" in spec:
             opts["base_rotation"] = spec["base_rotation"]
         if "pad_compliance" in spec:

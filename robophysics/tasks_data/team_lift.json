@@ -1,0 +1,155 @@
+{
+  "backend": "robophysics",
+  "task": "cooperative-lift",
+  "instruction": "Lift the crate together to 127 mm using both side pads.",
+  "control_hz": 25,
+  "max_steps": 20,
+  "cameras": [
+    "side"
+  ],
+  "camera_size": [
+    96,
+    128
+  ],
+  "kwargs": {
+    "scene": {
+      "format": "robophysics.scene/1",
+      "physics_hz": 500,
+      "model": {
+        "type": "assembly",
+        "floor": 0,
+        "iterations": 20,
+        "team": {
+          "members": [
+            {
+              "name": "left",
+              "position": [
+                -0.084,
+                0,
+                0.036
+              ],
+              "urdf": "<robot name=\"lifter\"><link name=\"base\"/><link name=\"slide\"><inertial><mass value=\".15\"/><inertia ixx=\".0002\" iyy=\".0002\" izz=\".0002\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial></link><joint name=\"lift\" type=\"prismatic\"><parent link=\"base\"/><child link=\"slide\"/><axis xyz=\"0 0 1\"/><limit lower=\"0\" upper=\".15\" effort=\"18\" velocity=\".4\"/></joint><link name=\"tip\"><inertial><mass value=\".085\"/><inertia ixx=\".00006\" iyy=\".00006\" izz=\".00006\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision name=\"pad\"><geometry><sphere radius=\".012\"/></geometry></collision></link><joint name=\"close\" type=\"prismatic\"><parent link=\"slide\"/><child link=\"tip\"/><axis xyz=\"1 0 0\"/><limit lower=\"0\" upper=\".052\" effort=\"10\" velocity=\".24\"/></joint></robot>"
+            },
+            {
+              "name": "right",
+              "position": [
+                0.084,
+                0,
+                0.036
+              ],
+              "rotation": [
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ]
+              ],
+              "urdf": "<robot name=\"lifter\"><link name=\"base\"/><link name=\"slide\"><inertial><mass value=\".15\"/><inertia ixx=\".0002\" iyy=\".0002\" izz=\".0002\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial></link><joint name=\"lift\" type=\"prismatic\"><parent link=\"base\"/><child link=\"slide\"/><axis xyz=\"0 0 1\"/><limit lower=\"0\" upper=\".15\" effort=\"18\" velocity=\".4\"/></joint><link name=\"tip\"><inertial><mass value=\".085\"/><inertia ixx=\".00006\" iyy=\".00006\" izz=\".00006\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial><collision name=\"pad\"><geometry><sphere radius=\".012\"/></geometry></collision></link><joint name=\"close\" type=\"prismatic\"><parent link=\"slide\"/><child link=\"tip\"/><axis xyz=\"1 0 0\"/><limit lower=\"0\" upper=\".052\" effort=\"10\" velocity=\".24\"/></joint></robot>"
+            }
+          ],
+          "drive": {
+            "kp": [
+              410,
+              480,
+              410,
+              480
+            ],
+            "kd": [
+              16,
+              10,
+              16,
+              10
+            ]
+          }
+        },
+        "objects": [
+          {
+            "name": "crate",
+            "type": "box",
+            "params": {
+              "position": [
+                0,
+                0,
+                0.036
+              ],
+              "half_extents": [
+                0.038,
+                0.03,
+                0.036
+              ],
+              "mass": 0.17,
+              "friction": 0.65
+            }
+          }
+        ],
+        "contact_pairs": [
+          {
+            "sites": [
+              "probe.0",
+              "body.0"
+            ],
+            "friction": 0.85,
+            "kinetic": 0.68
+          },
+          {
+            "sites": [
+              "probe.1",
+              "body.0"
+            ],
+            "friction": 0.85,
+            "kinetic": 0.68
+          }
+        ]
+      },
+      "sensors": [
+        {
+          "name": "position",
+          "source": "crate.body.position"
+        },
+        {
+          "name": "joints",
+          "source": "arm.q"
+        },
+        {
+          "name": "left",
+          "source": "probe.0",
+          "kind": "wrench"
+        },
+        {
+          "name": "right",
+          "source": "probe.1",
+          "kind": "wrench"
+        }
+      ],
+      "goal": {
+        "field": "position.2",
+        "target": 0.127,
+        "tolerance": 0.007
+      },
+      "cameras": {
+        "side": {
+          "eye": [
+            0.12,
+            -0.46,
+            0.18
+          ],
+          "target": [
+            0,
+            0,
+            0.08
+          ]
+        }
+      }
+    }
+  }
+}

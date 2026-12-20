@@ -16,6 +16,8 @@ The core runs headlessly with Python 3.10+ and NumPy.
 
 **Run and evaluate** · [CUDA](#batch-simulation-and-cuda) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
 
+**Shared robot worlds** · [Build a team from URDFs](docs/world.md#shared-robots) or open `team_lift` in Studio. Two controllers must maintain contact with the same crate. Compare against one pad staying open and inspect both wrist wrenches.
+
 ## Video gallery
 
 [**Watch all ten simulations in 45 seconds**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/robophysics.mp4) · [Render them locally](#render-the-videos)

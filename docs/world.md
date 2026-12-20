@@ -455,3 +455,32 @@ The rates describe one scene after warmup and do not include image generation.
 | ---: | ---: | ---: |
 | 128 | 3,461 | 22,113 |
 | 1,024 | 19,164 | 94,413 |
+
+## Shared robots
+
+Use one Team per interacting group and one WorldBatch lane per independent group.
+Each member retains its URDF coordinates, inertial properties, passive joints and
+limits. Mount rotations map local coordinates to the shared world. Load a moving
+member with load_urdf(base_speed=(5, 10)) for six passive coordinates. This uses
+bounded Euler pitch, so keep these bases away from vertical pitch. The separate
+free_root rotation option applies to single robots only.
+
+```python
+from robophysics.team import Mount, Team
+from robophysics.world import World
+from robophysics.urdf import load_urdf
+
+a, b = load_urdf("left.urdf"), load_urdf("right.urdf")
+team = Team(dict(left=Mount(a), right=Mount(b, position=(0.6, 0, 0))))
+world = World(dt=0.001, floor=0, **team.world_options())
+positions = team.split(world.observe()["arm.q"])
+```
+
+Use team.pack(left=..., right=...) for full joint arrays including zero
+passive entries. The task wrapper exposes only actuated entries. team.probes
+maps names to global probe ranges. Cross-member probe contacts are enabled
+by default. Supply local index pairs to Mount(self_pairs=...) for selected
+self collisions. See [team_lift](../robophysics/tasks_data/team_lift.json)
+for inline URDFs, material pairs, per-member wrench sensing and shared reward.
+The two prismatic mechanisms lift by friction alone. Generate paired
+demonstrations with robophysics.diversity.simulate("team_lift", seed=42).

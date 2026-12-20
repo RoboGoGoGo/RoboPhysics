@@ -11,6 +11,7 @@ from .viewer import _ALTERNATIVES, _demo, _mesh
 
 # Maximum radial displacement (metres). Stay within the support or open fingers.
 _OFFSETS = {
+    "team_lift": 0.003,
     "curved_pick": 0.001,
     "vacuum_pick": 0.0002,
     "tripod_pick": 0.006,
@@ -57,7 +58,8 @@ def sample_task(name, *, seed, reset=True, dynamics=True):
     if not dynamics:
         return task
 
-    if arm:
+    members = [arm] if arm else m.get("team", {}).get("members", [])
+    for arm in members:
         xml = ET.fromstring(arm["urdf"])
         for inertial in xml.iter("inertial"):
             # Uniform density change preserves the inertia tensor's shape and COM.
@@ -98,14 +100,17 @@ def sample_task(name, *, seed, reset=True, dynamics=True):
                 m["materials"][obj["material"]]["friction"] *= load.uniform(0.6, 1.4)
             elif "body.0" not in m.get("surfaces", {}):
                 props["friction"] = props.get("friction", 0.5) * load.uniform(0.6, 1.4)
-            m["contact_pairs"] = [
+            m.setdefault("contact_pairs", []).append(
                 {
                     "sites": ["body.0", "floor"],
                     "friction": load.uniform(0.2, 0.85),
                     "kinetic": load.uniform(0.05, 0.2),
                 }
-            ]
-    for surface in m.get("surfaces", {}).values():
+            )
+    for surface in [
+        *m.get("surfaces", {}).values(),
+        *(p for p in m.get("contact_pairs", []) if "floor" not in p["sites"]),
+    ]:
         scale = load.uniform(0.6, 1.4)
         for key in ("friction", "kinetic"):
             if key in surface:
