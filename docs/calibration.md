@@ -127,3 +127,33 @@ separately. The slope of speed estimates rolling via the effective mass
 1.4 m and axial deceleration estimates spin via inertia 0.4 m r².
 These coefficients have synthetic checks at 2, 1 and 0.5 ms. The hinge
 records contain no sphere or gripper measurements.
+
+## Motor and robot recordings
+
+Use `SeriesMotor(current_limit=..., derate_start=..., shutdown=..., ...)`
+for ideal four-quadrant current control. The limit in amperes rolls off linearly
+between the two winding temperatures in kelvin. Cooling restores drive authority.
+The rotor and spring keep moving at zero current. The limited model logs
+`arm.available_current` for the last tick and cumulative Joules of winding
+loss in `arm.copper_energy`. It assumes the regulator can enforce its current
+bound instantly, including when back-driven.
+
+`robophysics.identification.fit_series_motor` fits one axis at a time. Use actual
+voltage and transmitted effort over T intervals, with T+1 measurements of
+current, temperature, motor angle and rate, joint angle and rate. Supply the
+gear ratio, sample period and voltage rating. Use a Boolean mask to exclude
+intervals with clipping. Vary speed and load and include warm-up and cooling.
+The recovery check uses synthetic measurements from the same integration rule.
+Real sensors need independent calibration and timing checks.
+
+Run `python -m benchmarks.measured_robots` with SciPy to reproduce the
+[recorded evaluation](robot-eval.json). Downloads are checked against SHA-256
+digests before parsing. The [SARCOS arm split](https://gaussianprocess.org/gpml/data/)
+measures held-out inverse dynamics prediction by `fit_torques`. The denominator
+for each normalized error is the test MSE of the training mean. The
+[Go1 logs](https://github.com/MichaelMarav/ProbabilisticContactEstimation/tree/8977bbd6bc027341b547e55c1c7416eda1392001)
+use a hysteresis rule fitted on normal ground and carried unchanged to the two
+other surfaces. Duty and rising edges are estimates with no independent contact
+labels. Only the force channel is used. The simulated dog has its own thresholds
+of 1 and 4 N for release and engagement. Neither recording supplies matching
+commands, geometry and states to test forward simulation.

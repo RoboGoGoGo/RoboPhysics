@@ -301,6 +301,9 @@ class World:
                 self._motor = motor.bind(self.dt, shape, self._drive)
                 if isinstance(motor, SeriesMotor):
                     self._extra["arm.current"] = np.zeros(shape)
+                    if self._motor.current_limit is not None:
+                        self._extra["arm.available_current"] = self._motor.current_limit.copy()
+                        self._extra["arm.copper_energy"] = np.zeros(shape)
                     self._extra["arm.rotor_q"] = self._motor.ratio * self._extra["arm.q"]
                     self._extra["arm.rotor_v"] = self._motor.ratio * self._extra["arm.v"]
                     self._extra["arm.winding_temperature"] = self._motor.ambient.copy()
@@ -445,6 +448,19 @@ class World:
     def _validated_field(self, key, value):
         if key in self._extra:
             value = _check(key, value, self._extra[key].shape)
+            if key == "arm.copper_energy" and (value < 0).any():
+                raise ValueError("Negative accumulated winding loss")
+            if (
+                key == "arm.available_current"
+                and ((value < 0) | (value > self._motor.current_limit)).any()
+            ):
+                raise ValueError("Invalid current budget")
+            if (
+                key == "arm.current"
+                and self._motor.current_limit is not None
+                and (abs(value) > self._motor.current_limit).any()
+            ):
+                raise ValueError("Current limit exceeded")
             if key == "arm.voltage" and (abs(value) > self._motor.voltage_limit).any():
                 raise ValueError("Motor voltage limit exceeded")
             if key == "arm.winding_temperature" and (value < self._motor.ambient).any():

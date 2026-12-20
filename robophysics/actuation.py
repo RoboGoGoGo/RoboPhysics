@@ -108,12 +108,17 @@ class SeriesMotor:
     ambient: float = 293.15
     alpha: float = 0.00393
     rotor_drag: float = 0.0
+    current_limit: float | None = None
+    derate_start: float | None = None
+    shutdown: float | None = None
 
     def bind(self, dt, shape, drive):
         if drive is not None:
             raise ValueError("SeriesMotor uses direct voltage control")
         values = {}
         for name, field in vars(self).items():
+            if name in ("current_limit", "derate_start", "shutdown") and field is None:
+                continue
             a = np.asarray(field)
             if a.shape not in ((), shape) or a.dtype.kind not in "fiu" or not np.isfinite(a).all():
                 raise ValueError(f"Invalid motor coefficient {name}")
@@ -121,6 +126,14 @@ class SeriesMotor:
             if np.any(a < 0 if allowed_zero else a <= 0):
                 raise ValueError(f"Invalid motor coefficient {name}")
             values[name] = np.broadcast_to(a, shape).astype(float)
+        if self.derate_start is not None or self.shutdown is not None:
+            if not {"derate_start", "shutdown", "current_limit"} <= values.keys() or not np.all(
+                (values["ambient"] < values["derate_start"])
+                & (values["derate_start"] < values["shutdown"])
+            ):
+                raise ValueError(
+                    "Thermal limiting requires current_limit and ambient < derate_start < shutdown"
+                )
         return _Circuit(**values, dt=dt)
 
 
@@ -129,7 +142,9 @@ class _Circuit(SeriesMotor):
     dt: float
 
     def on_device(self, array):
-        return _Circuit(**{k: array(v) if k != "dt" else v for k, v in vars(self).items()})
+        return _Circuit(
+            **{k: array(v) if k != "dt" and v is not None else v for k, v in vars(self).items()}
+        )
 
     def advance(self, xp, x, drive, cap):
         dt = self.dt
@@ -153,9 +168,32 @@ class _Circuit(SeriesMotor):
         ) / (1 + gain * mobility / self.ratio**2)
         effort = x["arm.effort"]
         effort[:] = xp.maximum(-cap, xp.minimum(cap, torque))
-        rotor[:] = unloaded - mobility * effort / self.ratio
+        speed = unloaded - mobility * effort / self.ratio
+        amps = conductance * (emf - self.constant * speed)
+        if self.current_limit is not None:
+            # Ideal four-quadrant current regulator. On a saturated axis the
+            # shaft sees prescribed current, so remove electrical damping and
+            # re-solve the coupled rotor and elastic transmission.
+            limit = self.current_limit
+            if self.shutdown is not None:
+                limit = limit * xp.clip(
+                    (self.shutdown - temp) / (self.shutdown - self.derate_start), 0.0, 1.0
+                )
+            x["arm.available_current"][:] = limit
+            limited = abs(amps) > limit
+            amps = xp.maximum(-limit, xp.minimum(limit, amps))
+            mobility = 1 / (inertia + self.rotor_drag)
+            unloaded = mobility * (inertia * rotor + self.constant * amps)
+            reaction = (
+                self.stiffness * (angle / self.ratio - x["arm.q"])
+                + gain * (unloaded / self.ratio - x["arm.v"])
+            ) / (1 + gain * mobility / self.ratio**2)
+            effort[:] = xp.where(limited, xp.maximum(-cap, xp.minimum(cap, reaction)), effort)
+            speed = xp.where(limited, unloaded - mobility * effort / self.ratio, speed)
+            x["arm.copper_energy"][:] += dt * r * amps**2
+        rotor[:] = speed
         angle[:] = angle + dt * rotor
-        current[:] = conductance * (emf - self.constant * rotor)
+        current[:] = amps
         temp[:] = self.ambient + (
             (temp - self.ambient) * self.heat_capacity + dt * r * current**2
         ) / (self.heat_capacity + dt * self.cooling)

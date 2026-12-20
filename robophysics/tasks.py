@@ -331,7 +331,7 @@ def _model(model, dt):
                     "heat_capacity",
                     "cooling",
                 ],
-                ["ambient", "alpha", "rotor_drag"],
+                ["ambient", "alpha", "rotor_drag", "current_limit", "derate_start", "shutdown"],
             )
             motor = SeriesMotor(**spec["series_motor"])
             opts["motor"] = motor

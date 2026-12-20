@@ -1,0 +1,79 @@
+{
+  "sha256": {
+    "sarcos_inv.mat": "b8a249733253ba6097372fedee7696833fcf30de42037d5b4a7227f21a6d1d97",
+    "sarcos_inv_test.mat": "161a59b5c3b4f4b404584323f181607b2acbe620eb134dc720760dc3f38f5cec",
+    "GO1_matress.csv": "24a48b1ee59ea1e74f2eabaf6413f8ed1f4ed13c4909f1835296ed2fc1e87773",
+    "GO1_normal_surface.csv": "a55605969d0c95067cef534504bb9eae0b19cbd7ec42637d76d9a4b5027304ff",
+    "GO1_slippery_surface.csv": "7bd2ec60a7d3ced70cf19ed580403aadbf403cb57381b1bce15cce92b59bd098"
+  },
+  "sarcos": {
+    "train": 44484,
+    "test": 4449,
+    "rms": [
+      3.8169961459757324,
+      2.5741501003518823,
+      1.3580775076667433,
+      1.2579461045689417,
+      0.19898942258651148,
+      0.3589430920948619,
+      0.3322867623025189
+    ],
+    "training_mean_rms": [
+      20.351389223900604,
+      14.89984183113189,
+      9.947237181848251,
+      13.75920949869204,
+      0.9727018655283105,
+      1.713823696265316,
+      2.593817792078347
+    ],
+    "normalized_mse": [
+      0.03517671840856182,
+      0.02984725652635907,
+      0.018639925245853915,
+      0.008358668517154302,
+      0.041850484102121305,
+      0.04386507868544466,
+      0.016411457422994945
+    ]
+  },
+  "go1": {
+    "thresholds": {
+      "release": 81.05,
+      "engage": 174.45
+    },
+    "fit": "normal_surface",
+    "force_summary": {
+      "normal_surface": {
+        "samples": 4999,
+        "load_quantiles": [
+          11.0,
+          230.0,
+          478.0
+        ],
+        "estimated_duty": 0.6879375875175034,
+        "rising_edges": 11
+      },
+      "matress": {
+        "samples": 2340,
+        "load_quantiles": [
+          25.0,
+          241.0,
+          462.0
+        ],
+        "estimated_duty": 0.6106837606837607,
+        "rising_edges": 8
+      },
+      "slippery_surface": {
+        "samples": 4063,
+        "load_quantiles": [
+          46.0,
+          267.0,
+          503.0
+        ],
+        "estimated_duty": 0.6207236032488309,
+        "rising_edges": 12
+      }
+    }
+  }
+}

@@ -9,6 +9,7 @@ import numpy as np
 
 from robophysics.arm import dynamics
 from robophysics.contact import point_jacobian
+from robophysics.identification import StanceDetector
 from robophysics.mechanisms import mounted_arm
 from robophysics.scene import StaticScene
 from robophysics.terrain import rough_ground, stairs
@@ -172,6 +173,9 @@ def run(terrain, seed, seconds, push, urdf, output, feedback):
             states=states,
             effort=actions,
             foot_normal_N=loads,
+            stance=np.stack(
+                [StanceDetector(1.0, 4.0).classify(f) for f in np.array(loads).T], axis=1
+            ),
             push_Ns=pushes,
             dt=dt,
             joints=r.joint_names,
