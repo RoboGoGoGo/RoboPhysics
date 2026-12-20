@@ -1,5 +1,7 @@
 """Independent vectorized functional worlds on NumPy or CUDA tensors."""
 
+from hashlib import sha256
+
 import numpy as np
 
 from ._batch_contact import Contact, Contacts
@@ -77,14 +79,36 @@ def _heat_matrix(nodes, links, dt):
     return np.linalg.inv(system), rates, bath
 
 
+class BatchFailure(FloatingPointError):
+    """Rejected transaction with all invalid lane indices, including those omitted in the message."""
+
+    def __init__(self, message, lanes):
+        super().__init__(message)
+        self.lanes = tuple(map(int, lanes))
+
+
 class WorldBatch:
-    """Batch of identical functional models with independent controls and state.
+    """Batch of worlds sharing topology with independent controls and state.
 
     Arrays and tensors have a leading world dimension. CUDA state stays on device.
     A failed multi-step call rolls back the entire batch.
     """
 
-    def __init__(self, world, size, *, device="cpu", fused=False):
+    def __init__(
+        self,
+        world,
+        size,
+        *,
+        device="cpu",
+        fused=False,
+        body_density=None,
+        link_density=None,
+        friction_scale=None,
+        stop_passes=0,
+    ):
+        if type(stop_passes) is not int or stop_passes < 0:
+            raise ValueError("Expected nonnegative extra stop passes")
+        self._stop_passes = stop_passes
         if type(fused) is not bool or (fused and str(device) == "cpu"):
             raise ValueError("Fused contact requires CUDA")
         self._fused = fused
@@ -122,6 +146,43 @@ class WorldBatch:
                 raise ValueError("Expected cpu or an available CUDA device")
             self._xp = torch
             self.device = torch.empty(0, device=device).device
+        # Bind checkpoints to the actual physical model, independently of lane order.
+        tables = []
+
+        def scales(name, data, width):
+            if data is None:
+                tables.append(np.broadcast_to(1.0, (size, width)))
+                return None
+            a = np.asarray(data, dtype=np.float64)
+            if a.shape == (size,):
+                a = np.broadcast_to(a[:, None], (size, width))
+            if (
+                not width
+                or a.shape != (size, width)
+                or not np.isfinite(a).all()
+                or (a < 0).any()
+                or (name != "friction_scale" and (a == 0).any())
+            ):
+                raise ValueError(
+                    f"Invalid {name}, expected one scale per lane or a ({size}, {width}) table"
+                )
+            tables.append(a)
+            return self._array(a.copy())
+
+        self._body_density = scales("body_density", body_density, len(world._bodies))
+        self._link_density = scales(
+            "link_density", link_density, 0 if world._arm is None else len(world._arm.mass) - 1
+        )
+        self._friction_scale = scales("friction_scale", friction_scale, 1)
+        self.lane_ids = (world.model_id,) * size
+        if any(v is not None for v in (body_density, link_density, friction_scale)):
+            packed = np.concatenate(tables, axis=1).astype("<f8")
+            base = world.model_id.encode()
+            self.lane_ids = tuple(
+                world.model_id if np.all(row == 1) else sha256(base + row.tobytes()).hexdigest()
+                for row in packed
+            )
+            self.model_id = sha256(base + packed.tobytes()).hexdigest()
         initial = world.state_dict()
         self._effort_limits = (
             None if world._effort_limits is None else self._array(world._effort_limits)
@@ -251,7 +312,7 @@ class WorldBatch:
         return [
             {
                 "format": _VERSION,
-                "model": self.model_id,
+                "model": self.lane_ids[i],
                 "tick": int(tick),
                 "state": {k: values[i] for k, values in fields.items()},
             }
@@ -261,7 +322,13 @@ class WorldBatch:
     def restore(self, snapshots):
         if not isinstance(snapshots, (list, tuple)) or len(snapshots) != self.size:
             raise ValueError("Expected one checkpoint per world")
-        checked = [self._world._check_checkpoint(s) for s in snapshots]
+        checked = []
+        for snapshot, expected in zip(snapshots, self.lane_ids, strict=True):
+            if not isinstance(snapshot, dict) or snapshot.get("model") != expected:
+                raise ValueError("Checkpoint model does not match lane dynamics")
+            checked.append(
+                self._world._check_checkpoint({**snapshot, "model": self._world.model_id})
+            )
         changes = {
             slot: self._array(np.array([state[k] for state in checked]))
             for k, slot in self._keys.items()
@@ -458,7 +525,7 @@ class WorldBatch:
                 message = f"Invalid batch response in lanes {bad[:10].tolist()}"
                 if detail:
                     message += " (" + ", ".join(detail) + ")"
-                raise FloatingPointError(message)
+                raise BatchFailure(message, bad)
         except Exception:
             self._restore_contacts(previous)
             for slot, old in before.items():

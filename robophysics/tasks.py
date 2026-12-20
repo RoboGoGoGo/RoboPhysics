@@ -367,7 +367,18 @@ def _channels(entries):
 class TaskBatch:
     """A vector environment. Actions, states and scores keep a leading lane dimension."""
 
-    def __init__(self, scene, size, *, control_hz, device="cpu", seed=0, capture=True, fused=False):
+    def __init__(
+        self,
+        scene,
+        size,
+        *,
+        control_hz,
+        device="cpu",
+        seed=0,
+        capture=True,
+        fused=False,
+        dynamics=None,
+    ):
         _fields(scene, ["format", "model", "sensors"], ["actions", "goal", "cameras", "physics_hz"])
         if scene["format"] != FORMAT or device not in ("cpu", "cuda"):
             raise ValueError(f"Expected {FORMAT} on cpu or cuda")
@@ -429,7 +440,10 @@ class TaskBatch:
             raise ValueError("Expected at least one bounded action")
         self.action_names, self.units = names, units
         self.low, self.high = tuple(low), tuple(high)
-        self.world = WorldBatch(model, size, device=device, fused=fused)
+        if dynamics is None:
+            dynamics = {}
+        _fields(dynamics, [], ["body_density", "link_density", "friction_scale", "stop_passes"])
+        self.world = WorldBatch(model, size, device=device, fused=fused, **dynamics)
         if self._active is not None:
             self._active = self.world._array(self._active)
         self.suite = SensorSuite(

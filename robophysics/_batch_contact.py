@@ -83,6 +83,12 @@ class Contacts:
             (None if b.radius is not None else batch._array(b.half), batch._array(b.inertia))
             for b in w._bodies
         ]
+        self.masses = [b.mass for b in w._bodies]
+        if batch._body_density is not None:
+            for i, (half, inertia) in enumerate(self.shapes):
+                factor = batch._body_density[:, i, None]
+                self.shapes[i] = (half, inertia * factor)
+                self.masses[i] = self.masses[i] * factor
         self.identity = batch._array(np.eye(3))
         self.zero3 = batch._array(np.zeros((batch.size, 3)))
         self.up = batch._array(np.array([0.0, 0.0, 1.0]))
@@ -491,6 +497,8 @@ class Contacts:
                 if self.surfaces
                 else None,
             )
+            if self.batch._friction_scale is not None:
+                mu = mu * self.batch._friction_scale[:, 0]
             softness = 0.0
             if layer:
                 stiffness, damping = layer
@@ -637,6 +645,38 @@ class Contacts:
                     updated = (xp.maximum(lo, xp.minimum(hi, free)) - free) / k
                     velocity = velocity + response * (updated - stops[i])[:, None]
                     stops[i] = updated
+        if (
+            bounds
+            and xp is np
+            and self.n > 1
+            and (self.limits is not None or self.speed is not None)
+        ):
+            from ._bounds import _resolve
+
+            # Solve coupled active stops together, holding the contact and dry impulses fixed.
+            lower = np.stack([b[1] for b in bounds[: self.n]], axis=1)
+            upper = np.stack([b[2] for b in bounds[: self.n]], axis=1)
+            joint = velocity[:, : self.n]
+            failed = ((joint < lower - 1e-10) | (joint > upper + 1e-10)).any(axis=1)
+            if failed.any():
+                old = np.stack(stops[: self.n], axis=1)
+                for lane in np.flatnonzero(failed):
+                    _resolve(
+                        joint[lane],
+                        lower[lane],
+                        upper[lane],
+                        inverse[lane, : self.n, : self.n],
+                        old[lane],
+                    )
+        elif xp is not np and bounds:
+            for _ in range(self.batch._stop_passes):
+                for i, (j, lo, hi, _) in enumerate(bounds):
+                    if lo is not None:
+                        k = inverse[:, j, j]
+                        free = velocity[:, j] - k * stops[i]
+                        updated = (xp.maximum(lo, xp.minimum(hi, free)) - free) / k
+                        velocity = velocity + inverse[:, :, j] * (updated - stops[i])[:, None]
+                        stops[i] = updated
         for row, target, _ in equations:
             self.batch._bad |= abs(target - dot(row, velocity[:, : self.n])) > 1e-6
         for i in self.twists:
@@ -690,13 +730,17 @@ class Contacts:
             start = self.base + 6 * i
             half, inertia = self.shapes[i]
             R = x[b, "rotation"]
-            inverse[:, start : start + 3, start : start + 3] = self.identity / b.mass
-            inv_I = self.identity / inertia if half is None else (R / inertia) @ R.swapaxes(-1, -2)
+            mass = self.masses[i]
+            column = inertia if self.batch._body_density is None else inertia[:, None, :]
+            inverse[:, start : start + 3, start : start + 3] = self.identity / (
+                mass if self.batch._body_density is None else mass[..., None]
+            )
+            inv_I = self.identity / column if half is None else (R / column) @ R.swapaxes(-1, -2)
             inverse[:, start + 3 : start + 6, start + 3 : start + 6] = inv_I
             force = x[None, "forces"][:, i]
             torque = x[None, "torques"][:, i]
             velocity[:, start : start + 3] = x[b, "velocity"] + self.dt * (
-                self.gravity + force / b.mass
+                self.gravity + force / mass
             )
             velocity[:, start + 3 : start + 6] = mv(
                 inv_I, x[b, "angular_momentum"] + self.dt * torque

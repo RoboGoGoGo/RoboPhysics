@@ -59,7 +59,7 @@ class TaskConfig:
     def to_dict(self):
         return asdict(self)
 
-    def build(self, size=1, *, seed=0, fused=False):
+    def build(self, size=1, *, seed=0, fused=False, dynamics=None):
         """Return a fresh batch and its serializable environment description."""
         from .experiments import ExperimentBatch
 
@@ -68,6 +68,8 @@ class TaskConfig:
             if self.kwargs["scene"].get("format") == "robophysics.experiment/1"
             else TaskBatch
         )
+        if dynamics is not None and (solver is not TaskBatch or not isinstance(dynamics, dict)):
+            raise ValueError("Lane dynamics require a world task and a parameter mapping")
         if fused and solver is not TaskBatch:
             raise ValueError("Fused contact requires a world task")
         batch = solver(
@@ -76,6 +78,7 @@ class TaskConfig:
             control_hz=self.control_hz,
             device=self.kwargs.get("device", "cpu"),
             seed=seed,
+            **({"dynamics": dynamics} if dynamics is not None else {}),
             **({"fused": True} if fused else {}),
         )
         runtime = {"numpy": np.__version__}
@@ -84,6 +87,14 @@ class TaskConfig:
         if batch.device == "cuda":
             runtime["torch"] = version("torch")
         return batch, {
+            **(
+                {
+                    "dynamics": {k: np.asarray(v).tolist() for k, v in dynamics.items()},
+                    "lane_models": batch.world.lane_ids,
+                }
+                if dynamics is not None
+                else {}
+            ),
             "config": self.to_dict(),
             "backend_version": version("robophysics"),
             "state_names": batch.state_names,

@@ -111,10 +111,16 @@ class Tree:
             r = mv(rot, solver.com[i])
             inertia = rot @ solver.inertia[i] @ rot.swapaxes(-1, -2)
             force = float(arm.mass[i]) * (acc + cross(xp, dw, r) + cross(xp, w, cross(xp, w, r)))
+            linear_mass = float(arm.mass[i])
+            if batch._link_density is not None:
+                density = batch._link_density[:, i - 1, None]
+                inertia = inertia * density[..., None]
+                force = force * density
+                linear_mass = linear_mass * density[..., None]
             torque = mv(inertia, dw) + cross(xp, w, mv(inertia, w))
             linear, angular = self.jacobian(i, point + r, solver.n)
             lt, at = linear.swapaxes(-1, -2), angular.swapaxes(-1, -2)
-            mass = mass + float(arm.mass[i]) * (lt @ linear) + at @ inertia @ angular
+            mass = mass + linear_mass * (lt @ linear) + at @ inertia @ angular
             bias = bias + mv(lt, force) + mv(at, torque)
         self.inverse = _inverse(solver, mass)
         self.velocity = v + batch.dt * mv(self.inverse, x[None, "arm.effort"] - bias)

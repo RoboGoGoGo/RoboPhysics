@@ -19,6 +19,7 @@ def _pgs(
     lanes,
     rows,
     iters,
+    extra,
     W: tl.constexpr,
     B: tl.constexpr,
     N: tl.constexpr,
@@ -26,8 +27,8 @@ def _pgs(
     lane = tl.program_id(0)
     col = tl.arange(0, B)
     velocity = tl.load(V + lane * W + col, col < W, 0.0)
-    for _iteration in range(iters):
-        for row in range(rows):
+    for _iteration in range(iters + extra):
+        for row in range(tl.where(_iteration < iters, rows, 0)):
             i = row * lanes + lane
             c = C + i * 10
             if tl.load(c + 3) > 0:
@@ -122,6 +123,7 @@ def solve(s, velocity, inverse, rows, bounds):
         len(z),
         len(rows),
         s.iterations,
+        s.batch._stop_passes,
         s.width,
         triton.next_power_of_2(s.width),
         len(bounds),

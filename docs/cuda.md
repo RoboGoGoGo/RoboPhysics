@@ -146,3 +146,43 @@ The timing applies to a filled periodic grid. Free-surface liquid,
 rigid contacts and robot control use separate solvers.
 
 [Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)
+
+## Vary physics within a batch
+
+```python
+from robophysics.tasks import example
+from robophysics.task_config import TaskConfig
+
+task = example("team_lift")
+task["kwargs"]["device"] = "cuda"
+config = TaskConfig.from_dict(task)
+batch, metadata = config.build(3, fused=True, dynamics={
+    "body_density": [0.75, 1, 1.25],
+    "link_density": [1, 1, 0.9],
+    "friction_scale": [0.3, 0.8, 1.2],
+})
+```
+
+These options also work as WorldBatch keywords on CPU and CUDA. Density
+multipliers scale mass and inertia together, preserving initial angular
+momentum and leaving motor armature unchanged. Pass positive values per lane
+or matrices with one column per free body or articulated link excluding
+the world. Link order includes passive base links. Friction multiplies
+the combined sliding coefficient and may be zero. Geometry and joint layout
+stay fixed. Metadata saves the settings. Rebuild with the same dynamics
+before restore. State checkpoints check each lane's model and selective
+reset preserves the parameters.
+
+After contact iterations the CPU solver re-solves violated joint stops
+in the mass metric. On CUDA use stop_passes for additional fixed sweeps
+(default zero). BatchFailure.lanes lists all lanes detected in a failed
+transaction. No partial state is committed.
+
+Run `python benchmarks/heterogeneous.py --device cuda --worlds 4096`.
+On an RTX A6000, seed 42, 2,048 distinct sets of coefficients each used
+both controls. With both pads 1,266 lifts reached the goal. With one
+pad open none did. Replaying after reset reproduced final heights within
+1e-10 m. One timed pass took 6.31 s for 1,638,400 physics ticks
+(259,584 ticks/s or 12,979 control steps/s across all lanes), including
+control upload and final height readback. Graph capture, warmup, sensor
+processing and rendering are outside this timing.
