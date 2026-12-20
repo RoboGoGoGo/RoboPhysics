@@ -100,7 +100,8 @@ identifier checks compatibility. It does not authenticate a snapshot.
 ## Batch functional worlds on CPU or CUDA
 
 A `WorldBatch` starts every lane at the supplied world's current state.
-All lanes share fixed parameters and topology. Pass a single action in the scalar world's
+All lanes share topology. [Density and sliding friction](cuda.md#vary-physics-within-a-batch)
+can differ by lane. Pass a single action in the scalar world's
 shape to broadcast it, or add a leading dimension for per-world actions. Outputs are independent float64 or boolean arrays
 on CPU and tensors on CUDA. NumPy is sufficient for CPU. Install the
 package's `cuda` extra for GPU use.
@@ -124,7 +125,9 @@ batch.restore(saved)
 ```
 
 `batch.time` tracks each lane. Selective reset restores only those indices.
-State export returns a list of scalar checkpoints accepted by `World.restore`.
+Nominal lanes export scalar checkpoints accepted by `World.restore`.
+A lane with changed dynamics must be restored into a batch lane with
+matching coefficients and base model.
 Batch restore checks every checkpoint before replacing any state. Use this
 to initialize different charges, joint positions or water levels. Export
 copies data to the host. Keep it outside the high-frequency stepping loop.

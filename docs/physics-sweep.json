@@ -11,6 +11,13 @@
     7
   ],
   "tasks": {
+    "team_lift": {
+      "unique_resets": 8,
+      "unique_default_motion": 8,
+      "default_pass": 8,
+      "comparison_pass": 0,
+      "outcome_changed": 8
+    },
     "curved_pick": {
       "unique_resets": 8,
       "unique_default_motion": 8,

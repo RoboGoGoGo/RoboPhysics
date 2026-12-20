@@ -16,6 +16,8 @@ The core runs headlessly with Python 3.10+ and NumPy.
 
 **Run and evaluate** · [CUDA](#batch-simulation-and-cuda) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
 
+[Watch the shared lift](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/7b8e571dd0631ab3035456c325b2baf2da7611b9/docs/team_lift.mp4) · [Watch the stair trial](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/7b8e571dd0631ab3035456c325b2baf2da7611b9/docs/stairs.mp4) · [Read the current robotics assessment](docs/robotics-readiness.md)
+
 **Shared robot worlds** · [Build a team from URDFs](docs/world.md#shared-robots) or open `team_lift` in Studio. Two controllers must maintain contact with the same crate. Compare against one pad staying open and inspect both wrist wrenches.
 
 **Terrain and disturbances** · [Record a 12-axis dog on rough ground, slopes or steps](docs/robotics-readiness.md#terrain-trials). [Vary physical parameters across CUDA worlds](docs/cuda.md#vary-physics-within-a-batch) and replay matched control pairs.
@@ -146,7 +148,7 @@ for run in (normal, alternative):
 task = sample_task("door", seed=7)  # Complete configuration for robophysics.make
 ```
 
-The [12 profiles](robophysics/diversity.py) vary payload position or initial
+The [13 profiles](robophysics/diversity.py) vary payload position or initial
 joint angle and applicable mass, inertia, damping, friction, spring, seal,
 motor and bond properties. They are synthetic stress ranges. For example,
 the curved pickup offsets the sphere up to 1 mm and varies the rim tolerance.
@@ -155,8 +157,8 @@ command on its resulting frame and all intervening contact impulses.
 Use `paired=False` for one lane. Goals are evaluated from the resulting
 states. Either control can fail or succeed.
 
-Across seeds 0–7 the [combined sweep](docs/physics-sweep.json) produced 96
-distinct starts across 12 tasks and 75 pairs with different terminal outcomes.
+Across seeds 0–7 the [combined sweep](docs/physics-sweep.json) produced 104
+distinct starts across 13 tasks and 83 pairs with different terminal outcomes.
 The [fixed-start sweep](docs/dynamics-sweep.json) produced eight distinct
 default pose histories per task from one reset per task. Counts compare
 positions in metres and rotation entries rounded to six decimal places.
@@ -938,8 +940,8 @@ surfaces. A tank inventory has no visible water surface. See
 
 Use `World` for one scene, `WorldBatch` to branch that world into many
 lanes, and `TaskConfig.build` when you already have a JSON task with actions,
-observations and a goal. A batch shares the model and timestep. Each lane
-has its own dynamic state and can receive its own controls.
+observations and a goal. A batch shares the topology and timestep. Each lane
+can have its own [mass, inertia and friction](docs/cuda.md#vary-physics-within-a-batch), dynamic state and controls.
 
 ```python
 import numpy as np
@@ -976,7 +978,7 @@ before constructing the task. Task batches capture the graph automatically.
 | Free bodies | Spheres, boxes, convex and compound bodies | Spheres, boxes, convex and compound bodies |
 | Static geometry | Floor, primitives and triangle meshes | Floor, spheres, boxes and triangle surfaces |
 | Circuits | General resistive networks | Parallel series paths with up to one switch per path |
-| Checkpoints | `world.state_dict()` and `world.restore()` | One scalar checkpoint per lane, selective reset |
+| Checkpoints | `world.state_dict()` and `world.restore()` | One model-bound checkpoint per lane, selective reset |
 
 For large rigid, elastic or liquid batches, use the [specialized CUDA solvers](docs/cuda.md).
 For example, `CudaBoxes` advances one free box per world against a plane and
