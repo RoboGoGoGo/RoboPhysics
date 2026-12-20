@@ -734,6 +734,21 @@ and the supported subset of MJCF.
 
 ## Grasping and contact
 
+A measured contact pair can override friction for two sites without changing
+how either interacts with other surfaces. In a JSON assembly, add
+`"contact_pairs": [{"sites": ["body.0", "floor"], "friction": 0.65, "kinetic": 0.4, "transition": 0.02, "restitution": 0.3, "threshold": 0.15}]`
+to `scene.model`. Order is immaterial. In Python, use
+`surfaces={pair_key("body.0", "floor"): ContactPair(0.65, kinetic=0.4)}`
+with `World`. Both helpers live in `robophysics.surfaces`.
+
+The coefficient decays from static to kinetic with squared slip speed,
+using `transition` in m/s. Other pairs retain geometric mixing. Rigid
+contacts closing faster than `threshold` in m/s target the incoming normal
+speed times the restitution coefficient on the first predicted contact
+step. This can reverse velocity up to one step early. Refine the timestep
+for precise impact times. Compliant layers and suction under load keep
+their own response without an added bounce.
+
 ![Two simulated Panda grippers follow the same path. The 12 N grip lifts the red block onto the blue target while the 0.5 N grip leaves it on the orange square.](docs/grip.gif)
 
 **Same robot, same initial state, different grip force.** With 12 N commanded

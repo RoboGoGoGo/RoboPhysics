@@ -18,6 +18,7 @@ from .mechanisms import DistanceClosure, JointCoupling, advance_root
 from .mesh import TriangleMesh
 from .rigid import LinkPairs, PadCompliance
 from .scene import StaticScene
+from .surfaces import pair_key
 from .surfaces import response as surface_response
 
 
@@ -467,6 +468,7 @@ class Contacts:
                 if self.probes[int(name.split(".")[1])][0].compliant:
                     pad = self.pad
             label = other.rsplit(".", 1)[0] if other.startswith("fixture.") else other
+            pair = self.surfaces.get(pair_key(a.name, label)) if self.surfaces else None
             mu, layer = surface_response(
                 self.surfaces,
                 a.name,
@@ -475,6 +477,7 @@ class Contacts:
                 self.floor_mu if b is None else b.friction,
                 pad,
                 xp=xp,
+                pair=pair,
                 slip2=xp.maximum(self.batch._zero, dot(relative, relative) - closing**2)
                 if self.surfaces
                 else None,
@@ -485,6 +488,13 @@ class Contacts:
                 denom = self.dt * stiffness + damping
                 softness = 1.0 / (self.dt * denom)
                 target = xp.where(gap <= 0.0, -gap * stiffness / denom, target)
+            elif pair and pair.restitution:
+                bounce = -closing * pair.restitution
+                target = xp.where(
+                    (closing < -pair.threshold) & (adhesion == 0) & (bounce > target),
+                    bounce,
+                    target,
+                )
             inv_n = 1 / xp.where(active, kn + softness, 1.0)
             inv_t = xp.where(kt >= 1e-14, 1 / xp.where(kt >= 1e-14, kt, 1.0), 0.0)
             if self.lever and pad:

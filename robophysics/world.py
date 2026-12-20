@@ -36,7 +36,7 @@ from .functional import (
 )
 from .mechanisms import JointCoupling, advance_root, mounted_arm, validate
 from .rigid import Body
-from .surfaces import SuctionCup, Surface
+from .surfaces import ContactPair, SuctionCup, Surface, pair_key
 
 # Exact types keep new stateful component classes from silently losing state.
 _BRANCH = "current voltage heat_w"
@@ -169,10 +169,19 @@ class World:
                 ("fixed", () if scene is None else scene.shapes),
             ):
                 sites.update(f"{kind}.{i}" for i in range(len(group)))
-            if not isinstance(options["surfaces"], dict) or any(
-                k not in sites or not isinstance(v, Surface) for k, v in options["surfaces"].items()
-            ):
-                raise ValueError("Expected Surface entries for known contact sites")
+            if not isinstance(options["surfaces"], dict):
+                raise ValueError("Expected a surface table")
+            for key, value in options["surfaces"].items():
+                if key in sites and isinstance(value, Surface):
+                    continue
+                pair = key.split("|") if isinstance(key, str) else []
+                if (
+                    len(pair) != 2
+                    or not set(pair) <= sites
+                    or key != pair_key(*pair)
+                    or not isinstance(value, ContactPair)
+                ):
+                    raise ValueError("Expected Surface entries or ContactPair for known sites")
         self._cups = tuple(cups)
         if any(
             not isinstance(c, SuctionCup)

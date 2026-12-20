@@ -33,7 +33,30 @@ class Surface:
         return cls(friction, material.young * area / thickness, damping)
 
 
-def response(surfaces, a, b, friction, other, pad=None, *, xp=np, slip2=None):
+@dataclass(frozen=True)
+class ContactPair:
+    """Measured friction curve and rigid impact response for two specific sites."""
+
+    friction: float
+    kinetic: float | None = None
+    transition: float = 0.01
+    restitution: float = 0.0
+    threshold: float = 0.1
+
+    def __post_init__(self):
+        Surface(self.friction, kinetic=self.kinetic, transition=self.transition)
+        if not (0 <= self.restitution <= 1 and 0 <= self.threshold < np.inf):
+            raise ValueError("Expected restitution in [0,1] and a nonnegative speed threshold")
+
+
+def pair_key(a, b):
+    """Canonical key for the JSON-serializable World surface table."""
+    if not all(isinstance(x, str) and x and "|" not in x for x in (a, b)) or a == b:
+        raise ValueError("Expected two distinct contact sites")
+    return a + "|" + b if a < b else b + "|" + a
+
+
+def response(surfaces, a, b, friction, other, pad=None, *, xp=np, slip2=None, pair=None):
     """Combine two Kelvin-Voigt layers using the static displacement split."""
     left = surfaces.get(a)
     right = surfaces.get(b)
@@ -45,8 +68,11 @@ def response(surfaces, a, b, friction, other, pad=None, *, xp=np, slip2=None):
             return site.friction
         return site.kinetic + (site.friction - site.kinetic) * xp.exp(-slip2 / site.transition**2)
 
-    value = coefficient(left, friction) * coefficient(right, other)
-    mu = np.sqrt(value) if np.isscalar(value) else xp.sqrt(value)
+    if pair is not None:
+        mu = coefficient(pair, None)
+    else:
+        value = coefficient(left, friction) * coefficient(right, other)
+        mu = np.sqrt(value) if np.isscalar(value) else xp.sqrt(value)
     layers = [x for x in (left, right, pad) if x is not None and np.isfinite(x.stiffness)]
     if not layers:
         return mu, None

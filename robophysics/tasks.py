@@ -17,7 +17,7 @@ from .mesh import TriangleMesh
 from .rigid import LinkPairs, PadCompliance
 from .scene import StaticScene
 from .sensors import LoadCell, Pressure, Sensor, SensorSuite, Touch, Wrench
-from .surfaces import SuctionCup, Surface
+from .surfaces import ContactPair, SuctionCup, Surface, pair_key
 from .urdf import load_urdf
 from .world import JointDrive
 from .world_batch import WorldBatch
@@ -88,6 +88,7 @@ def _model(model, dt):
             "floor_friction",
             "iterations",
             "surfaces",
+            "contact_pairs",
             "network",
             "continuous",
             "static_meshes",
@@ -162,6 +163,21 @@ def _model(model, dt):
         for target, entry in model["surfaces"].items():
             _fields(entry, ["friction"], ["stiffness", "damping", "kinetic", "transition"])
             opts["surfaces"][target] = Surface(**entry)
+    if "contact_pairs" in model:
+        if not isinstance(model["contact_pairs"], list):
+            raise ValueError("Expected a list of contact pairs")
+        table = opts.setdefault("surfaces", {})
+        for entry in model["contact_pairs"]:
+            _fields(
+                entry, ["sites", "friction"], ["kinetic", "transition", "restitution", "threshold"]
+            )
+            sites = entry["sites"]
+            if not isinstance(sites, list) or len(sites) != 2:
+                raise ValueError("Expected a two-site list")
+            key = pair_key(*sites)
+            if key in table:
+                raise ValueError("Duplicate contact pair")
+            table[key] = ContactPair(**{k: v for k, v in entry.items() if k != "sites"})
     names, limits, units = (), (), ()
     if "robot" in model:
         spec = model["robot"]

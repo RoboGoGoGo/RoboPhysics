@@ -22,6 +22,7 @@ from .mechanisms import equations
 from .mesh import surface_contacts
 from .scene import Fixed, StaticScene
 from .solid import Solid, sphere_contacts
+from .surfaces import pair_key
 from .surfaces import response as surface_response
 
 _CORNERS = np.array(list(product((-1.0, 1.0), repeat=3)))
@@ -837,6 +838,7 @@ def _integrate(
                         a, b = n + 6 * slot, n + 6 * idx
                         relative += J[:, a : a + 6] @ velocity[b : b + 6]
             tangential = relative - normal * (normal @ relative)
+            pair = surfaces.get(pair_key(first, second)) if first != second else None
             mu, layer = surface_response(
                 surfaces,
                 first,
@@ -845,6 +847,7 @@ def _integrate(
                 material,
                 pad_compliance if softness else None,
                 slip2=tangential @ tangential,
+                pair=pair,
             )
             if layer:
                 stiffness, damping = layer
@@ -852,6 +855,10 @@ def _integrate(
                 softness = 1.0 / (dt * denom)
                 if gap <= 0:
                     target = -gap * stiffness / denom
+            elif pair and pair.restitution and not adhesion:
+                approach = -(normal @ relative)
+                if approach > pair.threshold:
+                    target = max(target, pair.restitution * approach)
         rows.append(
             (
                 index,

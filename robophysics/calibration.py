@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from .arm import _array, dynamics
-from .surfaces import Surface
+from .surfaces import ContactPair, Surface
 from .urdf import Robot
 
 
@@ -142,8 +142,14 @@ class Variation:
                     s,
                     friction=s.friction * scale,
                     kinetic=None if s.kinetic is None else s.kinetic * scale,
-                    stiffness=s.stiffness * factors(self.stiffness),
-                    damping=s.damping * factors(self.damping),
+                    **(
+                        {}
+                        if isinstance(s, ContactPair)
+                        else {
+                            "stiffness": s.stiffness * factors(self.stiffness),
+                            "damping": s.damping * factors(self.damping),
+                        }
+                    ),
                 )
 
             options["surfaces"] = {k: vary(s) for k, s in sorted(surfaces.items())}
