@@ -12,8 +12,9 @@ from .actuation import JointMotor, SeriesMotor
 from .bonded import BondedMaterial
 from .camera import Pinhole
 from .fill import make_station
+from .mechanisms import DistanceClosure, PointClosure
 from .mesh import TriangleMesh
-from .rigid import LinkPairs
+from .rigid import LinkPairs, PadCompliance
 from .scene import StaticScene
 from .sensors import LoadCell, Pressure, Sensor, SensorSuite, Touch, Wrench
 from .surfaces import SuctionCup, Surface
@@ -179,6 +180,11 @@ def _model(model, dt):
                 "round_sides",
                 "meshes",
                 "series_motor",
+                "pad_compliance",
+                "slip_speed",
+                "base_speed",
+                "base_rotation",
+                "closures",
             ],
         )
         if any(type(spec.get(k, False)) is not bool for k in ("exact_boxes", "approximate")):
@@ -197,13 +203,33 @@ def _model(model, dt):
                 approximate=spec.get("approximate", False),
                 meshes=meshes,
                 round_sides=spec.get("round_sides"),
+                base_speed=spec.get("base_speed"),
             )
         except ElementTree.ParseError as exc:
             raise ValueError("Expected inline URDF XML") from exc
-        if not np.isfinite(robot.limits).all():
-            raise ValueError("Provide bounded moving joints")
+        mobile = spec.get("base_speed") is not None
         active = np.flatnonzero(robot.effort > 0)
-        opts.update(robot.world_options(), q=spec.get("q"), v=spec.get("v"))
+        if "drive" in spec and not np.isfinite(robot.limits[active]).all():
+            raise ValueError("Position control requires bounded active joints")
+        opts.update(robot.world_options(free_root=mobile), q=spec.get("q"), v=spec.get("v"))
+        if "base_rotation" in spec:
+            opts["base_rotation"] = spec["base_rotation"]
+        if "pad_compliance" in spec:
+            _fields(spec["pad_compliance"], ["stiffness", "damping"], ["patch_radius"])
+            opts["pad_compliance"] = PadCompliance(**spec["pad_compliance"])
+        if "slip_speed" in spec:
+            opts["slip_speed"] = spec["slip_speed"]
+        if "closures" in spec:
+            constraints = list(robot.couplings)
+            for link in spec["closures"]:
+                _fields(link, ["first", "second", "a", "b"], ["length", "stabilization"])
+                params = link.copy()
+                for key in ("first", "second"):
+                    if isinstance(params[key], str):
+                        params[key] = robot.body_names.index(params[key])
+                kind = DistanceClosure if "length" in link else PointClosure
+                constraints.append(kind(**params))
+            opts["constraints"] = constraints
         if "motor" in spec:
             _fields(
                 spec["motor"],

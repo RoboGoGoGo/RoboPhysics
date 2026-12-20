@@ -141,6 +141,7 @@ class World:
         joint_drive=None,
         motor=None,
         free_root=False,
+        base_rotation=None,
         material=None,
         cups=(),
         aliases=None,
@@ -212,6 +213,8 @@ class World:
             raise ValueError(f"Unsupported world options: {options.keys() - allowed}")
         if options and not (arm is not None or bodies or machine.fixtures):
             raise ValueError("Rigid options require a rigid system")
+        if type(free_root) is not bool or (base_rotation is not None and not free_root):
+            raise ValueError("A base rotation requires a free root")
         self._free_root = free_root
         if free_root:
             if (
@@ -316,7 +319,9 @@ class World:
             model = (*model, self._network)
         if self._free_root:
             model = (*model, "free_root")
-            self._extra["arm.base_rotation"] = np.eye(3)
+            self._extra["arm.base_rotation"] = (
+                np.eye(3) if base_rotation is None else _array(base_rotation, (3, 3)).copy()
+            )
         if self._motor is not None:
             model = (*model, self._motor)
         if self._cups:

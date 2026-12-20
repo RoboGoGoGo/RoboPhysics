@@ -140,7 +140,7 @@ A numerical failure rolls back the whole call, including controls and time.
 | Free bodies | Spheres, boxes, convex and compound shapes | Spheres, oriented boxes and convex compounds with translation and spin |
 | Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres, oriented boxes and triangle surfaces |
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
-| Compliant contact and suction | Yes | Yes, excluding patch spin |
+| Compliant contact and suction | Yes | Yes, including patch spin |
 | Joint slip regularization | Yes | Yes |
 
 Unsupported configurations raise an error during batch construction.
@@ -342,6 +342,12 @@ the tangent Young's modulus of an `Elastic` material and assumes uniform
 compression over the supplied patch area in m². This models small local
 indentation. Use `contact.step_elastic` for a deforming volume.
 
+For a finite circular pad set `pad_compliance=PadCompliance(40000, 20,
+patch_radius=.003)` on a World with compliant probes. The shared friction
+limit couples sliding and twisting. Wrenches include the spin moment.
+On WorldBatch, `record.spin_impulse` is a per-lane array in N m s for
+these patches and None for ordinary point contacts.
+
 ## Motor response
 
 A world with joint effort limits can take a `motor` argument. Each
@@ -440,7 +446,7 @@ Add `--fused` for the Triton contact kernel. This also works with
 `TaskConfig.build(size, fused=True)`. One warp solves each lane's contacts
 and joint limits. Dense systems wider than 32 velocities, arbitrary joint
 bounds outside a contiguous prefix, dry joint friction and bilateral
-constraints use the regular tensor solver. Floating-point order can differ.
+constraints or compliant spin patches use the regular tensor solver. Floating-point order can differ.
 
 A local RTX A6000 run gave the following world physics ticks per second.
 The rates describe one scene after warmup and do not include image generation.

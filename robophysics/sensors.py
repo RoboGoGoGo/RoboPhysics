@@ -177,7 +177,7 @@ def _impacts(env):
             a, b = hit.receiver, hit.other
             if b.startswith("fixture."):
                 b = b.rsplit(".", 1)[0]
-            spin = 0.0
+            spin = 0.0 if hit.spin_impulse is None else hit.spin_impulse
         elif hit.other_fixture is not None:
             # Moving-pair rows use J_other - J_fixture.
             a, b = f"fixture.{hit.other_fixture}", f"fixture.{hit.fixture}"
@@ -227,6 +227,8 @@ def contact_events(env, *, probe_names=None, lane=None):
     events = []
     for a, b, point, normal, impulse, spin in _impacts(env):
         if batch:
+            if not np.isscalar(spin):
+                spin = env._host(spin[lane])
             impulse = env._host(impulse[lane])
             if not impulse.any():
                 continue
@@ -285,7 +287,9 @@ def _contact_reader(env, model, source):
                     if xp is not np
                     else np.cross(p - origin, impulse)
                 )
-                if spin:
+                if not np.isscalar(spin):
+                    moment = moment + n * spin[..., None]
+                elif spin:
                     moment = moment + n * spin
                 wrench = xp.concatenate((impulse, moment), -1)
                 value = value + wrench if target == a else value - wrench

@@ -649,9 +649,9 @@ plugins or remote assets.
 - `model.type` selects `station` or `assembly`. Station accepts the
   [powered tap](world.md#robot-contact-and-feedback) parameters `charge`,
   `supply`, `aperture` and `probes`. Its command is arm torque in ±0.6 N m.
-- An assembly can include one fixed-base `robot` with inline `urdf` XML and
-  optional `q` and `v`. Use bounded revolute or prismatic joints, fixed links
-  and spherical collision geometry. Enable `exact_boxes` on the robot
+- An assembly can include one `robot` with inline `urdf` XML and
+  optional `q` and `v`. Use revolute, prismatic or continuous joints
+  and fixed links. Position targets require bounded active joints. Enable `exact_boxes` on the robot
   for oriented boxes or `approximate` for enclosing sphere chains. Specify
   `link_pairs` by probe indices for selected self-contact. The solver enforces
   URDF speed and position limits and linear mimic constraints. Zero-rated
@@ -677,6 +677,14 @@ plugins or remote assets.
   and `surfaces`. The floor is absent unless specified. Each surface
   maps a contact site to friction and optional stiffness, damping, kinetic
   friction (`kinetic`) and transition speed (`transition`).
+- A `robot.base_speed` pair enables a free root with linear and angular
+  speed caps. `base_rotation` sets the initial rotation matrix. Include the
+  six passive coordinates at the start of all joint vectors. Positions
+  3 through 5 start at zero. The action vector excludes passive joints.
+  `robot.closures` accepts link names or body indices in `first` and
+  `second`, local points `a` and `b`, and optional `stabilization`.
+  Add `length` for a rigid rod. Set `robot.slip_speed` for dry joint
+  friction and `robot.pad_compliance` for stiffness, damping and patch radius.
 - Use `robot.series_motor` for direct voltage commands as in
   [coil lift](../robophysics/tasks_data/coil_lift.json). It takes the
   SeriesMotor coefficients and replaces drive and motor settings.

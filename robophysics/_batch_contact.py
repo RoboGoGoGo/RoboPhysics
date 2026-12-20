@@ -30,6 +30,7 @@ class Contact:
     point: object
     normal: object
     impulse: object
+    spin_impulse: object = None
 
 
 @dataclass
@@ -105,10 +106,9 @@ class Contacts:
             prepare_arm(self)
         self.surfaces = opts.get("surfaces", {})
         self.pad = opts.get("pad_compliance")
-        if self.pad is not None and (
-            not isinstance(self.pad, PadCompliance) or self.pad.patch_radius
-        ):
-            raise ValueError("WorldBatch supports pad compliance without patch spin")
+        if self.pad is not None and not isinstance(self.pad, PadCompliance):
+            raise ValueError("Expected PadCompliance")
+        self.lever = 0.0 if self.pad is None else 2 * self.pad.patch_radius / 3
         self.cups = {
             f"probe.{cup.probe}": (i, cup, batch._array(np.asarray(cup.axis)))
             for i, cup in enumerate(w._cups)
@@ -393,10 +393,32 @@ class Contacts:
             for other in bodies[:i]:
                 yield from pair(b, other)
 
+    def _twist(self, tree, a, b, point, n, inverse):
+        row = self.batch._zero[:, None] + self.velocity_template
+        for site, sign in ((a, 1.0), (b, -1.0)):
+            if site is None:
+                continue
+            kind, index, *_ = site.name.split(".")
+            direction = sign * self.lever * n
+            if kind == "probe":
+                link = self.probes[int(index)][0].body
+                angular = tree.jacobian(link, point, self.n)[1]
+                row[:, : self.n] = mv(angular.swapaxes(-1, -2), direction)
+            elif kind == "body":
+                j = self.base + 6 * int(index) + 3
+                row[:, j : j + 3] = direction
+            elif kind == "fixture":
+                for _f, (col, ratio), axis, pivot, part in self.fixtures:
+                    if part.name == site.name and pivot is not None:
+                        row[:, col] = ratio * dot(axis, direction)
+        response = mv(inverse, row)
+        return row, response, dot(row, response)
+
     def _constraints(self, x, tree, velocity, inverse):
         xp = self.xp
         rows = []
         used = {}
+        self.twists = {}
         for a, b, point, n, gap in self._pairs(x, tree, velocity):
             jac = self.batch._zero[:, None, None] + self.jac_template
             for site, sign in ((a, 1), (b, -1)):
@@ -465,6 +487,8 @@ class Contacts:
                 target = xp.where(gap <= 0.0, -gap * stiffness / denom, target)
             inv_n = 1 / xp.where(active, kn + softness, 1.0)
             inv_t = xp.where(kt >= 1e-14, 1 / xp.where(kt >= 1e-14, kt, 1.0), 0.0)
+            if self.lever and pad:
+                self.twists[len(rows)] = self._twist(tree, a, b, point, n, inverse)
             rows.append((jac, response, n, active, target, inv_n, inv_t, mu, softness, adhesion))
             if len(rows) > len(self.records):
                 self.records.append(
@@ -472,6 +496,7 @@ class Contacts:
                         a.name,
                         "floor" if b is None else b.name,
                         *(self.batch._copy(self.zero3) for _ in range(3)),
+                        self.batch._copy(self.batch._zero) if self.lever and pad else None,
                     )
                 )
             record = self.records[len(rows) - 1]
@@ -509,6 +534,7 @@ class Contacts:
             self.batch._fused
             and rows
             and self.width <= 32
+            and not self.twists
             and not self.closures
             and all(
                 i == j and lo is not None and not cap for i, (j, lo, hi, cap) in enumerate(bounds)
@@ -518,6 +544,7 @@ class Contacts:
 
             return solve(self, velocity.contiguous(), inverse.contiguous(), rows, bounds)
         impulses = [self.zero3] * len(rows)
+        spin = [z] * len(rows)
         dry = [z] * len(bounds)
         stops = [z] * len(bounds)
         equations = []
@@ -559,6 +586,17 @@ class Contacts:
                     scale = xp.minimum(
                         z + 1, mu * (new + adhesion) / xp.where(length > 0, length, 1.0)
                     )
+                    if i in self.twists:
+                        twist, spin_response, ks = self.twists[i]
+                        valid = active & (ks > 0)
+                        safe = xp.where(valid, ks, 1.0)
+                        moment = xp.where(valid, spin[i] - dot(twist, velocity) / safe, 0.0)
+                        kt = 1 / xp.where(inv_t > 0, inv_t, 1.0)
+                        scale, moment = _project_patch(
+                            xp, length, moment, kt, safe, mu * (new + adhesion)
+                        )
+                        velocity = velocity + spin_response * (moment - spin[i])[:, None]
+                        spin[i] = moment
                     trial = trial * scale[:, None]
                     velocity = velocity + mv(response, trial - tangent)
                     impulses[i] = new[:, None] * n + trial
@@ -582,6 +620,9 @@ class Contacts:
                     stops[i] = updated
         for row, target, _ in equations:
             self.batch._bad |= abs(target - dot(row, velocity[:, : self.n])) > 1e-6
+        for i in self.twists:
+            self.records[i].spin_impulse[:] = self.lever * spin[i]
+            self.batch._bad |= ~xp.isfinite(spin[i])
         for record, p in zip(self.records, impulses, strict=True):
             record.impulse[:] = p
             self.batch._bad |= ~xp.isfinite(p).all(-1)
@@ -685,3 +726,21 @@ class Contacts:
             axis = spin / xp.where(speed > 0, speed, 1.0)[:, None]
             y[b, "rotation"] = rotation(xp, self.identity, axis, speed * self.dt) @ x[b, "rotation"]
         return velocity[:, n : self.base]
+
+
+def _project_patch(xp, slide, spin, kt, ks, limit):
+    """Metric projection onto the shared sliding and spin impulse bound."""
+    positive = limit > 0
+    safe = xp.where(positive, limit, 1.0)
+    bound = safe**2
+    lam = xp.clip(xp.maximum(kt * (slide / safe - 1), ks * (xp.abs(spin) / safe - 1)), 0.0, None)
+    for _ in range(12):
+        scale = kt / (kt + lam)
+        turn = spin * ks / (ks + lam)
+        a, b = (scale * slide) ** 2, turn**2
+        extra = a + b - bound
+        denom = a / (kt + lam) + b / (ks + lam)
+        update = positive & (extra > 1.0e-12 * bound)
+        lam = lam + xp.where(update, 0.5 * extra / xp.where(update, denom, 1.0), 0.0)
+    correction = xp.clip(limit / xp.sqrt(a + b + 1.0e-40), 0.0, 1.0)
+    return scale * correction, turn * correction

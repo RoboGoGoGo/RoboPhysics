@@ -84,3 +84,24 @@ def root_check(device):
 
 def test_root():
     root_check("cpu")
+
+
+def test_portable_free_root():
+    from robophysics.tasks import FORMAT, TaskBatch
+
+    rotation = [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]
+    robot = {
+        "urdf": ARM.read_text(),
+        "base_speed": [5, 10],
+        "base_rotation": rotation,
+        "closures": [{"first": "base", "second": "upper", "a": [0, 0, 0], "b": [0, 0, 0]}],
+    }
+    scene = {
+        "format": FORMAT,
+        "model": {"type": "assembly", "robot": robot},
+        "sensors": [{"name": "frame", "source": "arm.base_rotation"}],
+    }
+    b = TaskBatch(scene, 2, control_hz=100)
+    np.testing.assert_allclose(b.observe()[0].reshape(3, 3), rotation)
+    assert len(b.action_names) == 2
+    b.step(np.zeros((2, 2)))

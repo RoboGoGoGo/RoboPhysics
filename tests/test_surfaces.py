@@ -56,6 +56,7 @@ class SurfaceTests(unittest.TestCase):
             self.skipTest("requires CUDA")
         grasp("cuda")
         curved("cuda")
+        spin_check("cuda")
 
     def test_compression(self):
         w = World(
@@ -104,3 +105,40 @@ def test_curved_and_sliding():
     w = World(dt=0.001, bodies=[b], floor=0, surfaces={"floor": Surface(1, kinetic=0.04)})
     x = w.step()
     np.testing.assert_allclose(x["body.0.velocity"][0], 1 - 0.2 * 0.00981)
+
+
+def spin_check(device):
+    from robophysics.rigid import PadCompliance
+    from robophysics.sensors import SensorSuite, Wrench, contact_events
+
+    arm = jaws()._replace(
+        gravity=np.zeros(3), slide=np.array([False, True]), armature=np.array([0.002, 0.0])
+    )
+    pad = Sphere(1, (-0.0249, 0.0, 0.0), 0.005, 0.5)
+    obj = Body(0.2, [0.0, 0.0, 0.0], radius=0.02)
+    obj.velocity[1] = 0.1
+    world = World(
+        dt=0.001,
+        arm=arm,
+        bodies=[obj],
+        spheres=[pad],
+        v=[10.0, 0.0],
+        iterations=4,
+        pad_compliance=PadCompliance(40000.0, 20.0, 0.003),
+    )
+    batch = WorldBatch(world, 2, device=device)
+    if device == "cuda":
+        batch.capture()
+    channels = {"finger": Wrench("probe.0")}
+    reference = SensorSuite(world, channels).step()
+    measured = SensorSuite(batch, channels).step()
+    np.testing.assert_allclose(
+        batch._host(measured["finger"][0]), reference["finger"], atol=1.0e-10
+    )
+    a = contact_events(batch, lane=0)[0]
+    assert a["spin_impulse_Nms"] > 0
+    np.testing.assert_allclose(a["spin_impulse_Nms"], world.contacts[0].spin_impulse, atol=1.0e-12)
+
+
+def test_batch_spin():
+    spin_check("cpu")
