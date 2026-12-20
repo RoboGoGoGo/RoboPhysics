@@ -135,15 +135,18 @@ class Variation:
             body.angular_momentum *= scale
             body.friction *= factors(self.friction)
         if surfaces:
-            options["surfaces"] = {
-                k: replace(
+
+            def vary(s):
+                scale = factors(self.friction)
+                return replace(
                     s,
-                    friction=s.friction * factors(self.friction),
+                    friction=s.friction * scale,
+                    kinetic=None if s.kinetic is None else s.kinetic * scale,
                     stiffness=s.stiffness * factors(self.stiffness),
                     damping=s.damping * factors(self.damping),
                 )
-                for k, s in sorted(surfaces.items())
-            }
+
+            options["surfaces"] = {k: vary(s) for k, s in sorted(surfaces.items())}
         return options
 
 

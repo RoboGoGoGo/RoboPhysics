@@ -820,8 +820,21 @@ def _integrate(
                 second = f"fixed.{fixed}"
             else:
                 second = "floor"
+            relative = J[:, :n] @ velocity[:n] if sparse else J @ velocity
+            if sparse:
+                for slot, idx in enumerate((receiver, other)):
+                    if idx is not None:
+                        a, b = n + 6 * slot, n + 6 * idx
+                        relative += J[:, a : a + 6] @ velocity[b : b + 6]
+            tangential = relative - normal * (normal @ relative)
             mu, layer = surface_response(
-                surfaces, first, second, friction, material, pad_compliance if softness else None
+                surfaces,
+                first,
+                second,
+                friction,
+                material,
+                pad_compliance if softness else None,
+                slip2=tangential @ tangential,
             )
             if layer:
                 stiffness, damping = layer
@@ -915,10 +928,16 @@ def _integrate(
         probe = spheres[i]
         direction = c.rotations[probe.body] @ cup.axis
         for j, body in enumerate(bodies):
-            if body.radius is not None or body.solid is not None:
+            if body.solid is not None:
                 continue
-            local = body.rotation.T @ (points[i] - body.position)
-            if cup.sealed(np, (local, body.half), body.rotation.T @ direction, probe.radius):
+            if body.radius is not None:
+                fits = cup.sealed_sphere(
+                    np, body.position - points[i], direction, probe.radius, body.radius
+                )
+            else:
+                local = body.rotation.T @ (points[i] - body.position)
+                fits = cup.sealed(np, (local, body.half), body.rotation.T @ direction, probe.radius)
+            if fits:
                 sealed[i, j] = pressure * cup.area * dt
                 active[i, j] = True
                 break

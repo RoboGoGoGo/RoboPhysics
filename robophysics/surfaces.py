@@ -12,10 +12,16 @@ class Surface:
     friction: float
     stiffness: float = np.inf
     damping: float = 0.0
+    kinetic: float | None = None
+    transition: float = 0.01
 
     def __post_init__(self):
         if not (0 <= self.friction < np.inf and self.stiffness > 0 and 0 <= self.damping < np.inf):
             raise ValueError("Invalid surface friction, stiffness or damping")
+        if not 0 < self.transition < np.inf or (
+            self.kinetic is not None and not 0 <= self.kinetic <= self.friction
+        ):
+            raise ValueError("Invalid sliding friction curve")
         if not np.isfinite(self.stiffness) and self.damping:
             raise ValueError("Damping requires finite stiffness")
 
@@ -27,11 +33,20 @@ class Surface:
         return cls(friction, material.young * area / thickness, damping)
 
 
-def response(surfaces, a, b, friction, other, pad=None):
+def response(surfaces, a, b, friction, other, pad=None, *, xp=np, slip2=None):
     """Combine two Kelvin-Voigt layers using the static displacement split."""
     left = surfaces.get(a)
     right = surfaces.get(b)
-    mu = np.sqrt((left.friction if left else friction) * (right.friction if right else other))
+
+    def coefficient(site, default):
+        if site is None:
+            return default
+        if site.kinetic is None or slip2 is None:
+            return site.friction
+        return site.kinetic + (site.friction - site.kinetic) * xp.exp(-slip2 / site.transition**2)
+
+    value = coefficient(left, friction) * coefficient(right, other)
+    mu = np.sqrt(value) if np.isscalar(value) else xp.sqrt(value)
     layers = [x for x in (left, right, pad) if x is not None and np.isfinite(x.stiffness)]
     if not layers:
         return mu, None
@@ -66,6 +81,20 @@ class SuctionCup:
     @property
     def area(self):
         return np.pi * self.radius**2
+
+    def sealed_sphere(self, xp, offset, direction, probe_radius, radius):
+        """Check radial errors at both extrema of the circular rim."""
+        axial = (offset * direction).sum(-1) - probe_radius
+        radial = offset - (axial + probe_radius)[..., None] * direction
+        rho = xp.sqrt((radial * radial).sum(-1))
+        inner = axial**2 + (rho - self.radius) ** 2
+        outer = axial**2 + (rho + self.radius) ** 2
+        return (
+            (axial > 0)
+            & (rho + self.radius <= radius)
+            & (inner >= (radius - self.tolerance) ** 2)
+            & (outer <= (radius + self.tolerance) ** 2)
+        )
 
     def sealed(self, xp, local, direction, probe_radius):
         """Require a complete rim over a planar face, within axial and tilt tolerance.

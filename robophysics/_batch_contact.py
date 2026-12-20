@@ -301,16 +301,23 @@ class Contacts:
             k = jac @ response
             kn = dot(n, mv(k, n))
             kt = k[:, 0, 0] + k[:, 1, 1] + k[:, 2, 2] - kn
-            closing = dot(n, mv(jac, velocity))
+            relative = mv(jac, velocity)
+            closing = dot(n, relative)
             other = "floor" if b is None else b.name
             adhesion = self.batch._zero
-            if other in self.cups and a.name.startswith("body.") and a.half is not None:
+            if other in self.cups and a.name.startswith("body."):
                 index, cup, axis = self.cups[other]
                 probe = self.probes[cup.probe][0]
-                rot = a.rotation.swapaxes(-1, -2)
-                local = mv(rot, b.center - a.center)
-                direction = mv(rot, mv(tree.rotations[probe.body], axis))
-                sealed = cup.sealed(xp, (local, a.half), direction, probe.radius)
+                axis = mv(tree.rotations[probe.body], axis)
+                if a.radius is not None:
+                    sealed = cup.sealed_sphere(
+                        xp, a.center - b.center, axis, probe.radius, a.radius
+                    )
+                else:
+                    rot = a.rotation.swapaxes(-1, -2)
+                    local = mv(rot, b.center - a.center)
+                    direction = mv(rot, axis)
+                    sealed = cup.sealed(xp, (local, a.half), direction, probe.radius)
                 if index in used:
                     sealed = sealed & ~used[index]
                     used[index] = used[index] | sealed
@@ -338,6 +345,10 @@ class Contacts:
                 a.friction,
                 self.floor_mu if b is None else b.friction,
                 pad,
+                xp=xp,
+                slip2=xp.maximum(self.batch._zero, dot(relative, relative) - closing**2)
+                if self.surfaces
+                else None,
             )
             softness = 0.0
             if layer:
@@ -386,7 +397,10 @@ class Contacts:
             response = mv(inverse[:, :, : self.n], row)
             k = dot(row, response[:, : self.n])
             equations.append((row, target, response / xp.where(k > 1e-14, k, np.inf)[:, None]))
-        for _ in range(self.iterations if rows or bounds or equations else 0):
+        # A row inactive in every CPU lane cannot change during this solve.
+        # Keep its record and zero impulse. CUDA capture needs a fixed schedule.
+        schedule = [(i, row) for i, row in enumerate(rows) if xp is not np or row[3].any()]
+        for _ in range(self.iterations if schedule or bounds or equations else 0):
             for i, (
                 jac,
                 response,
@@ -398,7 +412,7 @@ class Contacts:
                 mu,
                 softness,
                 adhesion,
-            ) in enumerate(rows):
+            ) in schedule:
                 old = impulses[i]
                 pn = dot(old, n)
                 speed = dot(n, mv(jac, velocity))
@@ -407,7 +421,7 @@ class Contacts:
                 )
                 change = (new - pn)[:, None] * n
                 velocity = velocity + mv(response, change)
-                if mu:
+                if not np.isscalar(mu) or mu:
                     slip = mv(jac, velocity)
                     tangent = old - pn[:, None] * n
                     trial = tangent - inv_t[:, None] * (slip - dot(slip, n)[:, None] * n)

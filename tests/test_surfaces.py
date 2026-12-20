@@ -55,6 +55,7 @@ class SurfaceTests(unittest.TestCase):
         if not torch.cuda.is_available():
             self.skipTest("requires CUDA")
         grasp("cuda")
+        curved("cuda")
 
     def test_compression(self):
         w = World(
@@ -69,3 +70,37 @@ class SurfaceTests(unittest.TestCase):
         y = batch.step(steps=80)
         np.testing.assert_allclose(x["body.0.position"], y["body.0.position"][0], atol=1e-11)
         self.assertAlmostEqual(0.01 - x["body.0.position"][2], 0.981 / 1000, places=7)
+
+
+def curved(device):
+    w = World(
+        arm=jaws(),
+        dt=0.001,
+        iterations=6,
+        spheres=[Sphere(0, (0, 0, 0.11), 0.01)],
+        bodies=[Body(0.1, [0, 0, 0.05], radius=0.05)],
+        cups=[SuctionCup(0, (0, 0, -1), 0.004)],
+        surfaces={"body.0": Surface(1.0, kinetic=0.2)},
+    )
+    batch = WorldBatch(w, 2, device=device)
+    if device == "cuda":
+        batch.capture()
+    states = batch.state_dict()
+    states[1]["state"]["body.0.position"][0] = 0.01
+    batch.restore(states)
+    action = {"arm.vacuum": [50000]}
+    batch.step(action, steps=5)
+    x = w.step(action, steps=5)
+    assert abs(x["body.0.position"][2] - 0.05) < 1.0e-9
+    a, b = batch.state_dict()
+    np.testing.assert_allclose(a["state"]["body.0.position"], x["body.0.position"])
+    assert b["state"]["body.0.position"][2] < 0.05
+
+
+def test_curved_and_sliding():
+    curved("cpu")
+    b = Body(1, [0, 0, 0.1], radius=0.1, friction=1.0)
+    b.velocity[0] = 1.0
+    w = World(dt=0.001, bodies=[b], floor=0, surfaces={"floor": Surface(1, kinetic=0.04)})
+    x = w.step()
+    np.testing.assert_allclose(x["body.0.velocity"][0], 1 - 0.2 * 0.00981)

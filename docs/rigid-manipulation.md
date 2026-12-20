@@ -427,3 +427,12 @@ hold. Removing dry joint friction in both solvers gave nine agreements at
 threshold. Neither simulator establishes the physical outcome.
 
 [Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)
+
+For velocity weakening, set e.g. `Surface(.8, kinetic=.45, transition=.02)`.
+Each surface interpolates from sliding to static friction with weight
+exp(−(s/transition)²) using pre-solve tangential speed s in m/s. The two
+coefficients combine geometrically. This is a speed-dependent Coulomb
+approximation without bristle memory. A suction cup can also seal on
+spheres if both extrema of rim distance fit within radial tolerance and
+the whole rim projects onto the facing hemisphere. Pressure limits the
+normal force. No vacuum leakage or lip dynamics are simulated.
