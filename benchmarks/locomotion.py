@@ -78,6 +78,11 @@ def goal(t, state, feedback):
         frame = state["arm.base_rotation"]
         yaw = np.arctan2(frame[1, 0], frame[0, 0])
         dy *= 1 + side * np.clip(0.85 * yaw + 0.7 * x + 0.015 * state["arm.v"][3], -0.5, 0.5)
+    return leg_angles(h, dy, roll)
+
+
+def leg_angles(h, dy, roll):
+    k = np.array([-1, -1, 1, 1])
     a = np.hypot(0.105, 0.19)
     b = np.hypot(0.105, 0.219)
     d = k * np.arccos(np.clip((h * h + dy * dy - a * a - b * b) / (2 * a * b), -1.0, 1.0))

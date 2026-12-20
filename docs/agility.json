@@ -1,0 +1,85 @@
+{
+  "jumps": [
+    {
+      "stride_m": 0.023,
+      "forward_m": 0.035211173597584786,
+      "attempts": 4,
+      "landings": 4,
+      "rough": false,
+      "seed": 91,
+      "push_Ns": 0.0,
+      "flight_ms": [
+        292,
+        30,
+        293,
+        30,
+        293,
+        30,
+        293,
+        30
+      ],
+      "peak_m": 0.0976933433947489,
+      "lowest_upright": 0.9994698983555155,
+      "peak_load_N": 1551.417113597679,
+      "guard_contacts": 0,
+      "seconds": 5.095,
+      "recovered": true
+    },
+    {
+      "stride_m": 0.0,
+      "forward_m": -0.05651485735057836,
+      "attempts": 2,
+      "landings": 2,
+      "rough": false,
+      "seed": 91,
+      "push_Ns": 2.0,
+      "flight_ms": [
+        289,
+        33,
+        289,
+        35
+      ],
+      "peak_m": 0.09823330045839931,
+      "lowest_upright": 0.9994400927620704,
+      "peak_load_N": 1551.0948855984986,
+      "guard_contacts": 0,
+      "seconds": 2.689,
+      "recovered": true
+    },
+    {
+      "stride_m": 0.0,
+      "forward_m": -0.1007917136980147,
+      "attempts": 2,
+      "landings": 2,
+      "rough": true,
+      "seed": 91,
+      "push_Ns": -2.0,
+      "flight_ms": [
+        35,
+        217,
+        232
+      ],
+      "peak_m": 0.07807603822255678,
+      "lowest_upright": 0.9917142597880795,
+      "peak_load_N": 1633.3595002266038,
+      "guard_contacts": 0,
+      "seconds": 2.581,
+      "recovered": true
+    }
+  ],
+  "batch": {
+    "device": "cuda",
+    "worlds": 1024,
+    "steps": 1000,
+    "seed": 47,
+    "elapsed_s": 42.17841417901218,
+    "ticks_per_s": 24278,
+    "forward_quantiles_m": [
+      0.12549821396474062,
+      0.27622879287244895,
+      0.39272617936095905
+    ],
+    "fallen": 0,
+    "airborne_ticks": 18987
+  }
+}

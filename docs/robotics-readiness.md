@@ -110,3 +110,32 @@ per dog for 189 and 139 ms respectively. The 32-dog case moved one 48 kg
 beam 129 mm in 1.5 simulated seconds. This took about 41 s locally with
 Numba and one BLAS thread. These are synchronized controllers on flat ground.
 Mass and contact arrays still grow with the coordinate count.
+
+## Flight, recovery and batched gaits
+
+Run with the same dog asset as the terrain trials. Both scripts accept --urdf.
+
+```sh
+python -m benchmarks.agility --push 1 --output hops.npz
+python -m benchmarks.agility --rough --push -1 --output uneven.npz
+python -m benchmarks.agility --stride .023 --jumps 4 --output bounds.npz
+python -m benchmarks.gait_batch --device cuda --worlds 1024 --output gaits.npz
+```
+
+The jump controller transitions from thrust to flight on support loss and
+upward velocity. Descending contact triggers landing. Recovery requires at
+least 550 ms since landing, 50 consecutive ticks of bounded tilt and speed,
+three loaded feet at the check, all landings and no guard strike. An optional
+lateral impulse occurs 85 ms into each flight. The feet use linear 42 kN/m,
+90 N s/m contact layers. [Recorded results](agility.json) include short
+rebounds and peak summed loads over 1.5 kN. Those impact loads have no
+hardware calibration. Recovery means returning to stance after a perturbation.
+A prone robot still needs a different controller.
+
+The independent gait worlds sample 1.5 to 3 Hz diagonal gaits, stride,
+link density and friction. All 19 collision probes are enabled. Extra stop
+iterations enforce joint speed bounds. States are [T+1, worlds, 45] in the
+same order as the terrain trials. Efforts and vertical loads use T intervals.
+The 1,024-world run produced 1,024,000 intervals on one RTX A6000. Time covers
+the feedback loop and transfer to the host, excluding setup and compression.
+No fall in the first second establishes only short-horizon stability.
