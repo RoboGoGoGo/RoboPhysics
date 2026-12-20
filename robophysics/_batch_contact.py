@@ -9,10 +9,11 @@ from ._batch_boxes import box_contacts, drift
 from ._batch_solids import components, prepare_box
 from ._batch_solids import pairs as solid_pairs
 from ._batch_sweep import sweep
+from ._capsule import contact as capsule_contact
 from .arm import _array
 from .bonded import batch_probes
 from .contact import LinkBox, Sphere
-from .link_geometry import LinkMesh
+from .link_geometry import LinkCapsule, LinkMesh
 from .mechanisms import DistanceClosure, JointCoupling, advance_root
 from .rigid import LinkPairs, PadCompliance
 from .scene import Fixed, StaticScene
@@ -40,6 +41,7 @@ class _Site:
     half: object = None
     rotation: object = None
     parts: tuple = ()
+    capsule: tuple | None = None
 
 
 class Contacts:
@@ -108,6 +110,11 @@ class Contacts:
         self.cups = {
             f"probe.{cup.probe}": (i, cup, batch._array(np.asarray(cup.axis)))
             for i, cup in enumerate(w._cups)
+        }
+        self.capsule_axes = {
+            id(p): batch._array(np.array(p.orientation)[:, 2].copy())
+            for p in w._spheres
+            if isinstance(p, LinkCapsule)
         }
         self.probes = []
         for probe in w._spheres:
@@ -184,6 +191,13 @@ class Contacts:
                     half,
                     None if half is None else tree.rotations[p.body] @ rotation_local,
                     self.meshes[id(p)],
+                    (
+                        mv(tree.rotations[p.body], self.capsule_axes[id(p)]),
+                        p.length / 2,
+                        p.cap_radius,
+                    )
+                    if isinstance(p, LinkCapsule)
+                    else None,
                 )
             )
         fixtures = []
@@ -253,6 +267,11 @@ class Contacts:
             if site.radius is not None:
                 point = site.center - site.radius * n
                 yield site, None, point, n, point[:, 2] - self.floor
+            elif site.capsule:
+                axis, h, r = site.capsule
+                for sign in (-1, 1):
+                    point = site.center + sign * h * axis - r * n
+                    yield site, None, point, n, point[:, 2] - self.floor
             elif site.parts:
                 for part in site.parts:
                     for vertex in part[0]:
@@ -269,6 +288,23 @@ class Contacts:
         def pair(a, b, probe=False):
             # A probe contacts a fixed or moving fixture at the probe surface.
             # Free spheres and self-contact use the midpoint of both surfaces.
+            if a.capsule or b.capsule:
+                first, second, sign = (a, b, -1.0) if a.capsule else (b, a, 1.0)
+                if second.capsule or not second.parts:
+                    point, n, gap = capsule_contact(
+                        self.xp,
+                        self.identity,
+                        first.center,
+                        first.capsule,
+                        second.center,
+                        second.radius,
+                        second.half,
+                        second.rotation,
+                        second.capsule,
+                    )
+                    self.batch._bad |= ~self.xp.isfinite(n).all(-1)
+                    yield a, b, point, sign * n, gap
+                    return
             if a.parts or b.parts:
                 for point, n, gap in solid_pairs(self, a, b):
                     yield a, b, point, n, gap

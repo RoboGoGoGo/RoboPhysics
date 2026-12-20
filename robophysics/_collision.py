@@ -183,6 +183,25 @@ def _separating_axes(a, b, relative_motion, padding):
 
 def manifold(a, b, relative_motion, padding, *, continuous=False):
     """Return world point, normal from a toward b, and signed separation."""
+    if getattr(a, "capsule", None) or getattr(b, "capsule", None):
+        from ._capsule import contact
+
+        first, second, sign = (a, b, 1.0) if getattr(a, "capsule", None) else (b, a, -1.0)
+        cap = getattr(second, "capsule", None)
+        if cap or getattr(second, "solid", None) is None:
+            point, normal, gap = contact(
+                np,
+                np.eye(3),
+                first.position,
+                first.capsule,
+                second.position,
+                second.radius,
+                getattr(second, "half", None),
+                second.rotation,
+                cap,
+            )
+            yield point, sign * normal, gap
+            return
     if getattr(a, "solid", None) is not None or getattr(b, "solid", None) is not None:
         from .solid import solid_contacts
 

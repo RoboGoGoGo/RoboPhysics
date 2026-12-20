@@ -1,4 +1,4 @@
-"""Native fixed-base URDF tree import and joint-effort integration."""
+"""Native URDF tree import and joint-effort integration."""
 
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
@@ -8,7 +8,7 @@ import numpy as np
 from .arm import Arm, _array, _validate
 from .articulation import Articulation, _allow, _numbers
 from .contact import LinkBox, Sphere
-from .link_geometry import LinkMesh, round_link
+from .link_geometry import LinkCapsule, LinkMesh, round_link
 from .mechanisms import JointCoupling, validate
 from .mesh import TriangleMesh
 from .rigid import step_scene
@@ -97,11 +97,24 @@ def _probes(link, body, geometry, approximate, exact_boxes, meshes, round_sides)
                 ),
             )
             continue
-        if part.tag in ("capsule", "cylinder") and round_sides is not None:
+        if part.tag == "capsule":
+            yield (
+                name,
+                LinkCapsule(
+                    body,
+                    origin=offset,
+                    orientation=R,
+                    cap_radius=_scalar(part, "radius"),
+                    length=_scalar(part, "length"),
+                    sides=16 if round_sides is None else round_sides,
+                ),
+            )
+            continue
+        if part.tag == "cylinder" and round_sides is not None:
             mesh = round_link(
                 _scalar(part, "radius"),
                 _scalar(part, "length"),
-                capsule=part.tag == "capsule",
+                capsule=False,
                 sides=round_sides,
             )
             yield name, LinkMesh(body, mesh, offset, R)

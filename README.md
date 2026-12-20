@@ -631,9 +631,11 @@ spheres, which can cause early contact. Use `exact_boxes=True` to preserve
 box faces. Pass `meshes={"package://arm/tip.obj": TriangleMesh.from_obj(path)}`
 to resolve explicitly supplied URDF mesh filenames. Meshes require closed
 convex components. Origin and positive XYZ scale apply before contact and
-camera rendering. With `round_sides=16`, cylinders and capsule extensions
-use inscribed triangular facets. Higher multiples of four reduce the radial
-error. The reader also supports mimic joints and a moving base through
+camera rendering. A `<capsule radius="..." length="..."/>` uses an
+analytic round segment against spheres, other capsules, boxes and the
+floor. Length excludes both caps. With `round_sides=16`, cylinders and
+the capsule shells used for camera rendering and mesh contact use
+inscribed triangular facets. Higher multiples of four reduce radial error. The reader also supports mimic joints and a moving base through
 `base_speed`. Add closures through the world constraints API.
 
 For free-space trajectories, `joint_rollout` accepts an array of efforts

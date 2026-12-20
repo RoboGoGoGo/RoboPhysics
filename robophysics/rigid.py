@@ -959,8 +959,15 @@ def _integrate(
         if i in boxes:
             box = boxes[i]
             if np.isfinite(floor) and s.floor_contact:
-                vertices = box.solid.vertices if isinstance(s, LinkMesh) else _CORNERS * box.half
-                for p in center + vertices @ box.rotation.T:
+                if getattr(box, "capsule", None):
+                    axis, half, radius = box.capsule
+                    corners = [center + sign * axis * half - up * radius for sign in (-1, 1)]
+                else:
+                    vertices = (
+                        box.solid.vertices if isinstance(s, LinkMesh) else _CORNERS * box.half
+                    )
+                    corners = center + vertices @ box.rotation.T
+                for p in corners:
                     add(i, p, up, p[2] - floor, s.friction, None)
             for j, body in enumerate(bodies):
                 start = n + 6 * j

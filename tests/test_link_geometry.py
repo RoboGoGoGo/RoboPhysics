@@ -72,3 +72,43 @@ def test_cuda():
     if not torch.cuda.is_available():
         raise unittest.SkipTest("requires CUDA")
     mesh_lanes("cuda")
+    capsule_lanes("cuda")
+
+
+def capsule_lanes(device):
+    from test_rigid import jaws
+
+    from robophysics.link_geometry import LinkCapsule
+    from robophysics.rigid import Body, LinkPairs
+    from robophysics.world_batch import WorldBatch
+
+    theta = np.pi / 8
+    n = np.array([np.cos(theta), np.sin(theta), 0])
+    pads = [
+        LinkCapsule(i, origin=sign * 0.01 * n, length=0.04, cap_radius=0.01, sides=8)
+        for i, sign in [(1, -1), (2, 1)]
+    ]
+    w = World(dt=0.001, arm=jaws(), spheres=pads, link_pairs=LinkPairs(pads, [(0, 1)]))
+    for model in (
+        w,
+        World(dt=0.001, arm=jaws(), spheres=pads[:1], bodies=[Body(0.1, 0.01 * n, radius=0.01)]),
+        World(
+            dt=0.001,
+            arm=jaws(),
+            spheres=[LinkCapsule(1, origin=[-0.02, 0, 0], length=0.04, cap_radius=0.01, sides=8)],
+            scene=StaticScene([Fixed([0, 0, 0], half_extents=[0.01, 0.02, 0.03])]),
+        ),
+    ):
+        batch = WorldBatch(model, 2, device=device)
+        action = {"arm.effort": [1, -1]}
+        expected = model.step(action)
+        assert model.contacts
+        batch.step(action)
+        np.testing.assert_allclose(
+            batch.state_dict()[0]["state"]["arm.v"], expected["arm.v"], atol=1.0e-9
+        )
+    np.testing.assert_allclose(w.observe()["arm.v"], 0, atol=1e-10)
+
+
+def test_capsule():
+    capsule_lanes("cpu")

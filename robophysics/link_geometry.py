@@ -46,6 +46,9 @@ class LinkMesh:
             np.array(self.half),
             self.friction,
             self.solid,
+            (rotation @ np.asarray(self.orientation)[:, 2], self.length / 2, self.cap_radius)
+            if isinstance(self, LinkCapsule)
+            else None,
         )
 
 
@@ -56,6 +59,7 @@ class _Placed:
     half: np.ndarray
     friction: float
     solid: Solid
+    capsule: tuple | None
     radius = None
 
 
@@ -92,3 +96,19 @@ def round_link(radius, length, *, capsule=True, sides=16):
         else:
             faces.extend([(k, j, j + sides), (k, j + sides, k + sides)])
     return TriangleMesh(rings, faces)
+
+
+@dataclass(frozen=True, kw_only=True)
+class LinkCapsule(LinkMesh):
+    """Link-local Z segment with hemispherical caps. Length excludes the caps."""
+
+    mesh: TriangleMesh = field(init=False, repr=False, compare=False)
+    cap_radius: float
+    length: float
+    sides: int = 16
+
+    def __post_init__(self):
+        object.__setattr__(self, "mesh", round_link(self.cap_radius, self.length, sides=self.sides))
+        super().__post_init__()
+        # Analytic segment is centered exactly at the authoring origin.
+        object.__setattr__(self, "center", self.origin)
