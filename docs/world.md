@@ -138,7 +138,7 @@ A numerical failure rolls back the whole call, including controls and time.
 | Heat | Includes stiff flux solve | Constant conductance matrix with diagonal at most 10,000 times capacity divided by timestep |
 | Articulated arms and probe contacts | Yes | Hinge, slide and welded links with sphere, box and convex mesh probes, joint limits and dry friction |
 | Free bodies | Spheres, boxes, convex and compound shapes | Spheres, oriented boxes and convex compounds with translation and spin |
-| Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres and oriented boxes |
+| Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres, oriented boxes and triangle surfaces |
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
 | Compliant contact and suction | Yes | Yes, excluding patch spin |
 | Joint slip regularization | Yes | Yes |
@@ -296,7 +296,7 @@ candidate points per box pair. Inspect nonzero impulses for active hits.
 Candidate count grows quadratically with the number of boxes. The batched
 midpoint rotation uses a fixed iteration budget for CUDA capture. Reduce
 the timestep for fast spin if the iteration fails to converge. Use the
-single-world solver for arbitrary convex and compound solids.
+single-world solver for larger patches on arbitrary convex and compound solids.
 
 ## Suction and contact layers
 

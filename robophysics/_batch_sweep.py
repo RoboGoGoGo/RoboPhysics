@@ -72,3 +72,41 @@ def sweep(s, sphere, other, velocity, dist, n):
     return xp.where(possible, xp.where(valid, separation, miss), dist), xp.where(
         (possible & valid)[:, None], axis, n
     )
+
+
+def triangle(s, part, center, radius, motion, distance, axis):
+    """Earliest face, edge or vertex crossing on a two-sided triangle."""
+    xp = s.xp
+    tri, planes, _, segments, _ = part
+    face, side = planes[0], planes[2:]
+    # Orient the face against the motion and test the projected hit point.
+    rate = dot(motion, face)
+    normal = xp.where((rate > 0)[:, None], -face, face)
+    speed = xp.abs(rate)
+    t = (dot(center - tri[0], normal) - radius) / xp.where(speed > 0, speed, 1.0)
+    projected = center + motion * xp.clip(t, 0.0, 1.0)[:, None]
+    inside = (dot(projected[:, None] - tri, side) <= 1.0e-12).all(-1)
+    best = xp.where((speed > 0) & (t >= 0) & (t <= 1) & inside, t, np.inf)
+    rel = center[:, None] - tri
+    edges = segments[:, 1] - tri
+    l2 = dot(edges, edges)
+    u = dot(rel, edges) / l2
+    v = dot(motion[:, None], edges) / l2
+    end = _entry(xp, rel, motion[:, None], radius)
+    edge = _entry(xp, rel - u[..., None] * edges, motion[:, None] - v[..., None] * edges, radius)
+    coord = u + xp.clip(edge, 0.0, 1.0) * v
+    edge = xp.where((coord >= 0) & (coord <= 1), edge, np.inf)
+    first = xp.minimum(end, edge)
+    i = xp.argmin(first, -1)
+    nearest = first[s.lanes, i]
+    point = tri[i] + xp.where(edge < end, coord, 0.0)[s.lanes, i, None] * edges[i]
+    n = center + motion * xp.clip(nearest, 0.0, 1.0)[:, None] - point
+    n = n / xp.sqrt(dot(n, n) + 1.0e-30)[:, None]
+    normal = xp.where((nearest < best)[:, None], n, normal)
+    time = xp.minimum(best, nearest)
+    use = distance > radius + 1.0e-7
+    valid = (time >= 0) & (time <= 1)
+    gap = -dot(normal, motion) * xp.clip(time, 0.0, 1.0)
+    return xp.where(use, xp.where(valid, gap, np.inf), distance - radius), xp.where(
+        (use & valid)[:, None], normal, axis
+    )

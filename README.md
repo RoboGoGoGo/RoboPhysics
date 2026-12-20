@@ -818,9 +818,9 @@ before constructing the task. Task batches capture the graph automatically.
 
 | Feature | Single world | Batched worlds on CPU or CUDA |
 | --- | --- | --- |
-| Robot joints and mechanisms | Hinges, slides, gears, latches, lead screws | Same mechanism types with spherical robot probes |
-| Free bodies | Spheres, boxes, convex and compound bodies | Spheres with translation and spin |
-| Static geometry | Floor, primitives and triangle meshes | Floor, spheres and oriented boxes |
+| Robot joints and mechanisms | Hinges, slides, gears, latches, lead screws | Same mechanisms with sphere, box, capsule and convex link probes |
+| Free bodies | Spheres, boxes, convex and compound bodies | Spheres, boxes, convex and compound bodies |
+| Static geometry | Floor, primitives and triangle meshes | Floor, spheres, boxes and triangle surfaces |
 | Circuits | General resistive networks | Parallel series paths with up to one switch per path |
 | Checkpoints | `world.state_dict()` and `world.restore()` | One scalar checkpoint per lane, selective reset |
 

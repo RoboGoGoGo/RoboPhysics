@@ -14,6 +14,7 @@ from .camera import Pinhole
 from .fill import make_station
 from .mesh import TriangleMesh
 from .rigid import LinkPairs
+from .scene import StaticScene
 from .sensors import LoadCell, Pressure, Sensor, SensorSuite, Touch, Wrench
 from .surfaces import SuctionCup, Surface
 from .urdf import load_urdf
@@ -34,6 +35,7 @@ _BUILDERS = {
         objects.heater,
         objects.scale,
         objects.ball,
+        objects.mesh_body,
         objects.box,
         objects.roller_conveyor,
         assemblies.latched_drawer,
@@ -87,6 +89,7 @@ def _model(model, dt):
             "surfaces",
             "network",
             "continuous",
+            "static_meshes",
         ],
     )
     if model["type"] != "assembly":
@@ -112,6 +115,7 @@ def _model(model, dt):
                 build
                 not in (
                     objects.ball,
+                    objects.mesh_body,
                     objects.box,
                     objects.parallel_gripper,
                     objects.roller_conveyor,
@@ -128,6 +132,12 @@ def _model(model, dt):
     opts = {
         k: model[k] for k in ("floor", "floor_friction", "iterations", "continuous") if k in model
     }
+    if "static_meshes" in model:
+        shapes = []
+        for _name, entry in _named(model["static_meshes"]):
+            _fields(entry, ["name", "vertices", "faces"], ["friction"])
+            shapes.append(TriangleMesh(**entry))
+        opts["scene"] = StaticScene(shapes)
     if "network" in model:
         _fields(
             model["network"],

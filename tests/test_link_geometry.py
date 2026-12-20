@@ -73,6 +73,7 @@ def test_cuda():
         raise unittest.SkipTest("requires CUDA")
     mesh_lanes("cuda")
     capsule_lanes("cuda")
+    surface_lanes("cuda")
 
 
 def capsule_lanes(device):
@@ -112,3 +113,39 @@ def capsule_lanes(device):
 
 def test_capsule():
     capsule_lanes("cpu")
+
+
+def surface_lanes(device):
+    from robophysics.mesh import TriangleMesh
+    from robophysics.rigid import Body
+    from robophysics.world_batch import WorldBatch
+
+    scene = StaticScene(
+        [TriangleMesh([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2], [0, 2, 3]])]
+    )
+    b = Body(1, [0, 0, 0.51], radius=0.01)
+    b.velocity[2] = -100.0
+    w = World(dt=0.01, bodies=[b], gravity=[0, 0, 0], scene=scene, continuous=True, iterations=4)
+    batch = WorldBatch(w, 2, device=device)
+    if device == "cuda":
+        batch.capture()
+    states = batch.state_dict()
+    states[1]["state"]["body.0.position"] = [1.007, 1.009, 0.51]
+    batch.restore(states)
+    batch.step()
+    expected = w.step()
+    a, b = batch.state_dict()
+    np.testing.assert_allclose(
+        a["state"]["body.0.position"], expected["body.0.position"], atol=1.0e-10
+    )
+    assert b["state"]["body.0.position"][2] < 0
+    box = Body(0.2, [0, 0, 0.1], half_extents=[0.08, 0.08, 0.1])
+    batch = WorldBatch(World(dt=0.001, bodies=[box], scene=scene), 2, device=device)
+    batch.step(steps=4)
+    np.testing.assert_allclose(
+        batch.state_dict()[0]["state"]["body.0.position"], box.position, atol=1.0e-8
+    )
+
+
+def test_facets():
+    surface_lanes("cpu")

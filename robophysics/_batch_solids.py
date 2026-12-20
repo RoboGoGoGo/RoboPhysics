@@ -156,3 +156,48 @@ def pairs(s, a, b):
                 yield a.center - 0.5 * (distance + a.radius)[:, None] * n, n, distance - a.radius
             else:
                 yield convex_pair(s, _world(s, a, lpart), _world(s, b, rpart))
+
+
+def facets(batch, mesh):
+    """A two-sided triangle is a zero-thickness prism with five half spaces."""
+    parts = []
+    for tri in mesh.vertices[mesh.faces]:
+        end = np.roll(tri, -1, axis=0)
+        edges = end - tri
+        normal = np.cross(edges[0], edges[1])
+        normal /= np.linalg.norm(normal)
+        side = np.cross(edges, normal)
+        side /= np.linalg.norm(side, axis=1)[:, None]
+        planes = np.vstack([normal, -normal, side])
+        points = np.vstack([tri[0], tri[0], tri])
+        parts.append(
+            tuple(
+                batch._array(x)
+                for x in (tri, planes, points, np.stack((tri, end), axis=1), tri[None])
+            )
+        )
+    return tuple(parts)
+
+
+def triangle_distance(s, part, center):
+    """Closest point over the three edge segments and the triangle interior."""
+    xp = s.xp
+    tri, planes, _, edges, _ = part
+    normal = planes[0]
+    side = planes[2:]
+    rel = center[:, None] - tri
+    inside = (dot(rel, side) <= 1e-14).all(-1)
+    signed = dot(center - tri[0], normal)
+    v = edges[:, 1] - tri
+    t = xp.clip(dot(v, rel) / dot(v, v), 0.0, 1.0)
+    offset = rel - t[..., None] * v
+    index = xp.argmin(dot(offset, offset), -1)
+    diff = offset[s.lanes, index]
+    length = xp.sqrt(dot(diff, diff))
+    face = xp.where((signed < 0)[:, None], -normal, normal)
+    unit = xp.where(
+        (inside | (length < 1.0e-14))[:, None],
+        face,
+        diff / xp.where(length > 0, length, 1.0)[:, None],
+    )
+    return xp.where(inside, xp.abs(signed), length), unit

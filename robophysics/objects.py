@@ -23,8 +23,10 @@ from .functional import (
     Valve,
     lead_screw,
 )
+from .mesh import TriangleMesh
 from .rigid import Body
 from .scene import Fixed
+from .solid import Solid
 from .world import World
 
 
@@ -342,6 +344,12 @@ def pump(shaft, valve, *, coefficient=3.0, efficiency=0.6):
 def box(position=(0, 0, 0), *, mass=0.1, half_extents=(0.02, 0.02, 0.02), friction=0.5):
     """A free box with uniform density and a named rigid body."""
     body = Body(mass, position, half_extents=half_extents, friction=friction)
+    return Assembly(bodies=(body,), ports={"body": body})
+
+
+def mesh_body(vertices, faces, position=(0, 0, 0), *, mass=0.1, friction=0.5):
+    """Free convex compound in its authored orientation, positioned by COM."""
+    body = Body(mass, position, solid=Solid(TriangleMesh(vertices, faces)), friction=friction)
     return Assembly(bodies=(body,), ports={"body": body})
 
 

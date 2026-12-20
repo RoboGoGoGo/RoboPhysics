@@ -664,6 +664,12 @@ plugins or remote assets.
   arguments. One vacuum input in Pa follows the joint inputs for each cup.
   See [vacuum pickup](../robophysics/tasks_data/vacuum_pick.json) and
   [coupled jaws](../robophysics/tasks_data/jaw_center.json).
+- Use `static_meshes` for fixed, two-sided collision surfaces. Each entry
+  takes a unique name, vertices in world metres, indexed triangular faces
+  and optional friction. Add a movable `mesh_body` object with the same
+  geometry fields under `params`, plus mass and a world COM position.
+  Movable meshes need closed convex components. The batch solver reserves
+  candidates for each fixed triangle. Use compact collision meshes.
 - Use `network` for a bonded deformable material as in
   [breakable strip](../robophysics/tasks_data/snap_strip.json).
   See [material contact](world.md#bonded-materials) for constraints.

@@ -6,17 +6,18 @@ import numpy as np
 
 from ._batch_arm import Tree, dot, mv, prepare_arm, rotation, skew
 from ._batch_boxes import box_contacts, drift
-from ._batch_solids import components, prepare_box
+from ._batch_solids import components, facets, prepare_box, triangle_distance
 from ._batch_solids import pairs as solid_pairs
-from ._batch_sweep import sweep
+from ._batch_sweep import sweep, triangle
 from ._capsule import contact as capsule_contact
 from .arm import _array
 from .bonded import batch_probes
 from .contact import LinkBox, Sphere
 from .link_geometry import LinkCapsule, LinkMesh
 from .mechanisms import DistanceClosure, JointCoupling, advance_root
+from .mesh import TriangleMesh
 from .rigid import LinkPairs, PadCompliance
-from .scene import Fixed, StaticScene
+from .scene import StaticScene
 from .surfaces import response as surface_response
 
 
@@ -42,6 +43,7 @@ class _Site:
     rotation: object = None
     parts: tuple = ()
     capsule: tuple | None = None
+    neighbors: tuple = ()
 
 
 class Contacts:
@@ -153,15 +155,33 @@ class Contacts:
         scene = opts.get("scene")
         self.fixed = []
         if scene is not None:
-            if not isinstance(scene, StaticScene) or not all(
-                isinstance(p, Fixed) for p in scene.shapes
-            ):
-                raise ValueError("Batched static scenes require boxes and spheres")
+            if not isinstance(scene, StaticScene):
+                raise ValueError("Expected a StaticScene")
             self.fixed = [self._shape(p, f"fixed.{i}") for i, p in enumerate(scene.shapes)]
         self.records = []
 
     def _shape(self, p, name):
         array = self.batch._array
+        if isinstance(p, TriangleMesh):
+            seen = {}
+            neighbors = []
+            for i, face in enumerate(p.faces):
+                adjacent = set()
+                for vertex in face:
+                    prior = seen.setdefault(tuple(p.vertices[vertex]), [])
+                    adjacent.update(prior)
+                    prior.append(i)
+                neighbors.append(tuple(sorted(adjacent)))
+            return _Site(
+                name,
+                array(np.zeros(3)),
+                None,
+                p.friction,
+                None,
+                rotation=self.identity,
+                parts=facets(self.batch, p),
+                neighbors=tuple(neighbors),
+            )
         return _Site(
             name,
             array(p.position),
@@ -288,6 +308,28 @@ class Contacts:
         def pair(a, b, probe=False):
             # A probe contacts a fixed or moving fixture at the probe surface.
             # Free spheres and self-contact use the midpoint of both surfaces.
+            if b.neighbors and a.radius is not None:
+                col, jac = a.jacobian(a.center)
+                motion = self.dt * mv(jac, velocity[:, col : col + jac.shape[-1]])
+                earlier = []
+                for part, neighbors in zip(b.parts, b.neighbors, strict=True):
+                    distance, n = triangle_distance(self, part, a.center)
+                    gap = distance - a.radius
+                    if self.world._options.get("continuous"):
+                        gap, n = triangle(self, part, a.center, a.radius, motion, distance, n)
+                    point = a.center - a.radius * n
+                    for k in neighbors:
+                        prev, normal, prior_gap = earlier[k]
+                        diff = point - prev
+                        same = (
+                            (dot(diff, diff) < 1.0e-14)
+                            & (dot(normal, n) > 1 - 1e-7)
+                            & (prior_gap <= gap + 1e-10)
+                        )
+                        gap = self.xp.where(same, np.inf, gap)
+                    earlier.append((point, n, gap))
+                    yield a, b, point, n, gap
+                return
             if a.capsule or b.capsule:
                 first, second, sign = (a, b, -1.0) if a.capsule else (b, a, 1.0)
                 if second.capsule or not second.parts:
