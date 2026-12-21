@@ -8,6 +8,7 @@ from importlib.resources import files
 
 import numpy as np
 
+from ._assets import bind_parts
 from ._geometry import _Geometry
 from .arm import Arm
 from .camera import Pinhole
@@ -224,6 +225,8 @@ class ExperimentBatch:
 
     def reset(self):
         self.lanes = [self.solver(self.name, self.control_hz) for _ in range(self.size)]
+        for lane in self.lanes:
+            bind_parts(self.name, lane.parts)
         self.sample = 0
         return self.observe()
 

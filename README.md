@@ -28,6 +28,19 @@ The core runs headlessly with Python 3.10+ and NumPy.
 
 **Mixed materials** · [Press a cloth-covered elastic pad](docs/deformable-materials.md#shared-material-steps) and record the actuator, textile and seam loads. [Fit rolling and spinning resistance](docs/calibration.md#sphere-coast) and inspect held-out hardware errors.
 
+**RoboAssets models** · The 137 examples use an offline copy of the
+[RoboAssets laboratory library](https://github.com/RoboGoGoGo/RoboAssets/blob/main/docs/lab-models.md).
+The library supplies 33 physical world models and the sensor meshes and
+surface bindings for 104 specialized experiments. RoboPhysics computes
+motion and deformation. Studio adds fitted hardware, brushed metal, rubber
+and wood. Select **Collisions** or **Mesh** to see the underlying geometry.
+These visual details stay out of calibrated camera observations.
+
+Use the [rendering guide](https://github.com/RoboGoGoGo/RoboAssets/blob/main/docs/lab-models.md#export-and-render)
+to path trace a recorded frame. Asset maintainers can check the bundled
+copy with `python scripts/sync_assets.py --check` in an environment with the
+matching RoboAssets checkout. The simulator itself still needs only NumPy.
+
 ## Video gallery
 
 [**Watch all ten simulations in 45 seconds**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/robophysics.mp4) · [Render them locally](#render-the-videos)
@@ -264,7 +277,7 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![Studio library with a soft grasp, water relay and differential drive](docs/studio-library.png)
 
-Explore 136 simulations across manipulation, mechanisms, dynamics, electric
+Explore 137 simulations across manipulation, mechanisms, dynamics, electric
 drives, vibrations, thermal systems, fluid systems, pneumatics, liquid,
 fabric, grains, cables, elastic solids and viscoelasticity. Search by task,
 control or sensor, filter by category and bookmark simulations in your browser.
@@ -440,14 +453,14 @@ and inspect current and winding temperature in the
 In [Breakable strip](http://localhost:8767/scene/snap_strip), press down
 until the bond at the left anchor breaks.
 
-[Download all 136 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 137 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs for both trials. Each pair changes one input
 channel and ends with one trial inside the goal band and one outside.
 
 ![Studio models of a soft grasp, motor, water relay, drawer, hammock and pneumatic cylinder](docs/studio-models.png)
 
-**Model** fits hardware to the moving parts of the built-in scenes. Try
+**Model** fits RoboAssets hardware to the moving parts of the built-in scenes. Try
 [Soft grasp](http://localhost:8767/scene/pinch) to follow the carriage
 along its guides or [Water relay](http://localhost:8767/scene/relay) to
 watch a wave reach the second float. WebGL 2 reconstructs a surface from

@@ -20,6 +20,7 @@ def _revision():
     root = Path(__file__).resolve().parent
     digest = hashlib.sha256()
     for path in [
+        root / "instruments.json",
         *sorted(root.glob("*.py")),
         *sorted((root / "tasks_data").glob("*.json")),
         *sorted((root / "viewer_data").glob("*")),

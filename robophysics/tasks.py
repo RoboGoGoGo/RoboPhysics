@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 import numpy as np
 
 from . import assemblies, objects
+from ._assets import world_model
 from .actuation import JointMotor, SeriesMotor
 from .bonded import BondedMaterial
 from .camera import Pinhole
@@ -566,4 +567,8 @@ def example(name):
     """Return an independent workbench task configuration shipped in the wheel."""
     if name not in EXAMPLES:
         raise ValueError("Expected one of " + ", ".join(EXAMPLES))
-    return json.loads(_TASKS.joinpath(name + ".json").read_text(encoding="utf-8"))
+    task = json.loads(_TASKS.joinpath(name + ".json").read_text(encoding="utf-8"))
+    scene = task["kwargs"]["scene"]
+    if scene["format"] == FORMAT:
+        scene["model"] = world_model(name)
+    return task

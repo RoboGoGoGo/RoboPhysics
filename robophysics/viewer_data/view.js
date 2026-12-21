@@ -468,9 +468,9 @@ function model(next = mode) {
       : thermal && mode === "field"
       ? "Temperature maps the simulated cells in kelvin. The scale stays fixed across both trials. Choose Model to see the parts."
       : experiment
-      ? "Model follows recorded motion. Choose Mesh for the original geometry and individual particles."
+      ? "RoboAssets hardware follows recorded motion. Choose Mesh for solver geometry and particles."
       : mode === "illustrated"
-      ? "Illustrated hardware follows the recorded poses. Switch to Collisions to see only the simulated shapes."
+      ? "RoboAssets hardware follows recorded poses. Choose Collisions for the simulated shapes."
       : "Collision shapes from the physics model. Select Contacts to inspect individual bodies and forces.",
   );
   draw();
