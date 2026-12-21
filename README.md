@@ -1238,8 +1238,8 @@ Both splits use the same physical layout. This checks data handling only.
 
 ### Panda experiment
 
-The [Panda experiment](docs/panda-experiment.md) combines RoboPhysics,
-RoboScenario and RoboPolicy. In one fixed-camera experiment, all 96
+The [Panda experiment](docs/panda-experiment.md) combines RoboPhysics
+and RoboPolicy. In one fixed-camera experiment, all 96
 recordings replayed, including 16 weak-grip failures. A policy fitted to
 40 successful training episodes completed 32 of 32 transfers on eight
 held-out layouts. A baseline using the average trajectory per instruction

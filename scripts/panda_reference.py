@@ -19,7 +19,7 @@ from xml.etree import ElementTree as ET
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    sys.path[:0] = [str(root), str(root.parent / "roboscenario" / "src")]
+    sys.path.insert(0, str(root))
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 import mujoco as mj
@@ -95,7 +95,7 @@ def simulate(env, actions):
 
 
 def compare(path):
-    from roboscenario.panda_physics import atomic_json, audit, digest, measure, reset
+    from robophysics.panda_trials import atomic_json, audit, digest, measure, reset
 
     path = Path(path)
     audit(path / "episodes")

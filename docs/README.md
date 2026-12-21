@@ -81,5 +81,5 @@ lists all extras, including `panda` for the compiled Panda model and
 
 - [Validation](validation.md) includes quick checks, endurance runs, held-out data, CPU and GPU comparisons and known limits.
 - [Record and replay a task](tasks.md#record-and-replay-with-other-applications) with RoboGoGoGo or RoboScenario.
-- [Run a Panda experiment](panda-experiment.md) with RoboScenario and RoboPolicy, or review [previous cross-solver results](previous-comparisons.md).
+- [Run a Panda experiment](panda-experiment.md) with RoboPolicy, or review [previous cross-solver results](previous-comparisons.md).
 - [Contribute](../CONTRIBUTING.md) a reproducer, test, model or documentation change.

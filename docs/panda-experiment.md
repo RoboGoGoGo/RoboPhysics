@@ -1,10 +1,10 @@
 # Run a complete Panda experiment
 
-This optional experiment combines RoboPhysics, RoboScenario and RoboPolicy.
+This optional experiment combines RoboPhysics and RoboPolicy.
 For a single robot in Python, start with [the built-in Panda](rigid-manipulation.md#running-the-panda).
 The launcher uses Python 3.12 through uv.
 
-Put the three checkouts side by side. Git and uv are sufficient on a CPU
+Put the two checkouts side by side. Git and uv are sufficient on a CPU
 machine. The launcher installs NumPy, SciPy, Numba and Pillow in an isolated
 environment. The first run compiles the numerical kernels. RoboPhysics
 provides the robot model, dynamics, contact solver and camera. No external
@@ -12,11 +12,16 @@ simulator, model download, display server or graphics driver is required.
 
 ```sh
 git clone https://github.com/RoboGoGoGo/RoboPhysics.git robophysics
-git clone https://github.com/RoboGoGoGo/RoboScenario.git roboscenario
 git clone https://github.com/RoboGoGoGo/RoboPolicy.git robopolicy
 cd robophysics
 uv run --script scripts/panda_pipeline.py run runs/choice --two-packages --compliant-pads --seed 9250 --train-layouts 8 --test-layouts 8 --size 96 --workers 6 --replay-workers 8
 ```
+
+For collection and replay alone, the `collect` and `audit` commands use
+only the RoboPhysics checkout. The `robophysics.panda_trials` module and
+its tests were adapted from the [RoboScenario collector](https://github.com/RoboGoGoGo/RoboScenario/blob/319bbc30ab2cda8ccfc8595244180924720657c9/src/roboscenario/panda_physics.py)
+under Apache 2.0. The manifest format is unchanged so existing recordings
+can be audited.
 
 Open `runs/choice/evaluation/review.html` locally for synchronized frames
 and force traces. See `summary.json` and `evaluation/report.json` for
@@ -26,7 +31,7 @@ independently. Scoring checks lift, support, release and settled placement.
 Moving the unrequested package by 1 mm, rotating it by 2 degrees or applying
 0.05 N of contact force to it also fails the trial.
 
-RoboScenario replays the controls and checks states, efforts, forces, RGB,
+RoboPhysics replays the controls and checks states, efforts, forces, RGB,
 depth and instance IDs. RoboPolicy fits trajectories on successful training
 episodes using fixed color segmentation and the initial RGB frame. Joint
 feedback tracks the predicted commands. The policy accepts five exact

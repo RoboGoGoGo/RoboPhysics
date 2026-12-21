@@ -26,7 +26,8 @@ def _digest(path):
 
 def _start(snapshot, setup, checkpoint, cfg, output, save):
     from robopolicy.panda_transfer import Policy
-    from roboscenario.panda_physics import Camera
+
+    from robophysics.panda_trials import Camera
 
     global _state
     room = load_room(snapshot, **setup)
@@ -62,7 +63,7 @@ def _guard(camera, depth, action, floor):
 
 
 def _trial(job):
-    from roboscenario.panda_physics import execute, measure, reset, start_hash
+    from robophysics.panda_trials import execute, measure, reset, start_hash
 
     env, cam, policy, output, save = _state
     case, goal, text, method = job
@@ -143,7 +144,7 @@ def _support(room, scene, floor):
 
 
 def main(argv):
-    from roboscenario.panda_physics import atomic_json, audit, plan
+    from robophysics.panda_trials import atomic_json, audit, plan
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
