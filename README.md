@@ -1236,19 +1236,6 @@ checks the exact images, states and actions loaded by RoboPolicy. The
 failures stay on disk and are excluded from the demonstration tensors.
 Both splits use the same physical layout. This checks data handling only.
 
-### Panda experiment
-
-The [Panda experiment](docs/panda-experiment.md) combines RoboPhysics
-and RoboPolicy. In one fixed-camera experiment, all 96
-recordings replayed, including 16 weak-grip failures. A policy fitted to
-40 successful training episodes completed 32 of 32 transfers on eight
-held-out layouts. A baseline using the average trajectory per instruction
-completed zero. Both passed all eight keep-still checks.
-
-The policy uses fixed color segmentation, five exact instructions and
-joint feedback. It cannot replan after a slip. These results cover a
-specific simulated package family and camera setup.
-
 ## Render the videos
 
 From the [repository checkout](#installation-options), use Python 3.12 and

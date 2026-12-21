@@ -102,11 +102,6 @@ all joint bounds. It reports errors relative to refreshing every step.
 
 ## Accuracy and throughput
 
-Optional external comparisons have their own dependencies. To compare saved
-[Panda experiment](panda-experiment.md) controls in a separate MuJoCo environment, run
-`uv run --script scripts/panda_reference.py runs/choice`. It writes
-`evaluation/reference.json`. See [previous cross-solver results](previous-comparisons.md)
-for measured differences and a contact sensitivity analysis.
 The standalone arm and Panda comparison
 benchmarks below require MuJoCo and local XML assets. They can be run
 from a separate environment with `pip install -e '.[fast]' mujoco==3.3.7 robosuite==1.5.2`.
