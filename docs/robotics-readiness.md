@@ -73,7 +73,7 @@ crate has a sliding coefficient of 0.07 before mixing with the floor.
 Both controllers use the same gait and correct heading in their own
 mount frames. Neither observes the other robot or the crate.
 
-Run from the RoboPhysics root with RoboAssets available, or append
+The packaged team_push task and the benchmark share the same RoboAssets model, feedback law and contact order. Run from the RoboPhysics root, or append
 `--urdf path/to/robot_dog.urdf` to use an exported asset.
 
 ```sh

@@ -18,6 +18,22 @@ The core runs headlessly with Python 3.10+ and NumPy.
 
 [Watch the shared lift](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/7b8e571dd0631ab3035456c325b2baf2da7611b9/docs/team_lift.mp4) · [Watch the stair trial](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/7b8e571dd0631ab3035456c325b2baf2da7611b9/docs/stairs.mp4) · [Read the current robotics assessment](docs/robotics-readiness.md)
 
+**[Two quadrupeds pushing a crate](http://localhost:8767/scene/team_push)** · Both robots walk for three seconds. What changes if the robot on the right stands still? Select **Disable right gait** and compare crate yaw with forward travel. [Watch the push](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/main/docs/team_push.mp4) or [inspect the measurements](docs/team-push.json).
+
+| Both walking | Right gait off |
+| --- | --- |
+| ![Two RoboAssets dogs push a marked crate straight ahead](docs/team_push-1.jpg) | ![The left dog turns the crate as the other dog stands still](docs/team_push-2.jpg) |
+| 358.6 mm forward, −0.98° yaw | 345.9 mm forward, +28.60° yaw |
+
+[Open the robot collection](http://localhost:8767/#group=Robots) after starting [Studio](#interactive-3d-viewer). Each example runs on the CPU with the [RoboAssets robot models](https://github.com/RoboGoGoGo/RoboAssets/blob/main/docs/lab-models.md#catalog-robots) included in the package.
+
+| [Panda reach](http://localhost:8767/scene/panda_reach) | [SCARA transfer](http://localhost:8767/scene/scara_transfer) |
+| --- | --- |
+| ![Panda arm at its carry pose](docs/panda_reach-1.jpg) | ![SCARA with the quill retracted at the transfer pose](docs/scara_transfer-1.jpg) |
+| Try a half reach and watch the error in joint 3. | Retract the quill before rotating the empty jaws. Compare with holding the initial pose. |
+
+These two arm trials track poses without a payload. [Control inputs and scoring](docs/tasks.md#catalog-robots) describe the three simulations.
+
 **Shared robot worlds** · [Build a team from URDFs](docs/world.md#shared-robots) or open `team_lift` in Studio. Two controllers must maintain contact with the same crate. Compare against one pad staying open and inspect both wrist wrenches.
 
 **Robot populations** · [32 quadrupeds push a shared load](docs/robotics-readiness.md#shared-populations). [Record 1,024 independent gaits or recover from an airborne shove](docs/robotics-readiness.md#flight-recovery-and-batched-gaits).
@@ -28,10 +44,10 @@ The core runs headlessly with Python 3.10+ and NumPy.
 
 **Mixed materials** · [Press a cloth-covered elastic pad](docs/deformable-materials.md#shared-material-steps) and record the actuator, textile and seam loads. [Fit rolling and spinning resistance](docs/calibration.md#sphere-coast) and inspect held-out hardware errors.
 
-**RoboAssets models** · The 137 examples use an offline copy of the
+**RoboAssets models** · The 140 examples use an offline copy of the
 [RoboAssets laboratory library](https://github.com/RoboGoGoGo/RoboAssets/blob/main/docs/lab-models.md).
 The library supplies 33 physical world models and the sensor meshes and
-surface bindings for 104 specialized experiments. RoboPhysics computes
+surface bindings for 107 specialized experiments. RoboPhysics computes
 motion and deformation. Studio adds fitted hardware, brushed metal, rubber
 and wood. Select **Collisions** or **Mesh** to see the underlying geometry.
 These visual details stay out of calibrated camera observations.
@@ -277,7 +293,7 @@ Run `make check` to verify a gripper contact without opening a browser.
 
 ![Studio library with a soft grasp, water relay and differential drive](docs/studio-library.png)
 
-Explore 137 simulations across manipulation, mechanisms, dynamics, electric
+Explore 140 simulations across robots, manipulation, mechanisms, dynamics, electric
 drives, vibrations, thermal systems, fluid systems, pneumatics, liquid,
 fabric, grains, cables, elastic solids and viscoelasticity. Search by task,
 control or sensor, filter by category and bookmark simulations in your browser.
@@ -453,7 +469,7 @@ and inspect current and winding temperature in the
 In [Breakable strip](http://localhost:8767/scene/snap_strip), press down
 until the bond at the left anchor breaks.
 
-[Download all 137 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
+[Download all 140 offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip)
 and open an extracted HTML file without a server. The file includes the
 recorded frames and inputs for both trials. Each pair changes one input
 channel and ends with one trial inside the goal band and one outside.

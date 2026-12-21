@@ -5,6 +5,7 @@ const node = (tag, text, cls) =>
   Object.assign(document.createElement(tag), { textContent: text || "", className: cls || "" });
 const categoryIcons = {
   "All simulations": "grid",
+  Robots: "drive",
   Granular: "grains",
   Cables: "cable",
   Vibrations: "vibration",

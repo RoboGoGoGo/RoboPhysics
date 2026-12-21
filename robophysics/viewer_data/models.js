@@ -3,6 +3,9 @@ const finishes = {"STEEL":{"color":"#b0b7bc","roughness":0.28,"metal":0.84,"patt
 // RoboAssets laboratory models. Link lengths and offsets are in millimetres.
 // Adapted from RoboGoGoGo/RoboPhysics 0af39ef, Apache-2.0.
 const instruments = {
+  team_push: ["Quadruped crate push", "Robots", 0.94, 0.61],
+  panda_reach: ["Panda reach", "Robots", -0.92, 0.46],
+  scara_transfer: ["SCARA transfer", "Robots", -1.15, 0.52],
   team_lift: ["Cooperative lift", "Manipulation", -1.18, 0.42],
   snap_strip: ["Breakable strip", "Manipulation", -1.35, 0.28],
   tripod_pick: ["Three-finger pickup", "Manipulation", -1.19, 0.38],

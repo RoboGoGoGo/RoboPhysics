@@ -32,6 +32,9 @@ const alias = (name) => (Object.hasOwn(run.aliases, name) ? run.aliases[name] : 
 const fmt = (x) => (Math.abs(x) < 1e-8 ? "0" : Number(x.toPrecision(4)).toString());
 const label = (name) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 const sensorNames = {
+  on_course: "Distance and yaw goal",
+  joint_error_pct: "Largest joint error relative to range",
+  forward_mm: "Crate advance",
   warm_a_K: "Warm tip A",
   warm_b_K: "Warm tip B",
   second_a_K: "Second tip A",
@@ -183,7 +186,7 @@ const sensorNames = {
   dilation_pct: "Volume change",
   striker_m_s: "Striker speed X",
   water_m_s: "Mean water speed X",
-  yaw_deg: "Paddle rotation",
+  yaw_deg: key === "team_push" ? "Crate yaw" : "Paddle rotation",
   angular_uNms: "Angular impulse",
   turn_rad_s: "Paddle speed",
   film_mm: "Center travel",
@@ -304,8 +307,8 @@ const sensorNames = {
   "striker.0": "Striker X",
   "striker.1": "Striker Y",
   "striker.2": "Striker Z",
-  left_N: "Left pad",
-  right_N: "Right pad",
+  left_N: key === "team_push" ? "Left forward force" : "Left pad",
+  right_N: key === "team_push" ? "Right forward force" : "Right pad",
   contact_N: "Contact force",
   closure_m: "Closure",
   angle_rad: "Door angle",
@@ -363,7 +366,7 @@ function unit(name) {
   if (name.endsWith("_pct")) return "%";
   if (name.endsWith("_m_s")) return " m/s";
   if (name === "circulation") return " m²/s";
-  if (name === "axis_z" || name === "right_count") return "";
+  if (name === "on_course" || name === "axis_z" || name === "right_count") return "";
   if (name === "rates.0") return " m/s";
   if (name === "flow_ml_s") return " mL/s";
   if (name === "flow_g_s") return " g/s";

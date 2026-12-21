@@ -7,22 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
-from benchmarks.locomotion import dog, goal
+from benchmarks.locomotion import dog
+from robophysics._assets import _library
 from robophysics.contact import Sphere
-from robophysics.rigid import Body
-from robophysics.team import Mount, Team
-from robophysics.world import World
-
-
-def frame(q):
-    yaw, pitch, roll = q[3:6]
-    a, b, c = np.cos([yaw, pitch, roll])
-    x, y, z = np.sin([yaw, pitch, roll])
-    return (
-        np.array([[a, -x, 0], [x, a, 0], [0, 0, 1]])
-        @ np.array([[b, 0, y], [0, 1, 0], [-y, 0, b]])
-        @ np.array([[1, 0, 0], [0, c, -z], [0, z, c]])
-    )
+from robophysics.robot_trials import frame, gait_effort, push_world
 
 
 def run(urdf, seconds, walk, output, count=2):
@@ -30,26 +18,23 @@ def run(urdf, seconds, walk, output, count=2):
         raise ValueError("Expected at least two dogs")
     if not 0.1 <= seconds < np.inf:
         raise ValueError("Expected a positive duration of at least 0.1 s")
-    r = dog(urdf)
-    # A transverse padded bumper sits in front of the two optical modules.
-    shell = r.body_names.index("base")
-    bumper = tuple(Sphere(shell, (x, -0.286, 0.432), 0.04) for x in (-0.055, 0.0, 0.055))
-    r = replace(
-        r,
-        spheres=r.spheres + bumper,
-        sphere_names=r.sphere_names + ("bumper_left", "bumper_center", "bumper_right"),
-    )
-    dt = 0.001
-    names = ["left", "right"] if count == 2 else [f"dog{i}" for i in range(count)]
-    mounts = {key: Mount(r, ((i - (count - 1) / 2) * 0.56, 0, 0)) for i, key in enumerate(names)}
+    r = None
+    if urdf is not None:
+        r = dog(urdf)
+        config = _library()["models"]["team_push"]["equipment"]
+        shell = r.body_names.index("base")
+        bumper = tuple(
+            Sphere(shell, tuple(pos), config["bumper_radius"]) for pos in config["bumpers"]
+        )
+        r = replace(
+            r,
+            spheres=r.spheres + bumper,
+            sphere_names=r.sphere_names + tuple(f"bumper_{i}" for i in range(len(bumper))),
+        )
+    w, team, box, mounts = push_world(count, r)
+    r = next(iter(mounts.values())).robot
     owners = np.repeat(np.arange(count), len(r.spheres))
-    team = Team(mounts)
-    box = Body(
-        1.5 * count, [0, -0.53, 0.24], half_extents=[0.28 * count + 0.02, 0.17, 0.24], friction=0.07
-    )
-    w = World(
-        dt=dt, iterations=12, bodies=[box], floor=0.0, floor_friction=1.0, **team.world_options()
-    )
+    dt = w.dt
     s = w.observe()
 
     def observe():
@@ -74,13 +59,7 @@ def run(urdf, seconds, walk, output, count=2):
                 or (walk == "right" and j >= count // 2)
                 else 0.0
             )
-            obs = {"arm.q": q, "arm.base_rotation": base_frames[-1][j], "arm.v": v}
-            target = goal(t, obs, False)
-            correction[j] += (goal(t, obs, True) - target - correction[j]) * dt / 0.045
-            target += correction[j]
-            tau = 180 * (target - q[6:]) + 1.4 * ((target - last[j]) / dt - v[6:])
-            last[j] = target
-            cmds[key] = np.r_[np.zeros(6), np.clip(tau, -r.effort[6:], r.effort[6:])]
+            cmds[key] = gait_effort(q, v, t, dt, r.effort[6:], last[j], correction[j])
         effort = team.pack(**cmds)
         s = w.step({"arm.effort": effort})
         actions.append(effort.reshape(count, 18)[:, 6:])

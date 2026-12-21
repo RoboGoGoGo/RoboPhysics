@@ -753,3 +753,38 @@ in the replay output from either application. A reproduced episode
 can still miss the task goal.
 
 [Documentation index](README.md) · [RoboPhysics quickstart](../README.md#install-and-run)
+
+
+## Catalog robots
+
+Each trial uses a 25 Hz action and a 1 kHz internal feedback controller.
+The packaged models include the RoboAssets link geometry, inertias, limits
+and target poses. Studio shows a matched second trial under **Signals**.
+
+~~~python
+import robophysics
+
+env = robophysics.make("team_push")
+state, info = env.reset(seed=42)
+for _ in range(env.config.max_steps):
+    state, reward, terminated, truncated, info = env.step([1.0, 1.0])
+print(dict(zip(env.spec["state_names"], state)), info["success"])
+~~~
+
+* **team_push** takes left and right gait rates in [0, 1]. The controller
+  evaluates each leg trajectory at elapsed time multiplied by its rate.
+  Use [1, 0] for the single-gait comparison. The goal requires at least
+  300 mm of forward travel and at most 10 degrees of absolute yaw.
+  The force readings average the forward component over 40 physics steps.
+  The two accumulated impulses are in mN s. Use the
+  [benchmark](robotics-readiness.md) to retain individual joint torques.
+* **panda_reach** takes one fraction in [0, 1] of the joint displacement
+  from lift to carry. The paired runs use 1 and 0.5.
+* **scara_transfer** takes the same type of command from pick to transfer.
+  The quill retracts first. Compare 1 with 0 to hold the initial pose.
+
+Each arm follows a smooth one-second reference and settles for 0.6 seconds.
+The goal uses the largest absolute joint error as a percentage of that
+joint's range, with a 2% tolerance relative to the full destination.
+These unloaded simulations use joint limits and effort saturation. They
+omit external contacts, grasping and payload dynamics.

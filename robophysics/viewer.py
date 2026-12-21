@@ -64,6 +64,9 @@ def _sample(camera, state, reward, info, action):
 
 # Initial input, optionally followed by a second input at a control step.
 _DEMOS = {
+    "team_push": ([1, 1],),
+    "panda_reach": ([1],),
+    "scara_transfer": ([1],),
     "heatprobe": ([12],),
     "insulation": ([6],),
     "scanheat": ([32],),
@@ -217,6 +220,9 @@ def _demo(name, batch, steps):
 # Each alternative replaces a single control channel. Other inputs, seed and
 # sample times stay fixed. Most experiments simply halve the applied drive.
 _ALTERNATIVES = {
+    "team_push": ("Disable right gait", 1, 0),
+    "panda_reach": ("Reach halfway", 0, 0.5),
+    "scara_transfer": ("Hold start pose", 0, 0),
     "absorber": ("Try 3 Hz", 0, 3),
     "avalanche": ("Keep the gate shut", 0, 0),
     "button": ("Press with 2.3 N", 0, 2.3),

@@ -146,6 +146,7 @@ class ExperimentBatch:
         from .material_trials import Cloth, Rubber, Water
         from .oscillator_trials import Vibration
         from .rigid_trials import Rigid
+        from .robot_trials import ArmMotion, SharedPush
         from .thermal_trials import Brake, HeatFlow, HeatStrip, TouchBench
         from .visco_trials import DrivenPad, ForceGrip, FreePad, Probe
         from .wet_elastic_trials import WetDrive, WetImpact
@@ -162,6 +163,8 @@ class ExperimentBatch:
             (
                 cls
                 for cls in (
+                    SharedPush,
+                    ArmMotion,
                     Water,
                     Cloth,
                     Rubber,
