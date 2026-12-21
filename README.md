@@ -301,6 +301,14 @@ the step used for each image. With RoboAssets in a sibling checkout, Blender
 4.5 and Node.js, rebuild the cards in a fresh directory with
 `python scripts/render_previews.py --out build/previews`.
 
+| Electric drive | Stirrer | Fabric hammock |
+| --- | --- | --- |
+| ![Motor winding and output shaft](robophysics/viewer_data/previews/motor.jpg) | ![Crank and paddle above the tank](robophysics/viewer_data/previews/stir.jpg) | ![Fabric carrying a suspended load](robophysics/viewer_data/previews/hammock.jpg) |
+
+The [laboratory models](https://github.com/RoboGoGoGo/RoboAssets/blob/main/docs/lab-models.md)
+attach the visible hardware to the recorded links. Switch to the collision
+view to see which surfaces participate in the simulation.
+
 Explore 140 simulations across robots, manipulation, mechanisms, dynamics, electric
 drives, vibrations, thermal systems, fluid systems, pneumatics, liquid,
 fabric, grains, cables, elastic solids and viscoelasticity. Search by task,

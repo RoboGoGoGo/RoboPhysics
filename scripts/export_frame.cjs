@@ -33,6 +33,7 @@ function exportPart({part, color, pose, vertices, fill, level, name}) {
   const batch = groups.get(key);
   for (let j=0;j<vertices.length;j+=6) {
     const v=Array.from(vertices.slice(j,j+6));
+    if (name==="Fabric") v[2]+=.0006; // Same clearance above the platen as Studio.
     if (fill>=0) v[2]=level+(v[2]-level+.0005)*fill;
     const point=[], normal=[];
     for(let k=0;k<3;k++) {

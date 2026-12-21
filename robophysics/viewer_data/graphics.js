@@ -28,6 +28,7 @@ const Studio = (() => {
   // Interleaved positions and normals. Material geometry is a display layer
   // and is never sent to a solver, an action endpoint or a sensor pipeline.
   function solid(part) {
+    if (part.hose) return sweepHose(part.hose, part.radius);
     const vertices = [];
     const p = mul(part.position, 0.001),
       s = mul(part.size, 0.001);
@@ -487,6 +488,7 @@ const Studio = (() => {
 
   function displayPose(part, frame) {
     const pose = frame.poses[part.id] || fixed;
+    if (part.motion) return hardwarePose(part.motion, pose);
     if (part.signal === "landing_pad") {
       const compressed = fixed.slice();
       const depth = clamp(0.025 - frame.state[0], 0, 0.012);
@@ -601,11 +603,18 @@ const Studio = (() => {
                 // One draw per finish on this moving link, including all screws and markings.
                 const groups = new Map();
                 if (!replace) groups.set(color, verts);
+                const articulated = [];
                 for (const p of parts) {
+                  if (p.motion) {
+                    const part = piece(solid(p), m.name, p.color, null, i);
+                    part.motion = p.motion;
+                    articulated.push(part);
+                    continue;
+                  }
                   if (!groups.has(p.color)) groups.set(p.color, []);
                   for (const v of solid(p)) groups.get(p.color).push(v);
                 }
-                return Array.from(groups, ([finish, vertices]) => piece(vertices, m.name, finish, null, i));
+                return Array.from(groups, ([finish, vertices]) => piece(vertices, m.name, finish, null, i)).concat(articulated);
               }
             }
             const part = piece(verts, m.name, color, null, i);

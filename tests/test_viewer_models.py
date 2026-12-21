@@ -15,7 +15,10 @@ class DisplayGeometryTests(unittest.TestCase):
         scripts = root / "robophysics" / "viewer_data"
         runs = []
         with ZipFile(root / "docs" / "replays.zip") as archive:
-            for scene in ("servo", "pinch", "motor", "squeeze", "heatprobe", "relay", "jets", "wetbeam"):
+            for scene in (
+                "servo", "pinch", "motor", "squeeze", "heatprobe", "relay",
+                "jets", "wetbeam", "stir", "plunge", "hammock", "vacuum",
+            ):
                 page = archive.read(scene + ".html")
                 payload = page.split(b'type="application/json">')[1].split(b"</script>")[0]
                 run = json.loads(payload)["run"]
