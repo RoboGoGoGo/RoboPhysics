@@ -23,7 +23,7 @@ def _revision():
         root / "instruments.json",
         *sorted(root.glob("*.py")),
         *sorted((root / "tasks_data").glob("*.json")),
-        *sorted((root / "viewer_data").glob("*")),
+        *sorted((root / "viewer_data").rglob("*")),
     ]:
         if path.is_file():
             digest.update(path.name.encode())

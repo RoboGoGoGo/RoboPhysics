@@ -201,7 +201,9 @@ const Studio = (() => {
         position=rotation*local+offset;
         if(ground){
           vec2 corner=vec2(gl_VertexID==1 ? 3. : -1.,gl_VertexID==2 ? 3. : -1.);
-          position=vec3(corner*2.5*radius,floorZ);
+          // Intersect orthographic camera rays with the work surface. A fixed
+          // patch would expose its edges at shallow angles and low zoom.
+          position=vec3(inverse(mat2(projection))*(corner-projection[2].xy*floorZ),floorZ);
         }
         gl_Position=vec4(projection*position,1.);
         if(ground) gl_Position.z=0.;
@@ -228,7 +230,7 @@ const Studio = (() => {
       uniform mat3 lightView;
       uniform highp sampler2D shadowMap, viewDepth;
       uniform mat3 cameraView;
-      uniform bool casting, ground, lit;
+      uniform bool casting, ground, lit, bench;
       uniform vec3 keyLight;
       uniform bool liquid;
       uniform sampler2D behind;
@@ -352,19 +354,27 @@ const Studio = (() => {
         float vis=.5/max(.0001,lambdaV+lambdaL);
         vec3 f0=mix(vec3(.04),base,metal);
         vec3 fresnel=f0+(1.-f0)*pow(1.-clamp(vh,0.,1.),5.);
-        vec3 key=vec3(1.04,.965,.87)*visible*ndl;
-        vec3 sky=mix(vec3(.21,.19,.17),vec3(.54,.62,.73),N.z*.5+.5);
+        vec3 key=vec3(1.22,1.12,.99)*visible*ndl;
+        vec3 sky=mix(vec3(.105,.096,.089),vec3(.36,.41,.48),N.z*.5+.5);
         vec3 diffuse=base*(1.-metal)*(sky+key+.17*max(0.,N.x));
         // A broad overhead softbox and two strip lights reflected in the metal.
         float blur=1.+12.*alpha;
         float panel=exp((-9.*R.x*R.x-32.*pow(abs(R.z-.62),2.))/blur)*smoothstep(.0,.6,R.y);
         float strip=exp((-45.*pow(abs(R.y+.32),2.)-6.*pow(abs(R.z-.4),2.))/blur)*smoothstep(.2,.8,R.x);
         float horizon=smoothstep(-.11-rough*.37,.11+rough*.37,R.z);
-        vec3 env=mix(vec3(.23,.21,.19),vec3(.37,.43,.52),horizon)
-          +(3.2*panel+2.3*strip)/blur;
+        // Bright side windows separated by dark mullions. Use parallax for
+        // broad flat parts so that they do not reflect a single solid color.
+        vec3 P=R+.38*point/radius;
+        float band=abs(P.x+.62*P.y-.38*P.z);
+        float window=1.-smoothstep(.18,.21+rough*.65,band);
+        float rimLight=smoothstep(.52,.65+rough*.25,-P.x)*smoothstep(.12,.42,P.z);
+        vec3 env=mix(vec3(.28,.26,.23),vec3(.145,.161,.19),horizon)
+          +(3.8*panel+3.1*strip+1.9*rimLight)/blur
+          +vec3(1.,.98,.91)*window*(.89-.6*rough)*horizon;
         vec3 rim=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-clamp(facing,0.,1.),5.);
         vec3 rgb=diffuse+env*rim+key*distribution*vis*fresnel;
         rgb*=1.-ambientOcclusion(point,N);
+        rgb*=1.-.26*metal*(1.-visible);
         // Roll highlights off without lifting the black rubber pads.
         rgb=min(rgb,vec3(.72))+.28*(1.-exp(-max(rgb-.72,vec3(0.))/.28));
         return pow(rgb,vec3(1./2.2));
@@ -374,7 +384,23 @@ const Studio = (() => {
         if(ground) {
           vec3 up=vec3(0.,0.,1.);
           float a=.29*shadow(position,up)+.37*ambientOcclusion(position,up);
-          pixel=vec4(vec3(.09,.115,.16)*a,a);
+          if(!bench) {
+            pixel=vec4(vec3(.09,.115,.16)*a,a);
+            return;
+          }
+          // Brushed optical bench with recessed mounting holes, matching
+          // the offline stage. Filter subpixel details at grazing angles.
+          vec2 p=position.xy/radius;
+          vec2 d=fract(position.xy/(radius<.425 ? .05 : radius<.85 ? .1 : .2)+.5)-.5;
+          float footprint=max(.002,length(fwidth(d))*.45);
+          float hole=1.-smoothstep(.052-footprint,.052+footprint,length(d));
+          float ring=1.-smoothstep(.075-footprint,.075+footprint,length(d));
+          float falloff=exp(-.105*dot(p,p));
+          float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
+          vec3 floorColor=mix(vec3(.27,.30,.33),vec3(.78,.785,.78),falloff);
+          floorColor+=.075*sin(1.8*p.x-.58*p.y)*falloff+.025*grain;
+          floorColor+=((.14-.15*sign(d.y))*ring-.65*hole)*(1.-smoothstep(.04,.14,footprint));
+          pixel=vec4(floorColor*(1.-1.45*a),1.);
           return;
         }
         if(diameter>0.) {
@@ -403,6 +429,13 @@ const Studio = (() => {
           vec3 edges=smoothstep(vec3(0.),fwidth(bary),bary);
           float line=min(edges.x,min(edges.y,edges.z));
           pixel=vec4(field*(.84+.17*l)*(outline ? .82+.18*line : 1.),1.);
+          return;
+        }
+        if(material==6 && !liquid) {
+          // Clear tank walls are composited over the liquid and opaque rig.
+          float grazing=pow(1.-clamp(dot(eye,N),0.,1.),4.);
+          float alpha=.039+.25*grazing;
+          pixel=vec4(vec3(.69,.88,.93)*alpha,alpha);
           return;
         }
         if(liquid) {
@@ -533,10 +566,10 @@ const Studio = (() => {
         const start = all.length / 6;
         for (const n of verts) all.push(n);
         if (name && id < 0) throw Error("Missing link " + name);
-        const finish = mode === "illustrated" ? surfaceFinish(color, name, data.example) :
+        const finish = mode === "illustrated" ? labFinish(color, name, data.example) :
           { metal: 0, roughness: .6 };
-        const material = { oak: 3, oak_cross: 2, brushed: 4, rubber: 5 }[finish.pattern] || 0;
-        return { ...bounds(verts), color: rgb(color), id, start, count: verts.length / 6, signal,
+        const material = { oak: 3, oak_cross: 2, brushed: 4, rubber: 5, acrylic: 6 }[finish.pattern] || 0;
+        return { ...bounds(verts), color: rgb(finish.tint || color), id, start, count: verts.length / 6, signal,
           material, metal: finish.metal, roughness: finish.roughness };
       }
       this.parts = skin.length
@@ -689,6 +722,8 @@ const Studio = (() => {
         if (options.focus != null && part.id !== options.focus) color = color.map((x) => 0.64 + 0.3 * x);
         const mesh = this.data.mesh[part.id],
           xyz = f.vertices?.[part.id];
+        // The flat triangle fallback has no transparency or depth ordering.
+        if (part.material === 6 && !gl && !options.exportPart) continue;
         if (gl && part.spacing && !field && this.shadow && this.depth) {
           // Tank particles are recorded in world coordinates. Their surface can
           // grow or split, so it cannot share fixed offsets with rigid parts.
@@ -762,9 +797,10 @@ const Studio = (() => {
           mul(up, (2 * scale) / h),
           mul(eye, -0.6 / this.radius),
         );
-        const render = (casting) => {
+        const render = (casting, glass = false) => {
           gl.uniform1i(loc("casting"), casting);
           for (const { part, rotation, offset, color, fill, level, fabric } of draws) {
+            if ((part.material === 6) !== glass) continue;
             gl.uniform1i(loc("fabricStart"), fabric ? part.start : -1);
             if (!casting) {
               gl.uniform1i(loc("mapped"), field?.[part.id] ? 1 : 0);
@@ -814,8 +850,9 @@ const Studio = (() => {
         gl.uniformMatrix3fv(loc("projection"), false, cameraView);
         gl.uniform3fv(loc("eye"), eye);
         gl.uniform1i(loc("outline"), f.stress ? 1 : 0);
-        if (lit && s > 0 && this.vertices.length >= 18) {
-          // Receive shadows on a transparent plane behind the entire model.
+        if (lit && s > .001 && this.vertices.length >= 18) {
+          // Leave the measurement grid visible when requested.
+          gl.uniform1i(loc("bench"), this.illustrated && !options.grid);
           gl.uniform1i(loc("ground"), 1);
           gl.uniform1f(loc("floorZ"), this.floor - this.center[2]);
           gl.depthMask(false);
@@ -839,6 +876,14 @@ const Studio = (() => {
           gl.drawArrays(gl.TRIANGLES, 0, water.surfaceCount);
           gl.uniform1i(loc("liquid"), 0);
           this.bindGeometry(this.buffer);
+        }
+        if (draws.some(({ part }) => part.material === 6)) {
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.depthMask(false);
+          render(false, true);
+          gl.depthMask(true);
+          gl.disable(gl.BLEND);
         }
       } else {
         const ctx = this.fallback;

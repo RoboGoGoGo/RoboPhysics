@@ -396,9 +396,13 @@ article:hover {
 }
 .image {
   background: var(--model);
-  height: clamp(165px, 15vw, 222px);
   overflow: hidden;
 }
+#cards:not(.list) .image {
+  height: auto;
+  aspect-ratio: 8 / 5;
+}
+.image img,
 .image canvas {
   display: block;
   width: 100%;
@@ -406,6 +410,7 @@ article:hover {
   object-fit: contain;
   transition: transform 0.23s;
 }
+article a:hover img,
 article a:hover canvas {
   transform: scale(1.045);
 }
@@ -519,16 +524,10 @@ article a:hover canvas {
   #cards {
     gap: 17px 14px;
   }
-  .image {
-    height: 15vw;
-  }
 }
 @media (max-width: 1010px) {
   #cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .image {
-    height: 21vw;
   }
   .search {
     width: 42%;
@@ -599,9 +598,6 @@ article a:hover canvas {
   #reset-filters {
     margin: 0 0 12px 5px;
   }
-  .image {
-    height: 27vw;
-  }
   .sortbar {
     margin: 17px 0 14px;
   }
@@ -655,9 +651,6 @@ article a:hover canvas {
   }
   .time {
     gap: 3px;
-  }
-  .image {
-    height: 33vw;
   }
   .bookmark {
     top: 7px;
@@ -729,9 +722,6 @@ article a:hover canvas {
   }
   #cards:not(.list) {
     grid-template-columns: 1fr;
-  }
-  .image {
-    height: 51vw;
   }
   .meta {
     padding: 12px 14px;

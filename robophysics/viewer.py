@@ -391,9 +391,12 @@ def _page(data, scenes=(), *, compare=False):
 
 
 def _library(seed):
-    # Each illustration starts at a real reset. No default run is simulated
-    # until someone chooses an experiment.
+    # Keep real reset geometry for other seeds and the offline fallback.
     previews = [_trajectory(name, None, seed, preview=True) for name in EXAMPLES]
+    if seed == 42:
+        steps = json.loads(files("robophysics").joinpath("viewer_data/previews/frames.json").read_bytes())
+        for item in previews:
+            item["previewStep"] = steps[item["example"]]
     return _html("library.html", "library.js", previews)
 
 
@@ -408,6 +411,7 @@ def export(path, task="door", actions=None, *, seed=0, compare=False):
 
 def _server(task, actions, seed, port, *, identity=None):
     choices = {name: name for name in EXAMPLES} if isinstance(task, str) else {"custom": task}
+    cards = {f"/preview/{name}.jpg": f"{name}.jpg" for name in EXAMPLES}
     simulation = Lock()
     studio = identity is not None and isinstance(task, str)
 
@@ -429,7 +433,7 @@ def _server(task, actions, seed, port, *, identity=None):
     class Handler(BaseHTTPRequestHandler):
         def _send(self, body, mime):
             self.send_response(200)
-            self.send_header("Content-Type", mime + "; charset=utf-8")
+            self.send_header("Content-Type", mime if mime == "image/jpeg" else mime + "; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -449,6 +453,11 @@ def _server(task, actions, seed, port, *, identity=None):
             if self.path == "/api/app" and identity is not None:
                 return self._send(_json(identity).encode(), "application/json")
             path = self.path.partition("?")[0]
+            if isinstance(task, str) and path in cards:
+                card = files("robophysics").joinpath("viewer_data/previews", cards[path])
+                if card.is_file():
+                    return self._send(card.read_bytes(), "image/jpeg")
+                return self.send_error(404)
             if path == "/" or (
                 isinstance(task, str)
                 and (path == "/library" or path in {f"/scene/{k}" for k in choices})

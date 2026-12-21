@@ -49,6 +49,11 @@ function exportPart({part, color, pose, vertices, fill, level, name}) {
 }
 view.draw(frame,{exportPart});
 const result = {example:data.example,trial,step:Number(step),eye:view.eye,groups:[...groups.values()]};
+// Preserve the coordinates needed to frame the rover on its much larger floor.
+if (data.example === "differential") {
+  result.focus = ["Chassis", "Target 1"].map(name =>
+    frame.poses[data.mesh.findIndex(m => m.name === name)].slice(0, 3));
+}
 fs.writeFileSync(dest,JSON.stringify(result,(key,v)=>{
   if (typeof v==="number" && !Number.isFinite(v)) throw Error("Non-finite vertex");
   return v;

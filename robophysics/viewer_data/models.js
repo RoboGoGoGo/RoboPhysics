@@ -27,7 +27,7 @@ const instruments = {
   forcehold: ["Force feedback grip", "Viscoelasticity", -1.25, 0.27],
   wetbeam: ["Wet and dry beams", "Liquid", -1.05, 0.64],
   heatgrip: ["Heated gripper", "Thermal", -1.29, 0.26],
-  servo: ["Flexible servo arm", "Electric drives", -1.22, 0.87],
+  servo: ["Flexible servo arm", "Electric drives", -1.29, 0.68],
   brakeheat: ["Brake heating", "Thermal", -1.1, 0.62],
   heatbend: ["Reversing strip", "Thermal", -1.17, 0.45],
   scanheat: ["Moving heater", "Thermal", -1.17, 0.62],
@@ -796,6 +796,124 @@ function fittings(scene, mesh, half, water, poseOf) {
     for (let i = -n; i <= n; i++)
       box(bright, (i * length) / n, y, z, h * 0.12, h * (i % 5 ? 0.55 : 1), h * 0.05);
   }
+  if (scene === "servo") {
+    // Link-local dimensions of the 159 mm torsional servo test stand.
+    // The drive index and the output yoke follow independent encoder angles.
+    const red = finishes.RED.color;
+    const circle = (count, radius, draw, start = 0) => {
+      for (let i = 0; i < count; i++) {
+        const t = start + i * 2 * Math.PI / count;
+        draw(radius * Math.cos(t), radius * Math.sin(t), t);
+      }
+    };
+    const disk = (finish, z, radius, height) => cyl(finish, 0, 0, z, radius, height, 2, 80);
+    if (name === "Angle plate") {
+      disk(graphite, -.3, 190, 7.4);
+      disk("#939798", 3.4, 188.5, 1.2);
+      disk(black, 4, 149, .32);
+      disk(alloy, 4.2, 146, .4);
+      disk(graphite, 4.4, 144, .4);
+      circle(12, 133, (x, y) => screw(x, y, 4.6, 3.7), Math.PI / 12);
+      // Etched one-degree subdivisions. Each fifteenth mark has a separate ID.
+      for (let i = 1; i < 180; i++) {
+        if (i % 15 === 0) continue;
+        const t = i * Math.PI / 180;
+        const length = i % 5 ? 4 : 8;
+        const r = 186 - length / 2;
+        box(black, r * Math.cos(t), r * Math.sin(t), 4.1, length, i % 5 ? .48 : .9, .18, 0, t);
+      }
+      // Stencil strokes follow the dial, with numerals read from the hub.
+      const digits = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd",
+        "afgecd", "abc", "abcdefg", "abcdfg"];
+      for (let deg = 0; deg <= 180; deg += 30) {
+        const label = String(deg), t = deg * Math.PI / 180;
+        Array.from(label).forEach((digit, index) => {
+          const dx = (index - (label.length - 1) / 2) * 7.5;
+          for (const bar of digits[Number(digit)]) {
+            const vertical = "bcef".includes(bar);
+            const x = dx + ("bc".includes(bar) ? 2.5 : "ef".includes(bar) ? -2.5 : 0);
+            const r = 166 + ({ a: 5, b: 2.5, c: -2.5, d: -5, e: -2.5, f: 2.5, g: 0 })[bar];
+            box(black, r * Math.cos(t) + x * Math.sin(t), r * Math.sin(t) - x * Math.cos(t),
+              4.1, vertical ? 5 : 1, vertical ? 1 : 5.6, .18, 0, t);
+          }
+        });
+      }
+    } else if (name.startsWith("Scale ")) {
+      box(black, 0, 0, -.45, 12, 1.6, .28);
+    } else if (name === "Base") {
+      disk(black, -5, 97, 4);
+      disk(steel, -2, 96, 3);
+      disk(graphite, 2, 95, 7);
+      disk(alloy, 6, 81, 3);
+      circle(8, 87, (x, y) => screw(x, y, 5.5, 4.3));
+      // Two front panel connectors with insulating inserts and terminal pins.
+      box(graphite, 0, -75, 17, 67, 40, 27, 3);
+      box(alloy, 0, -95, 17, 62, 1.5, 21, .7);
+      for (const j of signs) {
+        cyl(brass, j * 14, -98, 17, 9, 6, 1, 6);
+        cyl(steel, j * 14, -103, 17, 7.4, 6, 1, 32);
+        cyl(black, j * 14, -106, 17, 5.7, 1, 1);
+        circle(5, 3.4, (x, z) => cyl(brass, j * 14 + x, -107, 17 + z, .65, 1.5, 1));
+        for (const k of signs) screw(j * 27, -96, 17 + k * 6, 1.45, true);
+      }
+    } else if (name === "Motor") {
+      disk(black, 0, 55, 50);
+      for (let i = -3; i <= 3; i++) disk(graphite, i * 5, 62, 2.8);
+      for (const j of signs) {
+        disk(steel, j * 22, 64, 6);
+        disk(black, j * 18, 61, 2);
+      }
+      circle(8, 58, (x, y) => cyl(steel, x, y, 0, 2.4, 45));
+    } else if (name === "Drive plate") {
+      disk(black, -2, 78, 8);
+      disk(steel, 2, 78, 2);
+      disk(graphite, 4, 76, 4);
+      disk(alloy, 6, 51, 1);
+      circle(12, 59, (x, y) => screw(x, y, 6, 2.8));
+      circle(72, 71, (x, y, t) => box(bright, x, y, 6.12, 6, .65, .22, 0, t));
+    } else if (name === "Joint") {
+      disk(steel, -9, 23, 9);
+      for (let i = 0; i < 4; i++) disk(brass, -5 + 1.7 * i, 19, 1.2);
+      disk(black, 3, 18, 6);
+    } else if (name === "Drive index") {
+      box(amber, 0, 0, 1.1, 57, 7, 2, .6);
+      box(black, 17, 0, 2.2, 19, 1.2, .3);
+    } else if (name === "Link") {
+      // A split yoke leaves the shaft and the moving index visible through it.
+      for (const j of signs) {
+        box(steel, 1, j * 14, 0, 155, 8, 21, 1.4);
+        box(graphite, 4, j * 18, 0, 108, 1.2, 12, .6);
+        box(red, 4, j * 18.55, 0, 99, .5, 3, .2);
+        for (const x of [-44, 52]) screw(x, j * 14, 10.5, 2.1);
+      }
+      for (const x of [-44, 52]) box(alloy, x, 0, 0, 9, 22, 18, 1.2);
+      cyl(graphite, -77, 0, 0, 26, 24, 2, 64);
+      cyl(steel, -77, 0, 12, 23, 3, 2, 64);
+      cyl(black, -77, 0, 14, 14, 3, 2, 48);
+      circle(6, 18.3, (x, y) => screw(x - 77, y, 13.5, 2.2));
+      cyl(brass, -77, 0, 16, 9, 4, 2, 6);
+      cyl(steel, -77, 0, 18, 5, 2);
+      box(red, -62, 0, 15.8, 10, 2, 1);
+    } else if (name === "Payload") {
+      disk(black, 0, 21, 48);
+      disk(red, 0, 24, 23);
+      for (const j of signs) {
+        disk(steel, j * 12, 24, 2);
+        for (const z of [15, 19, 23]) disk(brass, j * z, 23, 3.6);
+      }
+      disk(steel, 25, 16, 2);
+      cyl(graphite, 0, 0, 28, 10, 5, 2, 6);
+      cyl(black, 0, 0, 30.6, 5, .4, 2, 6);
+    } else if (name === "Command") {
+      disk(black, .8, 13, 2.2);
+      disk(amber, 2, 12, .8);
+      disk(black, 2.45, 8, .3);
+      disk(amber, 2.7, 5.7, .35);
+    } else {
+      throw Error("Unknown servo link: " + name);
+    }
+    return { parts, replace: true };
+  }
   let replace = false;
   // A cutaway test rig leaves the load path visible from the front.
   // The ram follows the moving plate. Its guide and bridge stay on the base.
@@ -908,6 +1026,11 @@ function fittings(scene, mesh, half, water, poseOf) {
   } else if (water && /^Rim /.test(name)) {
     const depth = 1000 * poseOf("Corner 3")[1];
     const side = name.endsWith("1") ? 1 : -1;
+    // Four acrylic walls outside the fluid, fastened under the tank rim.
+    const height = poseOf(name)[2] * 1000;
+    box("#b9e1e2", 0, -side * 1.6, -height / 2, 2 * a, 3, height, .4);
+    box("#b9e1e2", side * (a + 1.6), side * depth / 2, -height / 2, 3, depth, height, .4);
+    box(black, 0, -side * 1.6, -height + 1.25, 2 * a, 4, 2.5, .3);
     box(graphite, 0, 0, 0, 2 * a, 6, 5, 0.7);
     box(steel, 0, 0, 2.6, 2 * a - 5, 4, 0.7);
     for (const i of signs) {
@@ -1200,6 +1323,8 @@ function fittings(scene, mesh, half, water, poseOf) {
     for (const z of [c - 4, -c + 4]) {
       box(graphite, 0, 0, z, 10, 10, 11, 1.5);
       screw(0, -5, z, 1.8, true);
+      box(alloy, side * 5, -3, z, 9, 3, 10, .4);
+      screw(side * 7, -4.5, z, 1.6, true);
     }
     for (let i = 1; i * 10 < 2 * c - 8; i++) box(alloy, side * 3, -2, i * 10 - c, i % 5 ? 5 : 11, 0.5, 1.1);
   } else if (scene === "creep" && name === "Clamp") {
@@ -1252,6 +1377,19 @@ function fittings(scene, mesh, half, water, poseOf) {
       }
     }
     const u = Math.min(a * 0.16, b * 0.18, c);
+    // Side extrusions, mounting sockets and captive rubber feet.
+    if (name !== "Ground" && u > 1) {
+      for (const i of signs) {
+        box(alloy, i * a, 0, 0, .12 * u, 1.86 * b, 1.52 * c, .04 * u);
+        box(black, i * (a + .07 * u), 0, 0, .05 * u, 1.81 * b, .24 * c);
+        for (const j of signs) {
+          const x = i * (a - 1.3 * u), y = j * (b - 2 * u);
+          cyl(alloy, x, y, -c - .26 * u, .95 * u, .25 * u);
+          cyl(black, x, y, -c - .52 * u, .91 * u, .3 * u);
+          screw(i * .73 * a, -b - .05 * u, j * .19 * c, u * .17, true);
+        }
+      }
+    }
     for (const i of signs) {
       box(black, 0, i * b, -0.33 * c, 2 * a - u * 0.4, u * 0.08, 0.23 * c);
       box(steel, 0, i * b, 0.62 * c, 2 * a - u * 0.4, u * 0.08, 0.18 * c);
@@ -1383,4 +1521,34 @@ function surfaceFinish(color, name, scene) {
   if (["#2260a5","#2975c9","#2f9c9c","#1c9e99","#138d97"].includes(color)) return finishes.TEAL;
   if (/rail|shaft|rod|platen|screw|bearing|steel/i.test(name || "")) return finishes.STEEL;
   return {roughness:.44,metal:.04,pattern:"plain"};
+}
+// The solver uses a high-contrast identification palette. Only the illustrated
+// view translates it into actual stock, painted metal and elastomer finishes.
+const labCoatings = {
+  "#939798": ["#adb1af", .64, .43, "brushed"],
+  "#95afc3": ["#c4c6c5", .83, .28, "brushed"],
+  "#aebdcb": ["#cfceca", .81, .25, "brushed"],
+  "#687e91": ["#92999b", .8, .31, "brushed"],
+  "#415569": ["#686e72", .78, .33, "brushed"],
+  "#25405a": ["#33383e", .47, .35],
+  "#293b4a": ["#3f464a", .62, .32],
+  "#24303e": ["#32383e", .45, .37],
+  "#1c9e99": ["#146561", .24, .3],
+  "#138d97": ["#196564", .24, .3],
+  "#2f9c9c": ["#226763", .24, .3],
+  "#2975c9": ["#2f5272", .27, .32],
+  "#2260a5": ["#305671", .27, .32],
+  "#ffb43d": ["#e89b32", .09, .36],
+  "#e5614e": ["#b93924", .23, .34],
+  "#c47540": ["#dc895a", .89, .24, "brushed"],
+};
+function labFinish(color, name, scene) {
+  if (color === "#b9e1e2") return {metal: 0, roughness: .075, pattern: "acrylic"};
+  const finish = surfaceFinish(color, name, scene);
+  if (instruments[scene]?.[1] === "Robots") return finish;
+  const stock = labCoatings[color];
+  if (!stock) return finish;
+  const [tint, metal, roughness, pattern = "plain"] = stock;
+  if (finish.pattern === "rubber") return { ...finish, tint };
+  return { tint, metal, roughness, pattern };
 }

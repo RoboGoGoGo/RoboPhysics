@@ -19,6 +19,13 @@ for (const run of Studio.data) {
     view.parts.some((p) => p.spacing),
     run.mesh.some((m) => m.name === "Water"),
   );
+  if (run.example === "servo") {
+    for (const name of ["Payload", "Drive index", "Link", "Command", "Angle plate"]) {
+      const id = run.mesh.findIndex(m => m.name === name);
+      assert.ok(view.parts.filter(p => p.id === id).length >= 2, name);
+    }
+  }
+  assert.equal(view.parts.some(p => p.material === 6), ["jets", "relay", "wetbeam"].includes(run.example));
   for (const part of view.parts) {
     assert.ok(run.mesh[part.id], run.example);
     if (!part.spacing) continue;

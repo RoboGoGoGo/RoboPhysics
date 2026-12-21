@@ -88,13 +88,14 @@ const model = node("canvas"),
   base = node("canvas");
 model.width = base.width = 680;
 model.height = base.height = 405;
-const renderer = new Studio.View(model, base);
+let renderer;
 function preview(image) {
   if (image.firstChild) return;
   const canvas = node("canvas");
   canvas.width = model.width;
   canvas.height = model.height;
   const run = image.previewRun;
+  renderer ??= new Studio.View(model, base);
   renderer.model(run);
   renderer.draw(run.frames[0], { preview: true });
   const paint = canvas.getContext("2d");
@@ -152,7 +153,20 @@ function card(item) {
     image = node("div", null, "image");
   link.href = "/scene/" + item.id + location.hash;
   image.previewRun = item.run;
-  observer.observe(image);
+  if (item.run.previewStep != null) {
+    const still = node("img");
+    still.loading = "lazy";
+    still.alt = "";
+    still.title = "Path-traced preview · frame " + item.run.previewStep;
+    still.onerror = () => {
+      still.remove();
+      observer.observe(image);
+    };
+    still.src = "/preview/" + item.id + ".jpg";
+    image.append(still);
+  } else {
+    observer.observe(image);
+  }
   const meta = node("div", null, "meta"),
     name = node("h2", item.title);
   const group = node("span", item.group, "group");

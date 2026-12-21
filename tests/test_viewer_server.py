@@ -68,6 +68,10 @@ class LocalViewerTests(unittest.TestCase):
                     res = conn.getresponse()
                     self.assertEqual(res.status, expected)
                     body = res.read()
+                    if expected == 200 and path.startswith("/preview/"):
+                        self.assertEqual(res.getheader("Content-Type"), "image/jpeg")
+                        self.assertTrue(body.startswith(b"\xff\xd8") and body.endswith(b"\xff\xd9"))
+                        return
                     if expected == 200:
                         payload = body.split(b'type="application/json">')[1].split(b"</script>")[0]
                         return json.loads(payload)
@@ -81,7 +85,11 @@ class LocalViewerTests(unittest.TestCase):
                 for item in gallery:
                     self.assertEqual(len(item["frames"]), 1)
                     self.assertEqual(item["seed"], 42)
+                    self.assertTrue(0 <= item["previewStep"] <= item["steps"])
+                    page(f"/preview/{item['example']}.jpg")
                     self.assertEqual(item["frames"][0]["step"], 0)
+                for path in ["/preview/unknown.jpg", "/preview/../viewer.py", "/preview/frames.json"]:
+                    page(path, 404)
                 for name in ["gripper", "button"]:
                     data = page("/scene/" + name)
                     self.assertEqual(data["scenes"], list(EXAMPLES))

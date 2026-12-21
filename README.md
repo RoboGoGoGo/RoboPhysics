@@ -291,7 +291,15 @@ NumPy and Numba or prepares them in `runs/studio-env` if missing. The first
 run of a material solver can take longer while Numba compiles its kernels.
 Run `make check` to verify a gripper contact without opening a browser.
 
-![Studio library with a soft grasp, water relay and differential drive](docs/studio-library.png)
+![Studio library with the quadruped push, Panda, SCARA and manipulation experiments](docs/studio-library.png)
+
+Each library card shows a path-traced frame from a seed-42 simulation.
+Open the card to replay the motion in WebGL, orbit the model or inspect the
+underlying mesh. **Plane grid** switches from the workbench to a measurement
+grid. The [frame index](robophysics/viewer_data/previews/frames.json) gives
+the step used for each image. With RoboAssets in a sibling checkout, Blender
+4.5 and Node.js, rebuild the cards in a fresh directory with
+`python scripts/render_previews.py --out build/previews`.
 
 Explore 140 simulations across robots, manipulation, mechanisms, dynamics, electric
 drives, vibrations, thermal systems, fluid systems, pneumatics, liquid,
@@ -365,7 +373,11 @@ also use heat to bend a strip, squeeze a pin and open a circuit.
 
 In [Flexible servo arm](http://localhost:8767/scene/servo), select **Arm angle**
 and **Remove speed feedback**. The command stays at 48°. The peak angle
-rises from 49.02° to 83.18°.
+rises from 49.02° to 83.18°. The motor drives the arm through a flexible
+shaft. The yellow drive index follows the motor, while the split steel arm
+and brass weight follow the load. The ring on the dial marks the target.
+The 100 Hz trace reaches 83.14°. The solver records the 83.18° peak
+between samples.
 
 ![Arm angle over time with speed feedback in orange and without feedback in blue](docs/studio-comparison.png)
 

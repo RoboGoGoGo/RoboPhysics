@@ -21,7 +21,7 @@ include-package-data = false
 packages = ["robophysics"]
 
 [tool.setuptools.package-data]
-robophysics = ["instruments.json", "tasks_data/*.json", "viewer_data/*.html", "viewer_data/*.js", "viewer_data/*.css"]
+robophysics = ["instruments.json", "tasks_data/*.json", "viewer_data/*.html", "viewer_data/*.js", "viewer_data/*.css", "viewer_data/previews/*.jpg", "viewer_data/previews/frames.json"]
 
 [tool.ruff]
 line-length = 100
