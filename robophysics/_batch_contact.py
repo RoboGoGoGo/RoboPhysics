@@ -824,6 +824,15 @@ def _project_patch(xp, slide, spin, kt, ks, limit):
         extra = a + b - bound
         denom = a / (kt + lam) + b / (ks + lam)
         update = positive & (extra > 1.0e-12 * bound)
+        # Stop once every lane is inside the tolerance. Torch uses a
+        # fixed schedule so the non-fused path remains graph-capturable.
+        if xp is np and not update.any():
+            break
         lam = lam + xp.where(update, 0.5 * extra / xp.where(update, denom, 1.0), 0.0)
+    else:
+        # The final Newton update may still have changed the multiplier.
+        scale = kt / (kt + lam)
+        turn = spin * ks / (ks + lam)
+        a, b = (scale * slide) ** 2, turn**2
     correction = xp.clip(limit / xp.sqrt(a + b + 1.0e-40), 0.0, 1.0)
     return scale * correction, turn * correction

@@ -54,3 +54,21 @@ def test_interval():
     np.testing.assert_allclose(total / (30 * w.dt), f[sites[0]])
     with pytest.raises(ValueError):
         w.step_forces(["unknown"])
+
+
+def test_patch_projection_with_mixed_sliding_and_twisting():
+    from robophysics._batch_contact import _project_patch
+
+    # Construct trials from a known constrained optimum and multiplier.
+    # Include a sticking lane and a contact with no normal load.
+    kt = np.array([2.0, 1.0, 7.0, 0.1, 4.0])
+    ks = np.array([3.0, 4.0, 0.5, 8.0, 1.0])
+    lam = np.array([0.0, 0.25, 0.02, 3.0, 0.0])
+    slide = np.array([0.3, 0.6, 0.8, 0.6, 0.0])
+    spin = np.array([0.4, -0.8, 0.6, 0.8, 0.0])
+    trial = slide * (1 + lam / kt)
+    twist = spin * (1 + lam / ks)
+    trial[-1], twist[-1] = 1, -2
+    scale, turn = _project_patch(np, trial, twist, kt, ks, np.array([1.0, 1.0, 1.0, 1.0, 0.0]))
+    np.testing.assert_allclose(scale * trial, slide, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(turn, spin, atol=1e-12, rtol=0)

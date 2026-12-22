@@ -93,13 +93,18 @@ def _pgs(
                                 kt * (length / safe - 1.0), ks * (tl.abs(moment) / safe - 1.0)
                             ),
                         )
-                        for _proj in range(12):
+                        # Each program owns one world. End Newton iterations
+                        # independently as soon as the update becomes zero.
+                        remaining = 12
+                        while remaining > 0:
                             x = length * (kt / (kt + lam))
                             y = moment * ks / (ks + lam)
                             err = x * x + y * y - safe * safe
                             denom = x * x / (kt + lam) + y * y / (ks + lam)
+                            update = (limit > 0.0) & (err > 1.0e-12 * safe * safe)
+                            remaining = tl.where(update, remaining - 1, 0)
                             lam = lam + tl.where(
-                                (limit > 0.0) & (err > 1.0e-12 * safe * safe),
+                                update,
                                 0.5 * err / tl.where(denom > 0.0, denom, 1.0),
                                 0.0,
                             )
