@@ -5,6 +5,7 @@ import json
 from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 
@@ -528,13 +529,13 @@ class World:
             raise ValueError(f"Out of range: {key}")
         return value
 
-    def _coupled_effort(self, mass, bias, origins, rotations):
+    def _coupled_effort(self, mass, bias, origins, rotations, *, dt):
         state = {k: v[None] for k, v in self._extra.items() if k.startswith("material.")}
         reaction, fields = self._network.advance(
             np,
             state,
             self._arm.gravity,
-            self.dt,
+            dt,
             self._options.get("floor", -np.inf),
             scalar_probes(self, origins, rotations),
         )
@@ -667,6 +668,67 @@ class World:
 
     def step(self, actions=None, *, steps=1):
         """Apply controls and advance atomically. Contacts describe the final step."""
+        return self._advance(actions, steps, 1, None)
+
+    def step_adaptive(self, actions=None, *, max_substeps=64, max_travel=None):
+        """Advance one control tick. Return the observation and accepted subdivision count."""
+        from .liquid import TimestepError
+
+        if (
+            type(max_substeps) is not int
+            or max_substeps < 1
+            or (max_travel is not None and not 0 < max_travel < np.inf)
+        ):
+            raise ValueError("Expected positive step budget and travel limit")
+        count = 1
+        while True:
+            try:
+                return self._advance(actions, 1, count, max_travel), count
+            except (TimestepError, FloatingPointError):
+                if count >= max_substeps:
+                    raise
+                count = min(2 * count, max_substeps)
+
+    def _tracked_points(self):
+        from .arm import dynamics
+
+        points = []
+        if self._continuum is not None:
+            points.extend(s.model.x for s in self._continuum.surfaces.values())
+            if self._continuum.liquid is not None:
+                points.append(self._continuum.liquid.x + self._continuum.origin)
+        if self._network is not None:
+            points.append(self._extra["material.position"])
+
+        def track(center, rotation, shape):
+            points.append(center)
+            if shape.radius is None:
+                # Track all corners, including motion due to rotation.
+                from .rigid import _CORNERS
+
+                points.append(center + (_CORNERS * shape.half) @ rotation.T)
+
+        for b in self._bodies:
+            track(b.position, b.rotation, b)
+        for f in self._machine.fixtures:
+            for part in f.shapes():
+                track(part.position, part.rotation, part)
+        if self._spheres:
+            arm = (
+                mounted_arm(self._arm, self._extra["arm.base_rotation"])
+                if self._free_root
+                else self._arm
+            )
+            _, _, origins, rotations = dynamics(arm, self._extra["arm.q"], self._extra["arm.v"])
+            for s in self._spheres:
+                r = rotations[s.body]
+                track(
+                    origins[s.body] + r @ s.center, r if s.radius is not None else r @ s.rotation, s
+                )
+        return np.vstack(points) if points else np.empty((0, 3))
+
+    def _advance(self, actions, steps, substeps, max_travel):
+        dt = self.dt / substeps
         actions = {} if actions is None else actions
         if (
             type(steps) is not int
@@ -694,13 +756,26 @@ class World:
             if self._bodies:
                 opts.update(forces=self._extra["forces"], torques=self._extra["torques"])
             with np.errstate(over="raise", invalid="raise", divide="raise"):
-                for _ in range(steps):
+                tracked = self._tracked_points() if max_travel is not None else None
+                pins = []
+                if substeps > 1 and self._continuum is not None:
+                    for surface in self._continuum.surfaces.values():
+                        m = surface.model
+                        if m.pinned.any():
+                            pins.append((m, m.x.copy(), m.targets.copy()))
+                for i in range(steps * substeps):
+                    for m, start, goal in pins:
+                        m.targets[:] = (
+                            goal
+                            if i + 1 == substeps
+                            else start + (goal - start) * ((i + 1) / substeps)
+                        )
                     if self._arm is None:
-                        hits = self._machine.step(self.dt, bodies=self._bodies, **opts)
+                        hits = self._machine.step(dt, bodies=self._bodies, **opts)
                     else:
-                        if self._motor is not None:
+                        if self._motor is not None and i % substeps == 0:
                             self._motor.advance(np, self._extra, self._drive, self._effort_limits)
-                        elif self._drive is not None:
+                        elif self._drive is not None and self._motor is None:
                             self._extra["arm.effort"] = self._drive._effort(
                                 np,
                                 self._effort_limits,
@@ -712,7 +787,7 @@ class World:
                             )
                         if speed is not None:
                             pos = self._extra["arm.q"]
-                            lo, hi = pos - speed * self.dt, pos + speed * self.dt
+                            lo, hi = pos - speed * dt, pos + speed * dt
                             if self._options.get("limits") is not None:
                                 bounds = np.asarray(self._options["limits"])
                                 lo = np.maximum(lo, bounds[:, 0])
@@ -724,13 +799,13 @@ class World:
                             arm = mounted_arm(arm, self._extra["arm.base_rotation"])
                             effort = self._root_effort
                         if self._network is not None:
-                            effort = self._coupled_effort
+                            effort = partial(self._coupled_effort, dt=dt)
                         q, v, hits = self._machine.step_scene(
                             arm,
                             self._extra["arm.q"],
                             self._extra["arm.v"],
                             effort,
-                            self.dt,
+                            dt,
                             self._bodies,
                             self._spheres,
                             **opts,
@@ -738,10 +813,16 @@ class World:
                         if self._free_root:
                             q[3:6] = 0
                             self._extra["arm.base_rotation"] = advance_root(
-                                np, np.eye(3), self._extra["arm.base_rotation"], v, self.dt
+                                np, np.eye(3), self._extra["arm.base_rotation"], v, dt
                             )
                         self._extra.update({"arm.q": q, "arm.v": v})
-                    self._tick += 1
+                    if tracked is not None:
+                        end = self._tracked_points()
+                        if (np.linalg.norm(end - tracked, axis=1) > max_travel).any():
+                            raise FloatingPointError("Motion exceeds max_travel")
+                        tracked = end
+                    if (i + 1) % substeps == 0:
+                        self._tick += 1
             self.contacts = tuple(hits)
             result = self.observe()
             self._validate(result)

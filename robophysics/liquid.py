@@ -335,6 +335,10 @@ def _gather(grid, x, J, dx, dt, last_v, last_C, retain, out_x, out_v, out_C, out
     return peak
 
 
+class TimestepError(ValueError):
+    """A valid state needs a shorter grid step."""
+
+
 class Liquid:
     """Equal-mass material points in a rectangular tank with optional bed drag.
 
@@ -497,7 +501,7 @@ class Liquid:
             dt * (self.sound_speed + peak + dt * np.linalg.norm(g)) > 0.4 * self.dx
             or dt * self.viscosity > 0.08 * self.dx**2
         ):
-            raise ValueError("Acoustic or viscous timestep limit exceeded")
+            raise TimestepError("Acoustic or viscous timestep limit exceeded")
         self._grid.fill(0.0)
         offsets = None
         if any(surface.thickness is not None for surface in surfaces):

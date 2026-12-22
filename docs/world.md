@@ -237,12 +237,29 @@ Checkpoints preserve the liquid velocity gradients, material relaxation,
 plastic rest angles, warm starts and controls. A rejected step rolls back
 the entire call, including earlier steps in the same call.
 
+### Adaptive physics steps
+
+Use `state, count = world.step_adaptive(actions, max_substeps=32, max_travel=0.002)`
+to advance one control tick. The world first tries its normal timestep.
+A numerical failure, a flow stability limit or too much motion rolls
+back the attempt. The next attempt doubles the number of equal physics
+steps up to the budget. If the last attempt fails, the original state
+and contacts remain intact and the error propagates.
+
+The optional travel limit in meters compares endpoints of each substep
+for particles, deformable vertices, sphere centers and box corners.
+It cannot detect a full revolution or a curved path between endpoints.
+Pinned targets interpolate over the tick. Motor electronics and command
+delays advance once per tick. Contact impulses and instantaneous forces
+describe the final substep, with duration `world.dt / count`. A checkpoint
+still counts whole control ticks. Use the same adaptive settings on replay.
+
 ### Limits
 
 Choose a fixed step within each solid's `max_dt` and the liquid's
 [stability bounds](fluids.md). Large deformations, rapid motion or
 compression can still reject a step. The solver checks volume and speed
-as the flow evolves. It does not change the time step automatically.
+as the flow evolves. Ordinary `step()` always uses that fixed step. Both APIs enforce the constructor bounds.
 
 This path supports one scalar CPU world with a fixed particle count.
 `WorldBatch` rejects these scenes. The separate `material=` option for
