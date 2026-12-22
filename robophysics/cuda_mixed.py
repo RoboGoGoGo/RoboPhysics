@@ -159,6 +159,7 @@ class CudaMixed(CudaElastic):
             or world._free_root
             or world._drive is not None
             or world._motor is not None
+            or world._surface_tools
             or world._cups
             or any(s.radius is None for s in world._spheres)
             or (world._arm is not None and not world._spheres)

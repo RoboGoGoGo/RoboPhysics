@@ -1085,7 +1085,8 @@ and rigid contacts. Read the impulses on the tool and the material
 separately, or restore the whole scene to compare another command.
 On CPU, [press a soft block against a table](docs/world.md#pressing-a-pad-on-a-table)
 with a flat robot tool and read the forces on both surfaces. Sheets and
-soft solids support contact with spheres, oriented boxes and [triangle meshes](docs/world.md#mesh-tools-and-supports). [Moving machinery and robot tools](docs/world.md#moving-machinery-and-water)
+soft solids support contact with spheres, oriented boxes and [triangle meshes](docs/world.md#mesh-tools-and-supports),
+including open or concave surfaces mounted on robot links. [Moving machinery and robot tools](docs/world.md#moving-machinery-and-water)
 can transfer forces to water. Use explicit [material pairs](docs/world.md#contact-between-deformable-objects)
 for sliding and impact between two deformable surfaces.
 

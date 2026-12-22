@@ -151,6 +151,7 @@ class World:
         materials=None,
         stitches=(),
         material_contacts=(),
+        surface_tools=(),
         liquid=None,
         tank_origin=None,
         cups=(),
@@ -240,6 +241,25 @@ class World:
             materials = {}
         if not isinstance(materials, dict):
             raise ValueError("Expected a mapping of named materials")
+        self._surface_tools = deepcopy(tuple(surface_tools))
+        if self._surface_tools:
+            from .mesh import TriangleMesh
+
+            if (
+                arm is None
+                or not materials
+                or any(
+                    not isinstance(pair, (tuple, list))
+                    or len(pair) != 2
+                    or not isinstance(pair[0], (int, np.integer))
+                    or not 0 <= pair[0] < len(arm.mass)
+                    or not isinstance(pair[1], TriangleMesh)
+                    for pair in self._surface_tools
+                )
+            ):
+                raise ValueError(
+                    "Surface tools require (link index, TriangleMesh) pairs, an arm and deformable surfaces"
+                )
         stitches = tuple(stitches)
         material_contacts = tuple(material_contacts)
         continuum = bool(materials) or liquid is not None
@@ -726,13 +746,15 @@ class World:
         for f in self._machine.fixtures:
             for part in f.shapes():
                 track(part.position, part.rotation, part)
-        if self._spheres:
+        if self._spheres or self._surface_tools:
             arm = (
                 mounted_arm(self._arm, self._extra["arm.base_rotation"])
                 if self._free_root
                 else self._arm
             )
             _, _, origins, rotations = dynamics(arm, self._extra["arm.q"], self._extra["arm.v"])
+            for link, mesh in self._surface_tools:
+                points.append(origins[link] + mesh.vertices @ rotations[link].T)
             for s in self._spheres:
                 r = rotations[s.body]
                 track(

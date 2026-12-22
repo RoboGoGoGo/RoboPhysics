@@ -66,3 +66,95 @@ class MeshSurface(unittest.TestCase):
             np.testing.assert_allclose(
                 pad.mass @ (out["material.s.velocity"] - pad.v), -j, atol=1e-12
             )
+
+    def test_open_triangle_attached_to_a_link(self):
+        from robophysics.camera import Pinhole
+        from robophysics.world_camera import WorldCamera
+
+        film = sheet()
+        mesh = TriangleMesh(
+            [[-0.02, -0.01, 0], [0.02, -0.01, 0], [0, 0.02, 0]], [[0, 1, 2]], friction=0
+        )
+        w = World(
+            dt=DT,
+            arm=slider(),
+            q=[0.0005],
+            v=[-0.2],
+            surface_tools=[(1, mesh)],
+            materials={"film": film},
+        )
+        cam = WorldCamera(w, Pinhole(61, 61, [0, 0, 0.1], [0, 0, 0], up=[0, 1, 0], fovy=60))
+        self.assertEqual(cam.render().instance[30, 30], cam.instance_id("tool.0"))
+        start = w.state_dict()
+        out = w.step()
+        j = out["material.film.tool_impulses"][0]
+        self.assertGreater(j[2], 0.0)
+        self.assertAlmostEqual(j[2], 0.1 * (out["arm.v"][0] + 0.2))
+        np.testing.assert_allclose(film.mass @ out["material.film.velocity"], -j, atol=1e-12)
+        w.restore(start)
+        np.testing.assert_array_equal(w.step()["material.film.tool_impulses"][0], j)
+        with self.assertRaises(ValueError):
+            World(
+                dt=DT, arm=slider(), surface_tools=[(1, tip())], materials={"film": film}
+            ).restore(start)
+
+    def test_opening_in_moving_triangle_soup(self):
+        # A tool made of two open blades should pass around the block.
+        blade = np.array([[0.025, -0.03, 0], [0.055, -0.03, 0], [0.03, 0.03, 0]])
+        mesh = TriangleMesh(np.vstack((blade, -blade)), [[0, 1, 2], [3, 4, 5]])
+        pad = block()
+        w = World(
+            dt=DT,
+            arm=slider(),
+            q=[0.04],
+            v=[-0.2],
+            surface_tools=[(1, mesh)],
+            materials={"pad": pad},
+        )
+        out = w.step(steps=3)
+        self.assertAlmostEqual(out["arm.v"][0], -0.2)
+        np.testing.assert_array_equal(out["material.pad.tool_impulses"], 0.0)
+        np.testing.assert_allclose(out["material.pad.position"], pad.x, atol=1e-12)
+        cover = TriangleMesh([[-0.1, -0.1, 0], [0.1, -0.1, 0], [0, 0.1, 0]], [[2, 1, 0]])
+        w = World(
+            dt=DT,
+            arm=slider(),
+            q=[0.04],
+            v=[-0.2],
+            surface_tools=[(1, mesh), (1, cover)],
+            materials={"pad": pad},
+        )
+        out = w.step()
+        loads = out["material.pad.tool_impulses"]
+        np.testing.assert_array_equal(loads[0], 0.0)
+        self.assertGreater(loads[1, 2], 0.0)
+        np.testing.assert_allclose(pad.mass @ out["material.pad.velocity"], -loads[1], atol=1e-11)
+
+    def test_surface_tool_requires_link_and_deformable(self):
+        for options in (
+            {"arm": slider()},
+            {"materials": {"pad": block()}},
+            {"arm": slider(), "materials": {"pad": block()}, "surface_tools": [(2, tip())]},
+        ):
+            options.setdefault("surface_tools", [(1, tip())])
+            with self.assertRaisesRegex(ValueError, "Surface tools"):
+                World(dt=DT, **options)
+
+    def test_rotating_open_tool_tracks_travel_and_torque(self):
+        arm = slider()._replace(
+            slide=np.array([False]), axis=np.array([[0.0, 1.0, 0.0]]), armature=np.array([0.01])
+        )
+        mesh = TriangleMesh(
+            [[0.01, 0, 0.0005], [0.04, -0.01, 0.01], [0.04, 0.01, 0.01]], [[0, 1, 2]], friction=0
+        )
+        w = World(dt=DT, arm=arm, v=[1.0], surface_tools=[(1, mesh)], materials={"film": sheet()})
+        start = w.state_dict()
+        out = w.step()
+        j = out["material.film.tool_impulses"][0]
+        self.assertGreater(j[2], 0.0)
+        self.assertAlmostEqual(
+            0.01 * (out["arm.v"][0] - 1), np.cross(mesh.vertices[0], j)[1], places=12
+        )
+        w.restore(start)
+        _, count = w.step_adaptive(max_travel=0.03 * DT)
+        self.assertEqual(count, 2)

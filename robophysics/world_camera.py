@@ -108,6 +108,10 @@ class WorldCamera:
                 geo.box(index, probe.center, probe.half, color, np.asarray(probe.rotation))
             else:
                 geo.sphere(index, probe.center, probe.radius, color)
+        for i, (link, mesh) in enumerate(model._surface_tools):
+            index, color = assign(f"tool.{i}")
+            self._links.append((index, int(link)))
+            geo.add(index, mesh.vertices, mesh.faces, color)
         scene = model._options.get("scene")
         if scene is not None:
             for i, part in enumerate(scene.shapes):

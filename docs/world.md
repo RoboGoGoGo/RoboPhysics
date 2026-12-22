@@ -197,11 +197,40 @@ share stitched vertices. Unlisted pairs have no direct collision.
 ### Mesh tools and supports
 
 Use a `TriangleMesh` in `StaticScene` for a two-sided support with arbitrary
-openings or concavities. Moving tools use `LinkMesh` and free objects use
-`Body.from_solid`. Each moving component must be closed and convex.
-Combine separate components to represent a concave assembly.
+openings or concavities. To move an open or concave surface with a robot
+link, pass `surface_tools=[(link_index, mesh)]` to a CPU `World`. Give
+vertices in the link frame, in metres. The link supplies the mass and
+inertia. The mesh supplies the contact geometry and friction.
 
-For example, a tool made from two disjoint tips can straddle a soft block.
+```python
+from robophysics import World
+from robophysics.elastic import Elastic, SoftBody
+from robophysics.experiments import sliders
+from robophysics.mesh import TriangleMesh
+
+pad = SoftBody.block(
+    (0.04,) * 3, (2,) * 3, Elastic(700, 16000, 45000),
+    origin=(-0.02, -0.02, 0), split="alternating",
+)
+pad.pinned[:] = pad.x[:, 2] == 0
+blade = TriangleMesh(
+    [(-0.03, -0.01, 0), (0.03, -0.01, 0), (0, 0.025, 0)], [[0, 1, 2]],
+)
+world = World(
+    dt=0.0001, arm=sliders([0], [[0, 0, 1]], [0.1], 0),
+    q=[0.04], v=[-0.2], surface_tools=[(1, blade)], materials={"pad": pad},
+)
+state = world.step()
+print(state["material.pad.tool_impulses"][0] / world.dt)
+```
+
+Each surface tool contacts sheets and soft solids only. Its camera
+instance is `tool.0`, `tool.1` and so on in input order. For direct
+interaction with rigid objects or water, use closed convex components
+with `LinkMesh` in `spheres`. Use `Body.from_solid` for a free rigid
+component. Avoid representing the same contact face twice.
+
+A tool made from two disjoint tips can straddle a soft block.
 The solver checks swept vertices against triangles and crossing edge pairs
 on each tip. Contact transfers a force to the mesh vertices and a reaction
 at the corresponding point on the tool, including the moment arm. A sheet
@@ -236,6 +265,7 @@ the last readings.
 | `material.pad.targets` | World positions in m for all vertices. Only pinned rows drive motion. Writable if there are pins |
 | `material.pad.position`, `material.pad.velocity` | Mesh vertices in m and velocities in m/s |
 | `material.pad.probe_impulses`, `material.pad.body_impulses` | Dry impulses on each robot probe or free body from the pad, in N s |
+| `material.pad.tool_impulses` | Dry impulses on each link-mounted surface tool in input order, in N s |
 | `material.pad.fixed_impulses` | Dry impulses from the pad on each fixed shape in scene order, in N s. Includes static triangle surfaces |
 | `material.pad.liquid_impulses` | Impulses on pad vertices from water, in N s |
 | `material.pad.reaction` | Net constraint impulse on each solid vertex, including pins |

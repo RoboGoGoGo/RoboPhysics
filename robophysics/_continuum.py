@@ -74,6 +74,8 @@ class Continuum:
             model = deepcopy(original)
             prefix = f"material.{name}"
             surface = self.surfaces[name] = _Surface(model, probes, bodies, fixed)
+            surface.tools = world._surface_tools
+            surface.tool_impulses = np.zeros((len(surface.tools), 3))
             surface.fixture_impulses = np.zeros((fixtures, 3))
             register(
                 prefix,
@@ -82,6 +84,7 @@ class Continuum:
                 "force",
                 "body_impulses",
                 "probe_impulses",
+                "tool_impulses",
                 "fixed_impulses",
             )
             register(prefix, model, "targets", "liquid_impulses")
@@ -168,6 +171,8 @@ class Continuum:
                 w.residual_time,
             )
         self.config = (config, self.seams, tank)
+        if world._surface_tools:
+            self.config += ("surface_tools", world._surface_tools)
         if fixtures:
             self.config += ("fixture_impulses",)
         if fixed and materials:
@@ -333,6 +338,27 @@ class _Contacts:
         if c is not None:
             for i, s in enumerate(c.spheres):
                 add(s, c.inv, self.dq[: len(c.dq)], self.surface.probe_impulses[i], c)
+            for i, (link, mesh) in enumerate(self.surface.tools):
+                dq = self.dq[: len(c.dq)]
+                rows, used, triangles = prepare_mesh(
+                    c.arm,
+                    c.origins,
+                    c.rotations,
+                    link,
+                    c.origins[link],
+                    c.rotations[link],
+                    mesh,
+                    offset,
+                    c.inv,
+                    dq,
+                    initial,
+                    predicted,
+                    faces,
+                    w,
+                )
+                self.rows.append(
+                    (rows, used, triangles, dq, mesh.friction, self.surface.tool_impulses[i])
+                )
         for i, b in enumerate(self.bodies):
             start = self.n + 6 * i
             inv = np.eye(6) / b.mass
