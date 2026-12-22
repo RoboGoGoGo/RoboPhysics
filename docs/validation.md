@@ -136,6 +136,64 @@ The separate [stress relaxation study](relaxation.md) uses ten elastomer
 records. It checks a forecast from the first hour over the following two
 hours and compares it with transfer from the other nine materials.
 
+### Held-out robot and rubber measurements
+
+Run `python -m benchmarks.measured_hinge` once to cache the four
+[DFKI recordings](calibration.md#measured-revolute-joint) and download
+`treloar-source.pdf` as above. The [hardware report](validation-hardware.json)
+uses only these five local files. The runner checks their digests before
+reading any samples. Install the validation extra for PyMuPDF.
+
+```sh
+python -m benchmarks.validation --groups hardware --output build/hardware.json
+```
+
+**Pendulum replay.** Fit the unloaded joint only on iLQR. Start each
+nonoverlapping window at a measured position and speed. Two `WorldBatch`
+lanes share that initial state. One receives the most recent recorded
+torque at each 2 ms tick and the other receives zero torque. Neither
+receives state corrections. Linearly interpolate the measured position
+and speed only when scoring the exact endpoint.
+
+| Held-out controller | Angle RMS at 50 ms | At 200 ms | At 500 ms | Zero torque at 500 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Direct collocation | 0.0067 rad | 0.0273 rad | 0.0608 rad | 0.4933 rad |
+| DDP | 0.0069 rad | 0.0263 rad | 0.0807 rad | 0.6208 rad |
+| Energy shaping | 0.0271 rad | 0.1715 rad | 0.9302 rad | 0.8534 rad |
+
+**Transfer failed on energy shaping.** At 500 ms even the zero-torque
+baseline had lower angle error. Halving the timestep gave 0.9303 rad.
+To check the measurements independently of the integrator, compute
+the measured change in angular momentum minus the trapezoidal integral
+of measured torque, gravity and fitted losses. Over sliding windows of
+at least 200 ms, this residual peaked at 1.98 N m s between 15.956 and
+16.156 s. The other two logs peaked at 0.16 and 0.18 N m s. This
+discrepancy leaves the cause unresolved.
+
+All three logs use the same diagnostic targets. Angle RMS limits are
+0.02, 0.06 and 0.15 rad at 50, 200 and 500 ms. Speed limits are 0.4,
+0.5 and 0.75 rad/s. Exceeding a target or losing to the zero-torque
+angle baseline raises a warning. Use `--strict` to reject such runs.
+Two numerical checks always apply. Halving the timestep may change
+angle and speed RMS by at most 0.01 rad and 0.05 rad/s. The batch
+errors may exceed those of the [variable-step scalar replay](calibration.md#measured-revolute-joint)
+by at most 0.01 rad and 0.1 rad/s. The two replays use different
+torque sampling rules and endpoint times.
+
+**Rubber forces.** Fit Gent elasticity to the 25 uniaxial measurements.
+For each held-out stretch, solve for the thickness that makes the normal
+stress on the thin face zero. Apply the resulting deformation to a
+10 mm tetrahedral cube with a free interior vertex. A gravity-free
+`World` step measures the support impulse at the prescribed boundary.
+Divide the summed axial impulse on the end face by timestep and current
+face area to obtain Cauchy stress. The RMS errors were **0.907 MPa**
+over 17 biaxial samples and **0.373 MPa** over 14 planar samples. The
+check also bounds the net support force and the transverse traction.
+
+The cube dimensions, density of 1,000 kg/m³ and bulk modulus of 2 GPa
+are modeling choices. The dataset constrains tensile stress. It provides
+no measurements of fracture, robot contact or dynamic response.
+
 ### CUDA
 
 ```sh

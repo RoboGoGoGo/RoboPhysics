@@ -71,7 +71,7 @@ its lanes. Construct separate batches for distinct parameter draws.
 
 ## Measured revolute joint
 
-Run `python -m benchmarks.measured_hinge` from the repository. It caches three
+Run `python -m benchmarks.measured_hinge` from the repository. It caches four
 [DFKI pendulum logs](https://github.com/dfki-ric-underactuated-lab/torque_limited_simple_pendulum/tree/dbd72be94453939a75e0833ab0da00816daa1329/results)
 in build/ and checks their SHA-256 digests. Only data_measured.csv is used.
 The iLQR record fits inertia, peak gravitational torque, viscous and dry
@@ -107,6 +107,10 @@ The energy-shaping error is large even with dissipation. Treat this
 as a failed transfer case. These are short-horizon, unloaded log replays. The fitted
 equivalent link has an arbitrary mass/COM split. This evidence cannot
 establish accuracy for a loaded manipulator, contacts or motor currents.
+
+The [fixed-step hardware check](validation.md#held-out-robot-and-rubber-measurements)
+also replays these logs with the most recent torque sample, compares
+against zero torque and locates the largest angular impulse residual.
 
 ## Sphere coast
 

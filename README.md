@@ -1222,6 +1222,11 @@ water, adaptive stepping and fracture. The CUDA checks compare each lane of a
 [mixed batch](docs/cuda.md#particles-and-soft-solids-on-cuda) with a scalar
 world for both a breaking particle bond and a robot pressing a soft solid.
 
+The [hardware checks](docs/validation.md#held-out-robot-and-rubber-measurements)
+compare simulated clamp forces with rubber measurements and replay three
+held-out pendulum recordings. The fitted joint predicts two controllers
+within the stated error targets. It misses those targets on energy shaping.
+
 The archived [CPU](docs/validation-cpu.json) and [CUDA](docs/validation-cuda.json)
 reports at [fd0cc0a](https://github.com/RoboGoGoGo/RoboPhysics/commit/fd0cc0a804c73fb9b106958165e1f2ca13781a34)
 record **23 passes and one warning** across 24 cases. These are results
