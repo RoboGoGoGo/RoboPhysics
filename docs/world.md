@@ -177,6 +177,21 @@ sum the readings after every individual step.
   hydraulic inventory. A particle grid and a hydraulic circuit do not
   exchange fluid automatically.
 
+### Contact between deformable objects
+
+Pass `material_contacts=[("cloth", "pad", 0.3)]` to let a loose sheet
+slide over a block with a Coulomb friction coefficient of 0.3. Each pair
+can contain two sheets, two solids or one of each. The solver sweeps
+vertices against triangles and edges against edges, then alternates
+contact with the internal material constraints. It records the net
+impulse on the first object in `material.contact_impulses` in input order.
+The other object receives the opposite impulse.
+
+Start with separated surfaces. Each sheet contributes half its thickness
+to the clearance. Two solids use a numerical clearance of 1e-10 m. Exact
+initial intersections can leave the normal undefined. Omit pairs that
+share stitched vertices. Unlisted pairs have no direct collision.
+
 ### Applying loads and reading the result
 
 The following fields appear when the corresponding geometry is present.
@@ -220,9 +235,8 @@ boxes can touch water and deformable surfaces in the same step. Free
 mesh bodies can couple to water only in worlds without deformable surfaces.
 Fixed primitives support deformable objects but do not form tank walls.
 Static triangle meshes and moving machine fixtures participate in rigid
-contacts only. Distinct deformable meshes interact through stitches,
-shared water or a rigid intermediary. Direct mesh-to-mesh collision is
-unavailable. Box contacts use linearized motion within a step. Reduce the
+contacts only. Distinct deformable meshes interact through explicit contact pairs,
+stitches, shared water or a rigid intermediary. Box contacts use linearized motion within a step. Reduce the
 step for rapid rotation or fast motion across an edge.
 
 Existing scenes that combine a static scene with deformable materials now

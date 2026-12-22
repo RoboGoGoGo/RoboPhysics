@@ -149,6 +149,7 @@ class World:
         material=None,
         materials=None,
         stitches=(),
+        material_contacts=(),
         liquid=None,
         tank_origin=None,
         cups=(),
@@ -239,6 +240,7 @@ class World:
         if not isinstance(materials, dict):
             raise ValueError("Expected a mapping of named materials")
         stitches = tuple(stitches)
+        material_contacts = tuple(material_contacts)
         continuum = bool(materials) or liquid is not None
         if options and not (arm is not None or bodies or machine.fixtures or continuum):
             raise ValueError("Rigid options require a rigid system")
@@ -333,12 +335,14 @@ class World:
                 self._actions.add(key)
         model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
         self._continuum = None
-        if continuum or stitches or tank_origin is not None:
+        if continuum or stitches or material_contacts or tank_origin is not None:
             from ._continuum import Continuum
 
             if material is not None:
                 raise ValueError("Choose bonded material or continuum materials")
-            self._continuum = Continuum(self, materials, liquid, tank_origin, stitches)
+            self._continuum = Continuum(
+                self, materials, liquid, tank_origin, stitches, material_contacts
+            )
             model = (*model, "continuum", self._continuum.config)
         self._network = None
         if material is not None:

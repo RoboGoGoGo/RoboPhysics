@@ -64,7 +64,7 @@ def _sweep(start, delta, split, h):
 
 
 @njit(cache=True)
-def contacts(initial, x, ids, sizes, h):
+def contacts(initial, x, ids, sizes, h, boundary=-1):
     """Sweep on the longest world axis, then test the overlapping feature pairs."""
     lo = np.empty((len(ids), 3))
     hi = np.empty_like(lo)
@@ -87,6 +87,8 @@ def contacts(initial, x, ids, sizes, h):
             b = order[right]
             if lo[b, axis] > hi[a, axis]:
                 break
+            if boundary >= 0 and (a < boundary) == (b < boundary):
+                continue
             if sizes[a] + sizes[b] != 4:
                 continue
             overlap = True

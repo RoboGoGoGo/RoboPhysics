@@ -4,6 +4,7 @@ from copy import deepcopy
 
 import numpy as np
 
+from . import _self_contact
 from ._box_surface import prepare_box
 from ._wet_sheet import project_materials
 from .arm import _array
@@ -26,7 +27,7 @@ class _Surface:
 
 
 class Continuum:
-    def __init__(self, world, materials, liquid, tank_origin, stitches):
+    def __init__(self, world, materials, liquid, tank_origin, stitches, contacts):
         if (
             not isinstance(materials, dict)
             or any(
@@ -92,6 +93,33 @@ class Continuum:
                     model._self_friction,
                 )
             config.append((name, model.material, model.pinned, rest))
+
+        self.pairs = []
+        seen = set()
+        for a, b, mu in contacts:
+            key = frozenset((a, b))
+            if (
+                a not in materials
+                or b not in materials
+                or a == b
+                or key in seen
+                or not 0 <= mu < np.inf
+            ):
+                raise ValueError("Expected unique distinct material pairs and nonnegative friction")
+            seen.add(key)
+            self.pairs.append(
+                _Pair(
+                    list(materials).index(a),
+                    list(materials).index(b),
+                    materials[a],
+                    materials[b],
+                    mu,
+                )
+            )
+        self.contact_impulses = np.zeros((len(contacts), 3))
+        if contacts:
+            register("material", self, "contact_impulses")
+            config.append(("contacts", contacts))
 
         self.liquid = w = deepcopy(liquid)
         tank = None
@@ -169,11 +197,15 @@ class Continuum:
         # The fluid solve may have accelerated both the robot and free bodies.
         displacement[:] = velocity * dt
         predicted = [next(s) for s in stages]
+        for pair in self.pairs:
+            pair.prepare(groups, predicted)
         loads = np.zeros_like(self.stitch_impulses)
         for _ in range(iterations):
             before = velocity * dt
             displacement[:] = before
             project_materials(stages, predicted, self.seams, loads, dt)
+            for pair in self.pairs:
+                pair.solve(predicted)
             velocity += (displacement - before) / dt
             yield None
         for stage, group in zip(stages, groups, strict=True):
@@ -181,6 +213,8 @@ class Continuum:
                 raise RuntimeError("Mismatched material iteration count")
             group.publish(dt)
         self.stitch_impulses[:] = loads / dt
+        for i, pair in enumerate(self.pairs):
+            self.contact_impulses[i] = pair.impulse(dt)
 
 
 class _Contacts:
@@ -242,3 +276,52 @@ class _Contacts:
     def publish(self, dt):
         for rows, used, _, _, load in self.rows:
             load[:] = -rows.multiplier[:used].sum(axis=0) / dt
+
+
+def _features(model, offset):
+    faces = model.faces if isinstance(model, Sheet) else model.surface[0]
+    edges = np.unique(np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0)
+    ids, sizes = _self_contact.primitives(len(model.x), edges, faces)
+    # Interior tetrahedral vertices cannot make surface contact.
+    keep = np.ones(len(ids), bool)
+    keep[: len(model.x)] = False
+    keep[np.unique(faces)] = True
+    return ids[keep] + offset, sizes[keep]
+
+
+class _Pair:
+    """Reuse the sheet solver with disjoint feature sets and a shared scratch array."""
+
+    def __init__(self, a, b, first, second, mu):
+        self.a, self.b, self.mu = a, b, mu
+        self.split = len(first.x)
+        left, u = _features(first, 0)
+        right, v = _features(second, self.split)
+        self.features = (np.vstack((left, right)), np.r_[u, v])
+        self.boundary = len(left)
+        self.h = max(
+            1e-10, sum(m.material.thickness / 2 for m in (first, second) if isinstance(m, Sheet))
+        )
+
+    def prepare(self, groups, predicted):
+        self.initial = np.vstack((groups[self.a].initial, groups[self.b].initial))
+        x, w = predicted[self.a]
+        y, u = predicted[self.b]
+        self.x = np.vstack((x, y))
+        self.w = np.r_[w, u]
+        # Stop the sweep just short of zero distance to retain its normal.
+        self.rows = _self_contact.contacts(
+            self.initial, self.x, *self.features, self.h, self.boundary
+        )
+
+    def solve(self, predicted):
+        if not len(self.rows[0]):
+            return
+        x, y = predicted[self.a][0], predicted[self.b][0]
+        self.x[: self.split], self.x[self.split :] = x, y
+        _self_contact.project(self.initial, self.x, self.w, self.h, self.mu, *self.rows)
+        x[:], y[:] = self.x[: self.split], self.x[self.split :]
+
+    def impulse(self, dt):
+        ids, weights, _, multipliers = self.rows
+        return ((ids < self.split) * weights).sum(1) @ multipliers / dt
