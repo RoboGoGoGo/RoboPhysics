@@ -219,3 +219,46 @@ def parallel_fracture(check):
             ("material.pad.node_impulses", batch.node_impulses, 1e-9),
         ]:
             check.error(f"{size}_{key}", tensor.cpu().numpy() - ref[key], tol)
+
+
+def parallel_press(check):
+    """Compare light and heavy presses, including lanes in a partial warp."""
+    import torch
+
+    from robophysics.contact import Sphere
+    from robophysics.cuda_mixed import CudaMixed
+
+    pad = _block()
+    pad.pinned[:] = pad.x[:, 2] == 0
+    world = World(
+        dt=DT,
+        arm=sliders([0], [[0, 0, 1]], [0.1], 0),
+        q=[0.045],
+        v=[0.0],
+        spheres=[Sphere(1, (0.005, 0.003, 0), 0.005)],
+        materials={"pad": pad},
+        iterations=8,
+    )
+    size, steps = 65, 8 if check.quick else 64
+    batch = CudaMixed(world, size)
+    batch.capture()
+    loads = [-1.0, -4.0]
+    for lane, force in enumerate(loads):
+        batch.effort[lane::2] = force
+    for _ in range(steps):
+        batch.step(check=False)
+    check.details.update(
+        steps=steps, device=torch.cuda.get_device_name(), lanes=size, loads_N=loads
+    )
+    check.error("invalid", batch.invalid.cpu().numpy(), 0)
+    for lane, force in enumerate(loads):
+        world.reset()
+        ref = world.step({"arm.effort": [force]}, steps=steps)
+        check.error(f"{lane}_no_load", int(ref["material.pad.probe_impulses"][0, 2] <= 0), 0)
+        for key, tensor, tol in [
+            ("arm.q", batch.q, 1e-9),
+            ("arm.v", batch.v_joint, 1e-7),
+            ("material.pad.velocity", batch.v, 1e-7),
+            ("material.pad.probe_impulses", batch.probe_impulses, 1e-9),
+        ]:
+            check.error(f"{lane}_{key}", tensor[lane::2].cpu().numpy() - ref[key], tol)

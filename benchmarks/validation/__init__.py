@@ -32,7 +32,7 @@ GROUPS = {
         systems.shear_wave,
     ),
     "mixed": (mixed.surface_impact, mixed.press, mixed.tools, mixed.adaptive, mixed.fracture),
-    "mixed-cuda": (mixed.parallel_fracture,),
+    "mixed-cuda": (mixed.parallel_fracture, mixed.parallel_press),
     "measurements": (systems.heater_data, systems.rubber_data, systems.column_data),
     "mujoco": (engines.mujoco_arm, engines.mujoco_rolling),
     "pybullet": (engines.pybullet_arm, engines.pybullet_rolling),

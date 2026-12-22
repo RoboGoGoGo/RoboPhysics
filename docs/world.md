@@ -280,7 +280,8 @@ as the flow evolves. Ordinary `step()` always uses that fixed step. Both APIs en
 This path supports one scalar CPU world with a fixed particle count.
 `WorldBatch` rejects scenes with deformable surfaces or particle liquid.
 A [bonded network](#bonded-materials) can share the scalar world with both.
-For one network and one soft solid, use [CudaMixed](cuda.md#particles-and-soft-solids-on-cuda)
+For one soft solid in contact with a fixed-base robot with spherical tools,
+a network or both, use [CudaMixed](cuda.md#particles-and-soft-solids-on-cuda)
 to run independent lanes on the GPU.
 Robot probes and free bodies can touch water and deformable surfaces in
 the same step. Fixed shapes support deformable objects but do not form

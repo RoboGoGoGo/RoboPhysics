@@ -9,7 +9,8 @@ Run the benchmark commands from a [source checkout](../CONTRIBUTING.md#local-set
 ## Particles and soft solids on CUDA
 
 Use `CudaMixed` to copy a scalar world containing one tetrahedral solid
-and one bonded network into independent GPU lanes. In this example two
+with spherical robot probes, a bonded network or both into independent GPU
+lanes. In this example two
 particles press on the block while being pulled apart. The last half of
 the batch gets a larger pull.
 
@@ -47,11 +48,41 @@ records the impulse on each particle from contact with the solid.
 Update inputs in place after capture. A failed lane keeps its last
 valid state and sets `batch.invalid`. The other lanes continue.
 
+To compare how two loads compress the same block, mount a spherical tool
+on a vertical slide. The probe starts just touching the top face. Reuse
+the block above and optionally pass `material=nodes` to include particles.
+
+```python
+from robophysics.contact import Sphere
+from robophysics.experiments import sliders
+
+press = World(
+    dt=0.0001, arm=sliders([0], [[0, 0, 1]], [0.1], 0),
+    q=[0.045], v=[0.0], spheres=[Sphere(1, (0.005, 0.003, 0), 0.005)],
+    materials={"pad": block}, iterations=8,
+)
+batch = CudaMixed(press, 128)
+batch.capture()
+batch.effort[:64] = -1.0
+batch.effort[64:] = -4.0
+for _ in range(64):
+    batch.step()
+print(batch.q[[0, 64]], batch.probe_impulses[[0, 64], 0] / press.dt)
+```
+
+`batch.q`, `batch.v_joint` and `batch.effort` have one column per joint.
+`batch.probe_impulses` records the impulse from the solid on each probe
+in world coordinates. Dividing by the step duration gives the average
+contact force over the last step. Each contact updates the joint motion
+seen by the next contact, including the torque from friction.
+
 Each lane uses the scalar order for friction and normal projections.
-The candidate arrays scale with lanes × particles × surface triangles.
-Use small meshes and check memory before increasing the batch size.
-This path accepts gravity and an iteration count. It excludes robots,
-floors, sheets, water, fixtures and extra machine components. The
+Candidate storage grows with lanes × (particles + probes) × surface
+triangles. Each probe candidate also stores matrices proportional to the
+joint count. Use small meshes and check memory before increasing the batch size.
+The arm must have a fixed base and take joint efforts directly. This path
+excludes floors, sheets, water, free rigid bodies, fixtures, motors,
+tetrahedral fracture and extra machine components. The
 default precision is float64. Use `precision="float32"` after checking
 the effect of rounding near contact and fracture thresholds.
 

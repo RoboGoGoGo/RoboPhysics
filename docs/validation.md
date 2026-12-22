@@ -27,6 +27,9 @@ python -m benchmarks.validation --groups mixed-cuda --output build/mixed-cuda.js
 
 The [CPU report](validation-mixed.json) and [CUDA report](validation-mixed-cuda.json)
 record the software versions and the same simulator and benchmark source hash.
+The current `mixed-cuda` group also tests a robot pressing a soft pad
+under two loads. It checks joint position, speed, vertex velocities and
+probe impulses against scalar simulations in all 65 lanes.
 These numerical checks measure consistency and convergence. They do not
 establish accuracy against a physical robot.
 
