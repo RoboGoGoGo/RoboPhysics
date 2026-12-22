@@ -6,6 +6,55 @@ For robot control with sensors, use [shared tasks](tasks.md) or
 The specialized solvers below each support a different set of shapes and interactions.
 Run the benchmark commands from a [source checkout](../CONTRIBUTING.md#local-setup).
 
+## Particles and soft solids on CUDA
+
+Use `CudaMixed` to copy a scalar world containing one tetrahedral solid
+and one bonded network into independent GPU lanes. In this example two
+particles press on the block while being pulled apart. The last half of
+the batch gets a larger pull.
+
+```python
+from robophysics import World
+from robophysics.bonded import BondedMaterial
+from robophysics.cuda_mixed import CudaMixed
+from robophysics.elastic import Elastic, SoftBody
+
+block = SoftBody.block(
+    (0.04,) * 3, (2,) * 3, Elastic(700, 16000, 45000),
+    origin=(-0.02, -0.02, 0), split="alternating",
+)
+block.pinned[:] = block.x[:, 2] == 0
+nodes = BondedMaterial(
+    [(-0.006, 0.001, 0.045), (0.006, 0.001, 0.045)], [(0, 1)],
+    mass=0.01, radius=0.005, stiffness=100, damping=0.2,
+    contact_stiffness=500, contact_damping=1, break_strain=0.001,
+    particle_contacts=True,
+)
+world = World(dt=0.0001, materials={"pad": block}, material=nodes, iterations=8)
+batch = CudaMixed(world, 128)
+batch.capture()
+load = batch.nodes["material.force"]
+load[:, :, 2] = -1
+load[64:, 0, 0] = -20
+load[64:, 1, 0] = 20
+for _ in range(4):
+    batch.step()
+print(batch.nodes["material.intact"].sum().item())
+```
+
+`batch.x` and `batch.v` hold the solid vertices. `batch.node_impulses`
+records the impulse on each particle from contact with the solid.
+Update inputs in place after capture. A failed lane keeps its last
+valid state and sets `batch.invalid`. The other lanes continue.
+
+Each lane uses the scalar order for friction and normal projections.
+The candidate arrays scale with lanes × particles × surface triangles.
+Use small meshes and check memory before increasing the batch size.
+This path accepts gravity and an iteration count. It excludes robots,
+floors, sheets, water, fixtures and extra machine components. The
+default precision is float64. Use `precision="float32"` after checking
+the effect of rounding near contact and fracture thresholds.
+
 ## Batched rigid contact on CUDA
 
 Install the CUDA extra for `robophysics.cuda_rigid.CudaBoxes`. Each world

@@ -49,6 +49,9 @@ class CudaElastic(Batch):
             self.dissipated = self._repeat([body.dissipated])
             self._state.extend([self.relaxed_strain, self.dissipated])
 
+    def _couple(self, x, v):
+        return x, v, ()
+
     def _advance(self):
         F = _edges(self.x[:, self.cells]) @ self.inverse
         P, _, valid = _response(F, self.material, torch)
@@ -67,6 +70,7 @@ class CudaElastic(Batch):
             v = torch.cat((v[:, :, :2] * factor[:, :, None], (v[:, :, 2] + delta)[:, :, None]), 2)
         v = torch.where(self.pinned[:, :, None], (self.targets - self.x) / self.dt, v)
         x = torch.where(self.pinned[:, :, None], self.targets, self.x + self.dt * v)
+        x, v, extra_state = self._couple(x, v)
         next_F = _edges(x[:, self.cells]) @ self.inverse
         stress, energy, ok = _response(next_F, self.material, torch)
         ok = ok & torch.isfinite(energy) & torch.isfinite(stress).all((-2, -1))
@@ -76,4 +80,4 @@ class CudaElastic(Batch):
                 F, next_F, self.branches, self.relaxed_strain, self.eye, self.dt, torch
             )
             state.extend([history, self.dissipated + loss @ self.volume[:, :, 0]])
-        self._publish(~(valid & ok).all(1), *state)
+        self._publish(~(valid & ok).all(1), *state, *extra_state)
