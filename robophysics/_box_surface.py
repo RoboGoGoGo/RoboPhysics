@@ -60,11 +60,12 @@ def prepare_box(
     contacts = []
     for f in np.flatnonzero(~(above | below).any(axis=1)):
         local = (x[faces[f]] - center) @ rotation
-        for weights, point, n, gap in _patch(local, half):
-            contacts.append((f, weights, center + rotation @ point, rotation @ n, gap - offset))
+        for weights, _, n, gap in _patch(local, half):
+            contacts.append((f, weights, rotation @ n, gap - offset))
 
     rows = _allocate_rows(len(contacts), len(dq))
     used = 0
-    for f, weights, point, normal, gap in contacts:
+    for f, weights, normal, gap in contacts:
+        point = weights @ x[faces[f]]
         used = _add_row(rows, used, f, weights, normal, gap, jac(point), inv, w[faces[f]])
     return rows, used

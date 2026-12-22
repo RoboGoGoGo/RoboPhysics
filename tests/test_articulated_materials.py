@@ -67,6 +67,30 @@ class ArticulatedTests(unittest.TestCase):
             self.assertAlmostEqual(j[2], tool.mass * (state["fixture.0.v"] + 0.2))
             np.testing.assert_allclose(j, -cloth.mass @ state["material.s.velocity"], atol=1e-12)
 
+    def test_jet_backdrives_coupled_slider(self):
+        from robophysics.experiments import sliders
+        from robophysics.mechanisms import JointCoupling
+
+        # Reflect the second slider through a reversing transmission.
+        liquid = jet()
+        arm = sliders([0, 0], [Z, Z], [0.1, 0.05], gravity=0)
+        w = World(
+            dt=DT,
+            arm=arm,
+            spheres=[LinkBox(1, CENTER, HALF)],
+            liquid=liquid,
+            constraints=[JointCoupling(0, 1, -2)],
+            iterations=1,
+        )
+        state = w.step()
+        impulse = state["liquid.boundary_impulses"][0]
+        self.assertLess(impulse[2], 0)
+        expected = impulse[2] / (0.1 + 4 * 0.05)
+        np.testing.assert_allclose(state["arm.v"], [expected, -2 * expected], atol=1e-14, rtol=0)
+        np.testing.assert_allclose(
+            impulse, liquid.mass * (liquid.v[0] - state["liquid.velocity"][0]), atol=1e-14
+        )
+
     def test_water_drives_hinge(self):
         hinge = Fixture([Fixed(CENTER, half_extents=HALF)], [0.1], (0, 1, 0), (-1, 1), pivot=CENTER)
         w = World(Machine(fixtures=[hinge]), dt=DT, gravity=(0, 0, 0), liquid=jet())

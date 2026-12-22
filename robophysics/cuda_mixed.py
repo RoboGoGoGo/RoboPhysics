@@ -246,7 +246,8 @@ class CudaMixed(CudaElastic):
         robot_args = (None, None, None, None, None, 0, 0)
         if count:
             n = normal[:, :count]
-            lever = n * radius[:, :count]
+            # Match the lever of the barycentric impulse on the solid.
+            lever = delta[:, :count]
             jac = linear[:, :, None] - skew(torch, lever) @ angular[:, :, None]
             response = tree.inverse[:, None, None] @ jac.transpose(-1, -2)
             mobility = jac @ response

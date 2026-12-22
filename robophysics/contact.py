@@ -180,9 +180,7 @@ def _add_row(rows, used, f, weights, n, gap, J, inv, vertex_inverse):
 
 
 @njit(cache=True)
-def _prepare(
-    arm, origins, rotations, body, center, radius, pad_radius, inv, dq, x, predicted, faces, w
-):
+def _prepare(arm, origins, rotations, body, center, radius, inv, dq, x, predicted, faces, w):
     J = _surface_jacobian(arm, origins, rotations, body, center, center)
     target = center + J @ dq
     lo = np.minimum(center, target) - radius
@@ -216,7 +214,10 @@ def _prepare(
                 "Sphere center lies on the contact surface. Reduce timestep or fix initial pose"
             )
         n = delta / distance
-        point = center + pad_radius * n
+        # Use the barycentric material point on both sides. Applying
+        # friction at the sphere skin instead introduces a spurious torque
+        # whenever the contact gap or the sheet thickness is nonzero.
+        point = center + delta
         J = _surface_jacobian(arm, origins, rotations, body, center, point)
         used = _add_row(rows, used, f, weights, n, distance - radius, J, inv, w[ids])
     return rows, used
@@ -349,7 +350,6 @@ class _Constraints:
                     body,
                     center,
                     radius,
-                    sphere.radius,
                     self.inv,
                     self.dq,
                     initial,

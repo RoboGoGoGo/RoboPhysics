@@ -326,7 +326,7 @@ class _Contacts:
                 else:
                     rows, used = prepare_box(*frame, rotation, shape.half, offset, *surface)
             else:
-                rows, used = _prepare(*frame, shape.radius + offset, shape.radius, *surface)
+                rows, used = _prepare(*frame, shape.radius + offset, *surface)
             if twist is not None:
                 # Map both sides of the point constraint back to joint space.
                 jac = rows.jac[:used] @ twist
@@ -375,7 +375,6 @@ class _Contacts:
                     0,
                     center,
                     spec.radius + offset,
-                    spec.radius,
                     inv,
                     self.nodes.motion[i],
                     initial,

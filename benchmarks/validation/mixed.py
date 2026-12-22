@@ -12,6 +12,7 @@ from robophysics.fixture import Fixture
 from robophysics.functional import Machine
 from robophysics.link_geometry import LinkMesh, round_link
 from robophysics.liquid import Liquid
+from robophysics.rigid import Body
 from robophysics.scene import Fixed, StaticScene
 from robophysics.sheet import Material, Sheet
 from robophysics.world import World
@@ -56,6 +57,41 @@ def surface_impact(check):
             label + "_impulse_Ns",
             out["material.contact_impulses"][0] - [0, 0, a.mass.sum() * speed / 2],
             1e-11,
+        )
+
+
+def sliding_impact(check):
+    """An unpinned sheet and a sliding tool must exchange equal and opposite torques."""
+    for label, shape in [
+        ("sphere", {"radius": 0.005}),
+        ("box", {"half_extents": (0.01, 0.01, 0.005)}),
+    ]:
+        film = _sheet(0)
+        body = Body(0.1, [0, 0, 0.0055], friction=0.25, **shape)
+        body.velocity[:] = [0.3, 0, -0.2]
+        w = World(dt=DT, gravity=ZERO, bodies=[body], materials={"film": film}, iterations=40)
+        out = w.step()
+        impulse = out["material.film.body_impulses"][0]
+        momentum = body.mass * out["body.0.velocity"]
+        initial = body.mass * body.velocity
+        velocity = out["material.film.velocity"]
+        check.error(label + "_linear_Ns", momentum - initial + film.mass @ velocity, 1e-11)
+        angular = (
+            out["body.0.angular_momentum"]
+            + np.cross(out["body.0.position"], momentum)
+            + film.mass @ np.cross(out["material.film.position"], velocity)
+        )
+        check.error(label + "_angular_Nms", angular - np.cross(body.position, initial), 1e-11)
+        # Require real sliding contact even if a missing collision would conserve momentum.
+        expected = 0.2 / (1 / body.mass + 1 / film.mass.sum())
+        check.error(label + "_impulse_Ns", impulse - expected * np.array([-0.25, 0, 1]), 1e-9)
+        energy = (
+            momentum @ momentum / body.mass
+            + np.sum(out["body.0.angular_momentum"] ** 2 / body.inertia)
+            + film.mass @ (velocity**2).sum(1)
+        ) / 2
+        check.error(
+            label + "_kinetic_gain_J", max(energy - initial @ initial / (2 * body.mass), 0), 1e-12
         )
 
 

@@ -7,8 +7,11 @@
   ],
   "not_run": [
     "core",
+    "manipulation",
+    "manipulation-cuda",
     "mixed",
     "measurements",
+    "hardware",
     "mujoco",
     "pybullet",
     "cuda"
@@ -23,7 +26,7 @@
       "torch": "2.7.1+cu126",
       "triton": "3.3.1"
     },
-    "source_sha256": "9e99ce53b88682dce807f0afa3a612f3ba77d8d4b09cf00106089742c45e4ee6"
+    "source_sha256": "0cace56308750f5baabdf8502f28d7011916c00f64273caeb97869e99f24255a"
   },
   "cases": [
     {
@@ -35,9 +38,9 @@
         "precision": "float64",
         "graph_capture": true,
         "rates": {
-          "32": 25669.17650555296,
-          "256": 90768.98226307736,
-          "1024": 126978.52301150931
+          "32": 26161.868954909747,
+          "256": 94542.35993624243,
+          "1024": 126990.67957369557
         }
       },
       "status": "pass",
@@ -49,7 +52,7 @@
           "status": "pass"
         },
         "32_material.position": {
-          "peak": 5.065392549852277e-16,
+          "peak": 5.273559366969494e-16,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
@@ -67,19 +70,19 @@
           "status": "pass"
         },
         "32_material.pad.position": {
-          "peak": 1.4190038033490282e-15,
+          "peak": 1.4779844015322396e-15,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
         },
         "32_material.pad.velocity": {
-          "peak": 4.4275694222051243e-13,
+          "peak": 3.8136160895874127e-13,
           "limit": 1e-07,
           "diagnostic": false,
           "status": "pass"
         },
         "32_material.pad.node_impulses": {
-          "peak": 2.9453707268284335e-16,
+          "peak": 6.498436771334992e-17,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
@@ -91,7 +94,7 @@
           "status": "pass"
         },
         "256_material.position": {
-          "peak": 4.996003610813204e-16,
+          "peak": 5.273559366969494e-16,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
@@ -109,19 +112,19 @@
           "status": "pass"
         },
         "256_material.pad.position": {
-          "peak": 1.4190038033490282e-15,
+          "peak": 1.4779844015322396e-15,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
         },
         "256_material.pad.velocity": {
-          "peak": 4.429234756742062e-13,
+          "peak": 5.232481115058363e-13,
           "limit": 1e-07,
           "diagnostic": false,
           "status": "pass"
         },
         "256_material.pad.node_impulses": {
-          "peak": 4.448481513708025e-16,
+          "peak": 3.2485407593096927e-16,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
@@ -133,7 +136,7 @@
           "status": "pass"
         },
         "1024_material.position": {
-          "peak": 4.996003610813204e-16,
+          "peak": 5.273559366969494e-16,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
@@ -151,29 +154,240 @@
           "status": "pass"
         },
         "1024_material.pad.position": {
-          "peak": 1.4190038033490282e-15,
+          "peak": 1.4779844015322396e-15,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
         },
         "1024_material.pad.velocity": {
-          "peak": 4.429234756742062e-13,
+          "peak": 3.8141712010997253e-13,
           "limit": 1e-07,
           "diagnostic": false,
           "status": "pass"
         },
         "1024_material.pad.node_impulses": {
-          "peak": 4.448481513708025e-16,
+          "peak": 2.0777379382969086e-16,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
         }
       },
-      "elapsed_s": 3.363628
+      "elapsed_s": 2.230205
+    },
+    {
+      "group": "mixed-cuda",
+      "name": "parallel_press",
+      "details": {
+        "steps": 64,
+        "device": "NVIDIA RTX A6000",
+        "lanes": 65,
+        "loads_N": [
+          -1.0,
+          -4.0
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_no_load": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_arm.q": {
+          "peak": 1.0408340855860843e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_arm.v": {
+          "peak": 6.446232436729815e-15,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_material.pad.velocity": {
+          "peak": 3.8718897879541636e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_material.pad.probe_impulses": {
+          "peak": 7.885910620255426e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_no_load": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_arm.q": {
+          "peak": 6.938893903907228e-18,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_arm.v": {
+          "peak": 1.765254609153999e-14,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_material.pad.velocity": {
+          "peak": 7.140121827120538e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_material.pad.probe_impulses": {
+          "peak": 6.316561856900549e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.241421
+    },
+    {
+      "group": "mixed-cuda",
+      "name": "parallel_fragments",
+      "details": {
+        "device": "NVIDIA RTX A6000",
+        "steps": 32,
+        "lanes": 16,
+        "precision": "float64",
+        "graph_capture": true,
+        "cases": [
+          {
+            "tetrahedra": 48,
+            "world_steps_per_s": 3332.174555825848,
+            "peak_allocated_bytes": 21219840,
+            "fragment_capacity": 768,
+            "final_max_candidates": 211
+          },
+          {
+            "tetrahedra": 216,
+            "world_steps_per_s": 1603.1571526813418,
+            "peak_allocated_bytes": 67225088,
+            "fragment_capacity": 3456,
+            "final_max_candidates": 501
+          },
+          {
+            "tetrahedra": 768,
+            "world_steps_per_s": 871.4849531155822,
+            "peak_allocated_bytes": 214375936,
+            "fragment_capacity": 12288,
+            "final_max_candidates": 687
+          }
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "48_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "48_rest_m": {
+          "peak": 5.0220278374661155e-21,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "48_momentum_N_s": {
+          "peak": 1.951563910473908e-18,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "48_damage": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "48_overlap_m": {
+          "peak": 1.2441877389468559e-11,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_rest_m": {
+          "peak": 1.5967947624286198e-19,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_momentum_N_s": {
+          "peak": 4.038653092508504e-18,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_damage": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_overlap_m": {
+          "peak": 1.535993554568904e-13,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_rest_m": {
+          "peak": 2.3986318344147645e-19,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_momentum_N_s": {
+          "peak": 4.404571325722362e-18,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_damage": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_overlap_m": {
+          "peak": 3.8340511321344195e-13,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 1.460055
     }
   ],
   "counts": {
-    "pass": 1,
+    "pass": 3,
     "warning": 0,
     "fail": 0
   },

@@ -69,6 +69,7 @@ def prepare_mesh(
         triangles[i, : len(ids)] = ids
         bary = np.zeros(3)
         bary[: len(ids)] = abs(coeff[soft])
-        gap = normal @ (bary @ x[triangles[i]] - point) - offset
-        used = _add_row(rows, used, i, bary, normal, gap, jac(point), inv, w[triangles[i]])
+        material_point = bary @ x[triangles[i]]
+        gap = normal @ (material_point - point) - offset
+        used = _add_row(rows, used, i, bary, normal, gap, jac(material_point), inv, w[triangles[i]])
     return rows, used, triangles

@@ -7,8 +7,11 @@
     "mixed"
   ],
   "not_run": [
+    "manipulation",
+    "manipulation-cuda",
     "mixed-cuda",
     "measurements",
+    "hardware",
     "mujoco",
     "pybullet",
     "cuda"
@@ -22,7 +25,7 @@
       "scipy": "1.15.3",
       "mujoco": "3.17.0"
     },
-    "source_sha256": "9e99ce53b88682dce807f0afa3a612f3ba77d8d4b09cf00106089742c45e4ee6"
+    "source_sha256": "0cace56308750f5baabdf8502f28d7011916c00f64273caeb97869e99f24255a"
   },
   "cases": [
     {
@@ -61,7 +64,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.333318
+      "elapsed_s": 0.242177
     },
     {
       "group": "core",
@@ -97,7 +100,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.017677
+      "elapsed_s": 0.038529
     },
     {
       "group": "core",
@@ -136,7 +139,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.000718
+      "elapsed_s": 0.000559
     },
     {
       "group": "core",
@@ -184,7 +187,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.236758
+      "elapsed_s": 0.400692
     },
     {
       "group": "core",
@@ -221,7 +224,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.029699
+      "elapsed_s": 0.030182
     },
     {
       "group": "core",
@@ -252,7 +255,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 1.010816
+      "elapsed_s": 1.264487
     },
     {
       "group": "core",
@@ -283,7 +286,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.294912
+      "elapsed_s": 0.286817
     },
     {
       "group": "core",
@@ -319,7 +322,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 9.444569
+      "elapsed_s": 9.586513
     },
     {
       "group": "core",
@@ -343,7 +346,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.009871
+      "elapsed_s": 0.010258
     },
     {
       "group": "core",
@@ -433,7 +436,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.21981
+      "elapsed_s": 0.220527
     },
     {
       "group": "core",
@@ -470,7 +473,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.558577
+      "elapsed_s": 0.58978
     },
     {
       "group": "core",
@@ -499,7 +502,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.00027
+      "elapsed_s": 0.000292
     },
     {
       "group": "core",
@@ -544,7 +547,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.006924
+      "elapsed_s": 0.006857
     },
     {
       "group": "core",
@@ -587,7 +590,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 26.458728
+      "elapsed_s": 24.609043
     },
     {
       "group": "core",
@@ -597,8 +600,8 @@
         "side": 16,
         "timed_steps": 100,
         "warmup": 5,
-        "million_cells_s": 8.957531613708783,
-        "ms_step": 0.4572688299231231,
+        "million_cells_s": 15.58097225453465,
+        "ms_step": 0.26288475026376545,
         "mass_relative_error": 6.439293542825908e-15,
         "max_velocity_error_m_s": 0.00021292977440715358
       },
@@ -617,7 +620,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.052479
+      "elapsed_s": 0.034551
     },
     {
       "group": "mixed",
@@ -650,7 +653,64 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 1.725016
+      "elapsed_s": 0.030734
+    },
+    {
+      "group": "mixed",
+      "name": "sliding_impact",
+      "details": {},
+      "status": "pass",
+      "metrics": {
+        "sphere_linear_Ns": {
+          "peak": 1.1904539853890839e-15,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "sphere_angular_Nms": {
+          "peak": 1.1861417797484405e-16,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "sphere_impulse_Ns": {
+          "peak": 1.3227266504323154e-17,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "sphere_kinetic_gain_J": {
+          "peak": 0.0,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "box_linear_Ns": {
+          "peak": 1.3517179891475615e-14,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "box_angular_Nms": {
+          "peak": 5.0388621226915564e-14,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "box_impulse_Ns": {
+          "peak": 3.6395863677998014e-13,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "box_kinetic_gain_J": {
+          "peak": 0.0,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.038645
     },
     {
       "group": "mixed",
@@ -700,7 +760,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 4.998224
+      "elapsed_s": 4.443357
     },
     {
       "group": "mixed",
@@ -749,7 +809,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.015123
+      "elapsed_s": 0.014178
     },
     {
       "group": "mixed",
@@ -782,14 +842,14 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.001182
+      "elapsed_s": 0.001136
     },
     {
       "group": "mixed",
       "name": "fracture",
       "details": {
         "steps": 64,
-        "steps_per_s": 40.576400834311656,
+        "steps_per_s": 1248.7469848371736,
         "loss_J": [
           7.910579543847842e-08
         ]
@@ -815,11 +875,11 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 1.59552
+      "elapsed_s": 0.067865
     }
   ],
   "counts": {
-    "pass": 20,
+    "pass": 21,
     "warning": 0,
     "fail": 0
   },

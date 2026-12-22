@@ -53,6 +53,21 @@ class MeshSurface(unittest.TestCase):
         )
         np.testing.assert_allclose(film.mass @ out["material.s.velocity"], -j, atol=1e-12)
 
+    def test_sliding_mesh_conserves_angular_momentum(self):
+        film = sheet()
+        body = Body.from_solid(0.1, [0.005, 0, 0.0005], Solid(tip()), friction=0.2)
+        body.velocity[:] = [0.25, 0, -0.2]
+        w = World(dt=DT, gravity=ZERO, bodies=[body], materials={"s": film})
+        out = w.step()
+        self.assertLess(out["material.s.body_impulses"][0, 0], -1e-6)
+        angular = out["body.0.angular_momentum"] + np.cross(
+            out["body.0.position"], body.mass * out["body.0.velocity"]
+        )
+        angular += film.mass @ np.cross(out["material.s.position"], out["material.s.velocity"])
+        np.testing.assert_allclose(
+            angular, np.cross(body.position, body.mass * body.velocity), atol=1e-12, rtol=0
+        )
+
     def test_static_triangle_supports_block_from_either_winding(self):
         for face in [[0, 1, 2], [2, 1, 0]]:
             support = TriangleMesh([[-0.2, -0.2, 0], [0.2, -0.2, 0], [0, 0.2, 0]], [face])

@@ -237,6 +237,16 @@ at the corresponding point on the tool, including the moment arm. A sheet
 needs clearance for half its thickness on either side. Start surfaces
 without interpenetration.
 
+### Friction and angular momentum
+
+A dry contact transfers an impulse to the vertices of a sheet or soft
+solid according to their barycentric weights. The rigid body receives the
+opposite impulse at the same weighted point. This matters for sliding
+contact. A sheet carries momentum on its middle surface, and applying
+friction half a thickness away would introduce an artificial torque.
+Thickness still sets the contact gap. The solver evaluates both moment
+arms at the start of the step. Refine the timestep for fast rotations.
+
 ### Moving machinery and water
 
 A slide or hinge in `Machine(fixtures=[...])` can now press a soft

@@ -67,6 +67,13 @@ python -m benchmarks.validation --groups mixed-cuda --output build/mixed-cuda.js
 
 The [CPU report](validation-mixed.json) and [CUDA report](validation-mixed-cuda.json)
 record the software versions and the same simulator and benchmark source hash.
+The CPU group now includes a sliding sphere and box on a free sheet.
+Both enter at 0.3 m/s horizontally and 0.2 m/s downward. The check compares
+the sliding impulse with the inelastic collision prediction and measures
+linear and angular momentum about a fixed origin. It also checks for
+kinetic energy gain. In the 0.1 ms step, peak angular momentum error fell
+from 5.77 × 10⁻⁷ to 5.04 × 10⁻¹⁴ N m s after aligning the friction forces.
+
 The current `mixed-cuda` group also tests a robot pressing a soft pad
 under two loads. It checks joint position, speed, vertex velocities and
 probe impulses against scalar simulations in all 65 lanes.
@@ -80,11 +87,11 @@ establish accuracy against a physical robot.
 | Water jet | Match the vertical momentum gained by a sliding box, mesh tool or fixture to the loss in water | Peak imbalance below 1.1 × 10⁻²⁰ N s |
 | Adaptive step | Trigger the acoustic limit and compare with two half steps | Identical final particle position and velocity |
 | Bond fracture on a soft solid | Pull two particles apart, then maintain contact with the pad | The bond broke and the pad carried a positive load |
-| CUDA parity | Compare terminal fields in every lane after 64 steps | Peak pad velocity error below 4.5 × 10⁻¹³ m/s |
+| CUDA fracture parity | Compare terminal fields in every lane after 64 steps | Peak pad velocity error below 5.3 × 10⁻¹³ m/s |
 
 The fracture run has two particles, one bond and a 27-vertex pad with
 eight contact iterations per step. With float64 and CUDA graph capture,
-the RTX A6000 advanced approximately 25,700, 90,800 and 127,000 aggregate
+the RTX A6000 advanced approximately 26,200, 94,500 and 127,000 aggregate
 world-steps/s at 32, 256 and 1,024 lanes. The timer includes force
 changes and synchronization. It excludes construction, graph capture and
 copying the final fields to the host. The scalar and CUDA runs use different
