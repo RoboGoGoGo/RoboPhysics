@@ -1108,7 +1108,7 @@ reaction impulse on the tool.
 | [`Cable`](docs/deformable-materials.md#elastic-cables) | Compliant line segments with bending and stretch | Driven pins, payloads, guide contact and support tension. |
 | [`Grains`](docs/grains.md) | Compliant sphere contacts with friction and spin | Dry grains of different sizes, translating tools and measured reaction impulses. |
 | [`BondedMaterial`](docs/world.md#bonded-materials) | A network of nodes and bonds. Yield changes the rest length and tensile fracture permanently breaks a bond. | Optional particle contact, spherical probes, floor, soft surfaces and water. |
-| `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | [Articulated pads and moving planes](docs/deformable-materials.md#robot-and-platen-contact), pins and floor contact. Optional [tetrahedral fracture](docs/deformable-materials.md#tetrahedral-fracture) on CPU. |
+| `SoftBody` | Tetrahedral elements with neo-Hookean, Gent or Blatz–Ko elasticity | [Articulated pads and moving planes](docs/deformable-materials.md#robot-and-platen-contact), pins and floor contact. Optional [tetrahedral fracture](docs/deformable-materials.md#tetrahedral-fracture) on CPU and CUDA. |
 | [`Maxwell`](docs/deformable-materials.md#stress-relaxation-and-material-loss) | Time-dependent branches on a `SoftBody` | Stress relaxation, creep and dissipated energy on CPU or CUDA. |
 | `Sheet` | Triangle mesh with stretch and bending constraints | Cloth, permanent folds, layer friction and robot contact. No tearing. |
 | `Current` | Prescribed velocity, drag and buoyancy | Loads on a sheet in moving air or water. |

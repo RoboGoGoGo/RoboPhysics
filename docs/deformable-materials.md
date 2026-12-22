@@ -37,7 +37,7 @@ tools. Permanent crushing is outside this elastic model.
 
 ### Tetrahedral fracture
 
-On CPU, call `with_fracture(tensile_strength)` to create a separate
+Call `with_fracture(tensile_strength)` to create a separate
 breakable body. The strength in Pa can be a scalar or one value per
 internal face. The example pulls the two ends of a small specimen apart.
 
@@ -69,6 +69,13 @@ reaches the strength, the interface releases permanently. The next step
 uses both exposed triangles for contact. The traction readout retains the
 failure value. Checkpoints preserve breaks and reset restores the initial
 connectivity. Disconnected fragments can collide again without friction.
+When opposing crack faces are nearly parallel and matching corners are
+within 0.01% of the shorter face's minimum edge length, an additional
+normal constraint prevents a corner from slipping through the gap between
+neighboring triangles. The constraint permits tangential motion and opening.
+
+For [GPU batches](cuda.md#tetrahedral-fracture-on-cuda), pass the same
+breakable body to `CudaElastic` or use it in a `CudaMixed` world.
 
 The 5 Pa threshold illustrates failure in a test specimen. Calibrate
 strength independently. Cracks follow existing faces and depend on mesh

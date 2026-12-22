@@ -94,6 +94,32 @@ class Interfaces:
                 break
         return labels
 
+    def _matching_corners(self, body, labels, parts):
+        """Keep a unilateral normal constraint at nearly coincident crack corners."""
+        detached = parts[self.cells[:, 0]] != parts[self.cells[:, 1]]
+        if not detached.any():
+            return None
+        # As the faces deform, a shared corner can move just beyond both
+        # adjacent triangle edges. Only use the original correspondence
+        # within a small fraction of the shortest current edge.
+        tri = body.x[body._boundary[0][self.pairs[detached]]]
+        edges = np.roll(tri, -1, axis=2) - tri
+        scale = np.linalg.norm(edges, axis=-1).min(axis=(1, 2))
+        axes = np.cross(edges[:, :, 0], edges[:, :, 1])
+        axes /= np.linalg.norm(axes, axis=-1, keepdims=True)
+        opposing = (axes[:, 0] * axes[:, 1]).sum(1) < -0.99
+        pairs = labels[self.links[detached]]
+        delta = body.x[pairs[:, :, 0]] - body.x[pairs[:, :, 1]]
+        near = np.linalg.norm(delta, axis=2) <= 1e-4 * scale[:, None]
+        face, corner = np.nonzero(near & opposing[:, None])
+        if not len(face):
+            return None
+        normals = axes[face, 1] - axes[face, 0]
+        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        nodes = pairs[face, corner].repeat(2, axis=1)
+        weights = np.tile([1.0, 0.0, -1.0, 0.0], (len(face), 1))
+        return nodes, weights, normals, np.zeros_like(normals)
+
     def _collisions(self, body, x, labels):
         if self.intact.all():
             return []
@@ -130,6 +156,9 @@ class Interfaces:
                 if len(row[0]):
                     rows.append(row)
             sets.append((lo, hi, features, sizes))
+        matched = self._matching_corners(body, labels, parts)
+        if matched is not None:
+            rows.append(matched)
         return rows
 
     def constraints(self, body):

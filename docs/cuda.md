@@ -82,7 +82,7 @@ triangles. Each probe candidate also stores matrices proportional to the
 joint count. Use small meshes and check memory before increasing the batch size.
 The arm must have a fixed base and take joint efforts directly. This path
 excludes floors, sheets, water, free rigid bodies, fixtures, motors,
-tetrahedral fracture and extra machine components. The
+and extra machine components. The
 default precision is float64. Use `precision="float32"` after checking
 the effect of rounding near contact and fracture thresholds.
 
@@ -266,3 +266,23 @@ pad open none did. Replaying after reset reproduced final heights within
 (259,584 ticks/s or 12,979 control steps/s across all lanes), including
 control upload and final height readback. Graph capture, warmup, sensor
 processing and rendering are outside this timing.
+
+## Tetrahedral fracture on CUDA
+
+Use [a breakable soft solid](deformable-materials.md#tetrahedral-fracture)
+with `CudaElastic` or `CudaMixed`. Each lane has its own damage history.
+`batch.fracture.intact` and `batch.fracture.traction` have one column per
+internal face. Traction is in Pa. A broken face retains the traction at
+failure. `batch.fracture.exposed()` selects the triangles of
+`batch.fracture.faces` available for contact on the next step.
+
+Graph capture preserves the initial state. Split corners share motion
+until the corresponding face fails. Conflicting targets on pinned copies
+invalidate the affected lane. Keep other lanes running with
+`batch.step(check=False)` and inspect `batch.invalid` before using results.
+Use float64 to check the sensitivity of failure timing to rounding.
+
+Run `python -m benchmarks.validation --groups mixed-cuda` to exercise
+fragment recontact alongside intact lanes. The test compares corresponding
+corners across a cut, checks momentum, and records peak allocated device
+memory and throughput. The crack path still depends on the mesh.

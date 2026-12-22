@@ -86,3 +86,28 @@ class TetrahedralFracture(unittest.TestCase):
             World(dt=DT, gravity=ZERO, materials={"part": specimen().with_fracture(10)}).restore(
                 saved
             )
+
+    def test_detached_block_corners_do_not_pass_through_each_other(self):
+        body = SoftBody.block((0.04,) * 3, (4, 3, 3), Elastic(700, 16000, 45000)).with_fracture(1e8)
+        side = np.sign(body.rest[body.cells, 0].mean(1) - 0.02)
+        cut = np.diff(side[body.fracture.cells], axis=1).ravel() != 0
+        a, b = body.fracture.links[cut].reshape(-1, 2).T
+        body.fracture.intact[cut] = 0
+        body.x[:, 0] += side.repeat(4) * 1.5e-6
+        body.v[:, 0] = -side.repeat(4) * 0.1
+        for _ in range(32):
+            body.step(1e-5, gravity=ZERO)
+            gap = (body.x[a, 0] - body.x[b, 0]) * side.repeat(4)[a]
+            self.assertGreaterEqual(gap.min(), -1e-8)
+        np.testing.assert_allclose(body.mass @ body.v, 0.0, atol=1e-10)
+
+    def test_broken_corners_do_not_resist_opening_or_sliding(self):
+        b = specimen().with_fracture(5)
+        b.fracture.intact[:] = 0
+        sign = np.repeat([1.0, -1.0], 4)
+        b.x[:, 2] += sign * 1e-7
+        b.v[:, 2] = sign * 0.1
+        b.v[:, 0] = sign * 0.02
+        initial = b.v.copy()
+        b.step(DT, gravity=ZERO)
+        np.testing.assert_allclose(b.v, initial, atol=1e-11)

@@ -58,6 +58,7 @@ class Interfaces:
         self.links = indices(f.links.reshape(-1, 2))
         self.vertices = indices(np.arange(len(body.x)))
         self.elements = indices(np.arange(len(body.cells)))
+        self.pair_faces = indices(f.pairs)
         self.fracture_faces = indices(faces[f.pairs[:, 0]])
         slot = np.full(len(faces), len(f.intact))
         slot[f.pairs] = np.arange(len(f.intact))[:, None]
@@ -80,6 +81,7 @@ class Interfaces:
         self.floor = indices(np.repeat(np.arange(len(body.x))[:, None], 4, axis=1))
         self.up = batch._tensor([0, 0, 1])
         self.coeff = batch._tensor([1, 0, 0, 0])
+        self.corner_weights = batch._tensor([1, 0, -1, 0])
 
     def failure(self, x, F, P):
         # Use the unrelaxed end-of-step stress, matching SoftBody._stages.
@@ -160,7 +162,8 @@ class Interfaces:
         left, right = i[selected.indices], j[selected.indices]
         tri = start[:, self.faces]
         a, b, c = tri.unbind(2)
-        inward = torch.linalg.cross(c - a, b - a) * exposed[..., None]
+        normals = torch.linalg.cross(b - a, c - a)
+        inward = -normals * exposed[..., None]
         corners = labels[:, self.faces].flatten(1)
         inward = torch.zeros_like(x).scatter_add_(
             1, corners[..., None].expand(-1, -1, 3), inward.repeat_interleave(3, 1)
@@ -192,6 +195,34 @@ class Interfaces:
         rows.append(
             _collision(
                 start, x, labels[lane, ids.flatten(1)].view_as(ids), valid, inverse, inward, True
+            )
+        )
+
+        # Apply the same near-coincident crack support as the CPU solver.
+        axes = _unit(normals[:, self.pair_faces])
+        axis = _unit(axes[:, :, 1] - axes[:, :, 0])
+        opposed = _dot(axes[:, :, 0], axes[:, :, 1]) < -0.99
+        detached = parts[:, self.cells[:, 0]] != parts[:, self.cells[:, 1]]
+        edges = tri.roll(1, 2) - tri
+        scale2 = _dot(edges, edges).amin(2)[:, self.pair_faces].amin(2)
+        a, b = self.links.unbind(1)
+        delta = start[:, a] - start[:, b]
+        valid = (opposed & detached).repeat_interleave(3, 1)
+        valid &= _dot(delta, delta) <= 1e-8 * scale2.repeat_interleave(3, 1)
+        axis = axis.repeat_interleave(3, 1)
+        ids = labels[:, self.links].repeat_interleave(2, 2)
+        coeff = self.corner_weights.expand_as(ids)
+        weighted = coeff * inverse[lane[..., None], ids]
+        rows.append(
+            Rows(
+                ids,
+                coeff,
+                weighted,
+                axis,
+                _dot(axis, delta),
+                _dot(coeff, weighted),
+                valid,
+                torch.zeros_like(delta[0, :, 0]),
             )
         )
 

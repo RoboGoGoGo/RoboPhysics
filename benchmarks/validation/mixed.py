@@ -262,3 +262,61 @@ def parallel_press(check):
             ("material.pad.probe_impulses", batch.probe_impulses, 1e-9),
         ]:
             check.error(f"{lane}_{key}", tensor[lane::2].cpu().numpy() - ref[key], tol)
+
+
+def parallel_fragments(check):
+    """Push two halves together while the neighboring lanes remain intact."""
+    import torch
+
+    from robophysics.cuda_elastic import CudaElastic
+
+    sizes = [(2, 2, 2)] if check.quick else [(2, 2, 2), (4, 3, 3)]
+    steps, lanes = (8, 4) if check.quick else (32, 16)
+    dt = 1e-5
+    check.details.update(
+        device=torch.cuda.get_device_name(),
+        steps=steps,
+        lanes=lanes,
+        precision="float64",
+        graph_capture=True,
+        cases=[],
+    )
+    for dims in sizes:
+        b = SoftBody.block((0.04,) * 3, dims, Elastic(700, 16000, 45000)).with_fracture(1e8)
+        side = np.sign(b.rest[b.cells, 0].mean(1) - 0.02)
+        cut = np.diff(side[b.fracture.cells], axis=1).ravel() != 0
+        count = len(b.cells)
+        torch.cuda.synchronize()
+        baseline = torch.cuda.memory_allocated()
+        torch.cuda.reset_peak_memory_stats()
+        batch = CudaElastic(b, lanes, dt, gravity=ZERO, precision="float64")
+        sign = torch.as_tensor(side.repeat(4), device=batch.device)
+        batch.fracture.intact[::2] = torch.as_tensor(~cut, device=batch.device)
+        batch.x[::2, :, 0] += sign * 1.5e-6
+        batch.v[::2, :, 0] = -sign * 0.1
+        batch.capture()
+        torch.cuda.synchronize()
+        start = perf_counter()
+        for _ in range(steps):
+            batch.step(check=False)
+        torch.cuda.synchronize()
+        elapsed = perf_counter() - start
+        peak = torch.cuda.max_memory_allocated() - baseline
+        check.details["cases"].append(
+            {
+                "tetrahedra": count,
+                "world_steps_per_s": lanes * steps / elapsed,
+                "peak_allocated_bytes": peak,
+            }
+        )
+        check.error(f"{count}_invalid", batch.invalid.cpu().numpy(), 0)
+        check.error(f"{count}_rest_m", batch.x[1::2].cpu().numpy() - b.x, 1e-12)
+        check.error(f"{count}_momentum_N_s", (batch.v * batch.mass).sum(1).cpu().numpy(), 1e-10)
+        check.error(f"{count}_damage", batch.fracture.intact[::2].cpu().numpy() - (~cut), 0)
+        # A moving contact patch can leave the original midplane. Measure
+        # relative separation between matching points on the two sides.
+        a, c = b.fracture.links[cut].reshape(-1, 2).T
+        position = batch.x[::2, :, 0].cpu().numpy()
+        gap = (position[:, a] - position[:, c]) * side.repeat(4)[a]
+        check.error(f"{count}_overlap_m", np.minimum(gap, 0.0), 1e-8)
+        del batch, sign
