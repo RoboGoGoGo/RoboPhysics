@@ -106,6 +106,8 @@ class CudaLiquid(Batch):
         self._low = axes <= 1
         self._high = axes >= torch.tensor(shape, device=device) - 2
 
+        self._remember()
+
     def _advance(self):
         dx, dt = self.dx, self.dt
         x, v, C, J = self._state

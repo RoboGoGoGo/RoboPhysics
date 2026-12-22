@@ -131,13 +131,13 @@ class CudaMixed(CudaElastic):
             2,
         )
         self.mu = self.mu.repeat_interleave(len(self.faces))
-        self.inv_mass = self._tensor(
-            np.r_[
-                np.where(body.pinned, 0.0, 1 / body.mass),
-                np.zeros(self.num_probes),
-                node_mass,
-            ]
-        )[self.indices]
+        self.probe_inverse = self._tensor(np.r_[np.zeros(self.num_probes), node_mass])
+        inputs = [self.targets, self.forces, self.pinned]
+        if self.robot is not None:
+            inputs.append(self.effort)
+        if self.network is not None:
+            inputs.append(self.nodes["material.force"])
+        self._remember(*inputs)
 
     def _bind_robot(self, world, surface):
         self.q, self.v_joint, self.effort = [
@@ -223,9 +223,10 @@ class CudaMixed(CudaElastic):
         coeff = torch.cat((bary, -torch.ones_like(dist[..., None])), -1)
         ids = self.indices.reshape(1, -1, 4).expand(self.worlds, -1, -1)
         if fracture is None:
-            weighted = coeff * self.inv_mass
+            # Pin masks can differ by lane and change after graph capture.
+            mobility = torch.where(self.pinned, 0.0, self.mass[:, 0].reciprocal())
         else:
-            # Keep the final column for the robot placeholder or particle.
+            mobility = fracture.inverse
             corners = fracture.labels[:, self.faces]
             ids = torch.cat(
                 (
@@ -234,13 +235,13 @@ class CudaMixed(CudaElastic):
                 ),
                 -1,
             ).flatten(1, 2)
-            weighted = torch.cat(
-                (
-                    coeff[..., :3] * fracture.inverse[:, self.faces][:, None],
-                    coeff[..., 3:] * self.inv_mass[..., 3:],
-                ),
-                -1,
-            )
+        weighted = torch.cat(
+            (
+                coeff[..., :3] * mobility[:, self.faces][:, None],
+                coeff[..., 3:] * self.probe_inverse[None, :, None, None],
+            ),
+            -1,
+        )
         inverse = _dot(weighted, coeff)
         robot_args = (None, None, None, None, None, 0, 0)
         if count:

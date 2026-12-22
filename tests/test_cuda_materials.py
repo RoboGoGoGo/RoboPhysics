@@ -107,6 +107,12 @@ class CudaMaterials(unittest.TestCase):
             group.step(check=False)
             self.assertEqual(group.invalid.tolist(), [False, True, True])
             np.testing.assert_array_equal(old[1:].cpu(), group.v[1:].cpu())
+            survivor = group.x[0].clone()
+            group.reset(group.invalid)
+            self.assertFalse(group.invalid.any())
+            np.testing.assert_array_equal(group.x[0].cpu(), survivor.cpu())
+            np.testing.assert_allclose(group.x[1].cpu(), points, atol=tol)
+            group.step()
 
     @unittest.skipUnless(find_spec("triton"), "requires Triton")
     def test_liquid_affine_residual(self):
@@ -169,6 +175,13 @@ class CudaMaterials(unittest.TestCase):
         with self.assertRaises(FloatingPointError):
             group.step()
         self.assertEqual(group.invalid.sum().item(), 2)
+        group.force[0] = float("nan")
+        group.torque[1] = float("nan")
+        survivor = group.position[-1].clone()
+        group.reset(group.invalid)
+        np.testing.assert_array_equal(group.position[-1].cpu(), survivor.cpu())
+        np.testing.assert_array_equal(group.impulse[:2].cpu(), 0.0)
+        group.step()
 
     @unittest.skipUnless(find_spec("triton"), "requires Triton")
     def test_free_sphere_impact_momentum(self):

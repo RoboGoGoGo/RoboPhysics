@@ -167,9 +167,29 @@ These batches advance separately. Use the CPU solvers for joint mechanisms
 and liquid interactions with other bodies. Update tensor contents in place.
 `capture()` records the fixed step on a CUDA graph without advancing.
 `step()` raises after freezing an invalid world while valid worlds continue.
-With `check=False`, inspect `invalid` before consuming outputs. Restore the
-affected rows and clear their flags before resuming. Floating-point atomic
-sums can vary in their last bits.
+With `check=False`, inspect `invalid` before consuming outputs. Floating-point
+atomic sums can vary in their last bits.
+
+### Restart selected CUDA worlds
+
+`CudaElastic`, `CudaMixed`, `CudaLiquid` and `CudaSpheres` all support
+`reset()` for the whole batch or `reset(indices)` for selected lanes.
+Use a list of integer indices or one Boolean per world. A Boolean mask
+on the GPU keeps the operation on the device.
+
+```python
+batch.step(check=False)
+failed = batch.invalid.clone()
+batch.reset(failed)
+```
+
+Save any failure diagnostics before resetting. The selected lanes return
+to the CPU template used at construction, including initial forces, pin
+targets, gravity, efforts, material history and damage. Changes you made
+after construction, even before capture, have to be reapplied to those
+lanes. Other trials keep their state. Reset writes in place, so the
+existing graph remains usable. A single copy of the initial state is
+shared by all lanes.
 
 ```sh
 OPENBLAS_NUM_THREADS=1 python -m benchmarks.cuda_materials

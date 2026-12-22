@@ -1,5 +1,6 @@
 """Shared CUDA graph and per-world failure handling for fixed-size batches."""
 
+import numpy as np
 import torch
 
 
@@ -33,6 +34,48 @@ class Batch:
     def _repeat(self, a):
         x = self._tensor(a)
         return x.unsqueeze(0).expand(self.worlds, *x.shape).clone()
+
+    def _remember(self, *inputs):
+        # Every lane starts from the same CPU template. Preserve a single
+        # row per field, including the persistent inputs used by graph replay.
+        fields = (*self._state, *self._diagnostics, self.gravity, *inputs, self.invalid)
+        self._initial = [(v, v[0].clone()) for v in fields]
+
+    @torch.no_grad()
+    def reset(self, indices=None):
+        """Restore all lanes, integer indices or a Boolean mask to their initial state."""
+        with torch.cuda.device(self.device):
+            mask = None
+            if indices is not None:
+                if isinstance(indices, torch.Tensor) and indices.dtype == torch.bool:
+                    if indices.shape != (self.worlds,):
+                        raise ValueError("Expected one Boolean per world")
+                    # The mask may be self.invalid. Keep the operation entirely
+                    # on device and independent of the number of selected lanes.
+                    mask = indices.to(self.device, copy=True)
+                else:
+                    if isinstance(indices, torch.Tensor):
+                        indices = indices.detach().cpu().numpy()
+                    ids = np.asarray(indices)
+                    if ids.dtype.kind == "b" and ids.shape == (self.worlds,):
+                        selected = ids
+                    elif (
+                        ids.ndim == 1
+                        and ids.dtype.kind in "iu"
+                        and (ids >= 0).all()
+                        and (ids < self.worlds).all()
+                    ):
+                        selected = np.zeros(self.worlds, dtype=bool)
+                        selected[ids] = True
+                    else:
+                        raise ValueError("Expected valid world indices or a Boolean mask")
+                    mask = torch.tensor(selected.copy(), device=self.device)
+            for field, initial in self._initial:
+                if mask is None:
+                    field.copy_(initial)
+                else:
+                    use = mask.view((-1,) + (1,) * (field.ndim - 1))
+                    torch.where(use, initial, field, out=field)
 
     def _publish(self, bad, *next_state):
         for result in next_state:

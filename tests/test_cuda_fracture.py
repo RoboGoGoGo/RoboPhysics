@@ -204,3 +204,26 @@ class CudaFracture(unittest.TestCase):
             self.assertTrue(torch.equal(old, actual[1]))
         self.assertLess(float(batch.v[0, 0, 2]), 0.0)
         self.assertTrue(torch.equal(batch.x[0], batch.x[2]))
+
+    def test_reset_restores_damage_and_contacts_in_place(self):
+        import torch
+
+        from robophysics.cuda_elastic import CudaElastic
+
+        body = specimen().with_fracture(5)
+        body.v[:, 2] = np.sign(body.x[:, 2]) * 0.1
+        batch = CudaElastic(body, 3, DT, gravity=ZERO, precision="float64")
+        batch.capture()
+        batch.step()
+        expected = batch.x[0].clone()
+        batch.step()
+        active = batch.x[1].clone()
+        batch.forces[0] = torch.nan
+        batch.reset([0, 2])
+        self.assertEqual(batch.fracture.intact[:, 0].tolist(), [1.0, 0.0, 1.0])
+        self.assertEqual(float(batch.fracture.traction[0, 0]), 0.0)
+        self.assertEqual(batch.fracture.candidate_count[0].item(), 0)
+        self.assertTrue(torch.equal(active, batch.x[1]))
+        batch.step()
+        self.assertTrue(torch.equal(expected, batch.x[0]))
+        self.assertEqual(batch.fracture.intact[:, 0].tolist(), [0.0, 0.0, 0.0])

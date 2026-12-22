@@ -69,6 +69,7 @@ class CudaElastic(Batch):
             self.fracture = Interfaces(self, body, fragment_capacity)
             self._state.extend([self.fracture.intact, self.fracture.traction])
             self._diagnostics.append(self.fracture.candidate_count)
+        self._remember(self.targets, self.forces, self.pinned)
 
     def _couple(self, x, v, fracture):
         if fracture is not None:

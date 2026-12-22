@@ -157,3 +157,60 @@ class MixedBatchTests(unittest.TestCase):
         self.assertLess(float(batch.v_joint[0, 0]), 1.0)
         self.assertEqual(batch.invalid.tolist(), [False, True, False])
         self.assertEqual(float(batch.q[1, 0]), 0.0)
+
+    def test_selective_reset_and_live_pin_masks(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("requires torch")
+        if not torch.cuda.is_available():
+            self.skipTest("requires CUDA")
+        from robophysics.contact import Sphere
+        from robophysics.cuda_mixed import CudaMixed
+        from robophysics.experiments import sliders
+
+        pad = block()
+
+        def world(pad):
+            return World(
+                dt=0.0001,
+                arm=sliders([0], [[0, 0, 1]], [0.1], 0),
+                q=[0.045],
+                v=[-0.2],
+                spheres=[Sphere(1, (0.006, 0.004, 0), 0.005)],
+                materials={"pad": pad},
+                material=grains([[-0.015, 0, 0.045]]),
+            )
+
+        batch = CudaMixed(world(pad), 4)
+        batch.capture()
+        batch.pinned[1] = True
+        batch.effort[2] = torch.nan
+        batch.nodes["material.force"][2] = torch.nan
+        batch.gravity[2] = 0.0
+        batch.step(check=False)
+        self.assertEqual(batch.invalid.tolist(), [False, False, True, False])
+        pad.pinned[:] = True
+        expected = world(pad).step()
+        np.testing.assert_allclose(batch.v_joint[1].cpu(), expected["arm.v"], atol=1e-10)
+        np.testing.assert_allclose(batch.v[1].cpu(), 0.0, atol=1e-10)
+        self.assertGreater(float(batch.v[0].abs().max()), 0.0)
+        survivor = batch.q[0].clone()
+        batch.reset(batch.invalid)
+        self.assertFalse(batch.invalid.any())
+        self.assertTrue(torch.equal(batch.q[0], survivor))
+        batch.step()
+        self.assertTrue(torch.equal(batch.q[2], survivor))
+        self.assertTrue(batch.pinned[1].all())
+        self.assertFalse(torch.equal(batch.q[2], batch.q[0]))
+        batch.reset([0, 1, 3])
+        self.assertFalse(batch.pinned.any())
+        self.assertTrue(torch.equal(batch.q[2], survivor))
+        before = batch.q.clone()
+        for bad in ([-1], [4], [True], [[1]], [0.5]):
+            with self.assertRaises(ValueError):
+                batch.reset(bad)
+            self.assertTrue(torch.equal(before, batch.q))
+        batch.reset()
+        batch.step()
+        self.assertTrue(torch.equal(batch.q, survivor.expand_as(batch.q)))

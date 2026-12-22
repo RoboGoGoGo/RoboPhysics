@@ -140,6 +140,8 @@ class CudaSpheres(Batch):
             self.impulse,
         ]
 
+        self._remember(self.force, self.torque)
+
     def _advance(self):
         dt = self.dt
         i, j = self._i, self._j
