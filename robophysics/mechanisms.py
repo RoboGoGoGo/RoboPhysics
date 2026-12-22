@@ -110,6 +110,21 @@ class DistanceClosure(PointClosure):
             raise ValueError("Expected a positive rod length")
 
 
+def project_constraints(xp, inverse, velocity, equations):
+    """Project free velocity and subsequent impulse response onto the same closures.
+
+    Each rank-one update removes motion along one constraint in the mass
+    metric. Later rows see only the motion left by earlier rows. A redundant
+    equation has zero response and is checked against the final velocity.
+    """
+    for row, target in equations:
+        response = (inverse @ row[..., None])[..., 0]
+        k = (row * response).sum(-1)
+        direction = response / xp.where(k > 1e-14, k, np.inf)[..., None]
+        velocity += direction * (target - (row * velocity).sum(-1))[..., None]
+        inverse -= direction[..., :, None] * response[..., None, :]
+
+
 def mounted_arm(arm, frame):
     """Recenter the ZYX chain at the current frame, with zero local angles."""
     rotation = arm.rotation.copy()

@@ -15,7 +15,7 @@ from .arm import _array
 from .bonded import batch_probes
 from .contact import LinkBox, Sphere
 from .link_geometry import LinkCapsule, LinkMesh
-from .mechanisms import DistanceClosure, JointCoupling, advance_root
+from .mechanisms import DistanceClosure, JointCoupling, advance_root, project_constraints
 from .mesh import TriangleMesh
 from .rigid import LinkPairs, PadCompliance
 from .scene import StaticScene
@@ -623,17 +623,10 @@ class Contacts:
         spin = [z] * len(rows)
         dry = [z] * len(bounds)
         stops = [z] * len(bounds)
-        equations = []
-        for row, target in bilateral:
-            response = mv(inverse[:, :, : self.n], row)
-            for prior, _, direction in equations:
-                response = response - direction * dot(prior, response[:, : self.n])[:, None]
-            k = dot(row, response[:, : self.n])
-            equations.append((row, target, response / xp.where(k > 1e-14, k, np.inf)[:, None]))
         # A row inactive in every CPU lane cannot change during this solve.
         # Keep its record and zero impulse. CUDA capture needs a fixed schedule.
         schedule = [(i, row) for i, row in enumerate(rows) if xp is not np or row[3].any()]
-        for _ in range(self.iterations if schedule or bounds or equations else 0):
+        for _ in range(self.iterations if schedule or bounds else 0):
             for i, (
                 jac,
                 response,
@@ -678,11 +671,11 @@ class Contacts:
                     impulses[i] = new[:, None] * n + trial
                 else:
                     impulses[i] = new[:, None] * n
-            for row, target, response in equations:
-                velocity = velocity + response * (target - dot(row, velocity[:, : self.n]))[:, None]
             for i, (j, lo, hi, cap) in enumerate(bounds):
                 response = inverse[:, :, j]
                 k = response[:, j]
+                if self.closures:
+                    k = xp.where(k > 1e-14, k, 1.0)
                 if cap:
                     slip = float(self.slip[j]) if j < self.n else 0.0
                     trial = (k * dry[i] - velocity[:, j]) / (k + slip / cap)
@@ -722,11 +715,13 @@ class Contacts:
                 for i, (j, lo, hi, _) in enumerate(bounds):
                     if lo is not None:
                         k = inverse[:, j, j]
+                        if self.closures:
+                            k = xp.where(k > 1e-14, k, 1.0)
                         free = velocity[:, j] - k * stops[i]
                         updated = (xp.maximum(lo, xp.minimum(hi, free)) - free) / k
                         velocity = velocity + inverse[:, :, j] * (updated - stops[i])[:, None]
                         stops[i] = updated
-        for row, target, _ in equations:
+        for row, target in bilateral:
             self.batch._bad |= abs(target - dot(row, velocity[:, : self.n])) > 1e-6
         for i in self.twists:
             self.records[i].spin_impulse[:] = self.lever * spin[i]
@@ -794,8 +789,10 @@ class Contacts:
             velocity[:, start + 3 : start + 6] = mv(
                 inv_I, x[b, "angular_momentum"] + self.dt * torque
             )
+        bilateral = tuple(self._bilateral(tree, x[None, "arm.q"])) if self.closures else ()
+        if bilateral:
+            project_constraints(xp, inverse[:, :n, :n], velocity[:, :n], bilateral)
         rows, travel = self._constraints(x, tree, velocity, inverse)
-        bilateral = self._bilateral(tree, x[None, "arm.q"]) if self.closures else ()
         velocity = self._solve(velocity, inverse, rows, bounds, bilateral)
         for idx, (i, pair) in self.resistance.items():
             record = self.records[idx]

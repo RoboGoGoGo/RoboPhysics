@@ -206,8 +206,14 @@ Use this mode through World or WorldBatch, including their cameras.
 
 `DistanceClosure(first, second, a, b, length=...)` joins local anchors with
 a rigid rod. Use two distinct point closures on one axis to model a hinge.
-The solver projects each new closure direction into the null space of
-earlier rows, which allows redundant constraints and coupled loops.
+At each step the solver projects both the free velocity and the inverse
+mass matrix onto the allowed motion. Contact, joint friction and travel
+stops therefore act through the inertia of the coupled mechanism. For
+example, a slider driving a second slider at ratio −2 feels four times
+the follower mass in addition to its own. If the follower reaches its
+speed limit, the driver slows in the same solve. Each new closure uses
+the directions left free by the preceding rows. This allows redundant
+constraints and coupled loops.
 Inconsistent equations still fail the residual check. Initialize the
 mechanism in a feasible pose and avoid coincident rod endpoints.
 

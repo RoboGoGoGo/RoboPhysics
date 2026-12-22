@@ -18,7 +18,7 @@ from .arm import _array
 from .contact import _jacobian, _prepare_step
 from .fixture import Fixture, _transmissions
 from .link_geometry import LinkMesh
-from .mechanisms import equations
+from .mechanisms import equations, project_constraints
 from .mesh import surface_contacts
 from .scene import Fixed, StaticScene
 from .solid import Solid, sphere_contacts
@@ -427,9 +427,6 @@ def _solve(
     softness,
     tangent_k,
     joint_inv,
-    bilateral,
-    directions,
-    goals,
     lower,
     upper,
     dry_cap,
@@ -480,13 +477,12 @@ def _solve(
                 for k in range(len(local)):
                     v[columns[i, k]] = local[k]
             impulses[i] = next_pn * n + trial
-        for r in range(len(goals)):
-            delta = goals[r]
-            for j in range(bilateral.shape[1]):
-                delta -= bilateral[r, j] * v[j]
-            for j in range(bilateral.shape[1]):
-                v[j] += directions[r, j] * delta
         for j in range(len(dry)):
+            if joint_inv[j, j] <= 1e-14:
+                # A closure can lock a joint completely.
+                if v[j] < lower[j] - 1e-10 or v[j] > upper[j] + 1e-10:
+                    raise FloatingPointError("Closure conflicts with joint stop")
+                continue
             if dry_cap[j] > 0:
                 # Implicit linear friction near zero, saturated at the dry limit.
                 # Zero transition speed recovers set-valued static friction.
@@ -772,6 +768,12 @@ def _integrate(
     velocity = np.empty(width)
     if c is not None:
         velocity[:robot_n] = c.dq / dt
+    bilateral, goals = equations(arm, constraints, c, q, dt)
+    if len(goals):
+        project_constraints(np, joint_inv, velocity[:robot_n], zip(bilateral, goals, strict=True))
+        # Couplings can connect branches with disjoint unconstrained mass blocks.
+        c.blocks = ()
+        c.dq[:] = dt * velocity[:robot_n]
     if fixtures:
         block = np.zeros((n, n))
         block[:robot_n, :robot_n] = joint_inv
@@ -1464,15 +1466,6 @@ def _integrate(
         twist, twist_response = _twist_rows(
             rows, arm, c, inertia, sparse, row_width, lever, fixtures, joint_inv
         )
-    bilateral, goals = equations(arm, constraints, c, q, dt)
-    directions = bilateral @ joint_inv[:robot_n, :robot_n]
-    # Remove components that would disturb earlier closure equations.
-    # Redundant rows are checked against the final velocity below.
-    for i, row in enumerate(bilateral):
-        for j in range(i):
-            directions[i] -= directions[j] * (bilateral[j] @ directions[i])
-        k = row @ directions[i]
-        directions[i] /= k if k > 1e-14 else np.inf
     solver = (
         velocity,
         columns,
@@ -1486,9 +1479,6 @@ def _integrate(
         np.array([row[9] for row in rows], dtype=float),
         kt,
         joint_inv,
-        bilateral,
-        directions,
-        goals,
         lower,
         upper,
         cap,

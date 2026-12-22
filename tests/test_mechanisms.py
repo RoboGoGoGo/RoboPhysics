@@ -105,3 +105,69 @@ def test_portable_free_root():
     np.testing.assert_allclose(b.observe()[0].reshape(3, 3), rotation)
     assert len(b.action_names) == 2
     b.step(np.zeros((2, 2)))
+
+
+def _coupled_stops(device):
+    # A reversing 5:1 transmission reaches the follower speed limit,
+    # then its travel stop. Reversing the drive must release the stop.
+    w = World(
+        arm=jaws(),
+        dt=0.01,
+        constraints=[JointCoupling(0, 1, -5)],
+        speed_limits=[1.0, 0.2],
+        limits=[[-1.0, 1.0], [-0.003, 0.003]],
+        iterations=1,
+    )
+    batch = WorldBatch(w, 2, device=device)
+    if device == "cuda":
+        batch.capture()
+    for effort, position, speed in [
+        (40, 0.0004, 0.04),
+        (40, 0.0006, 0.02),
+        (40, 0.0006, 0),
+        (-40, 0.0002, -0.04),
+    ]:
+        cmd = {"arm.effort": [effort, 0]}
+        state = w.step(cmd)
+        batch.step(cmd)
+        for key, value in (("arm.q", position), ("arm.v", speed)):
+            expected = [value, -5 * value]
+            np.testing.assert_allclose(state[key], expected, atol=1e-12)
+            for lane in batch.state_dict():
+                np.testing.assert_allclose(lane["state"][key], expected, atol=1e-12)
+
+    # A ball striking the driver must see both sliders' reflected mass.
+    from robophysics.contact import Sphere
+    from robophysics.rigid import Body
+
+    ball = Body(0.1, [-0.03, 0, 0], radius=0.02, friction=0)
+    ball.velocity[0] = 1
+    arm = jaws()._replace(gravity=np.zeros(3))
+    w = World(
+        arm=arm,
+        spheres=[Sphere(1, (0, 0, 0), 0.01, 0)],
+        bodies=[ball],
+        constraints=[JointCoupling(0, 1, -2)],
+        dt=0.001,
+        iterations=1,
+    )
+    batch = WorldBatch(w, 2, device=device)
+    if device == "cuda":
+        batch.capture()
+    batch.step()
+    expected = ball.mass / (ball.mass + 0.08 * (1 + 2**2))
+    for state in (w.step(), batch.state_dict()[0]["state"]):
+        np.testing.assert_allclose(state["arm.v"], [expected, -2 * expected], atol=1e-12)
+        np.testing.assert_allclose(state["body.0.velocity"], [expected, 0, 0], atol=1e-12)
+
+
+def test_coupled_stops():
+    _coupled_stops("cpu")
+
+
+def test_coupled_stops_cuda():
+    import pytest
+
+    if not pytest.importorskip("torch").cuda.is_available():
+        pytest.skip("requires CUDA")
+    _coupled_stops("cuda")
