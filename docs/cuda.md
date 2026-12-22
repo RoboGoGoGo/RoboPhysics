@@ -300,7 +300,11 @@ Graph capture preserves the initial state. Split corners share motion
 until the corresponding face fails. Conflicting targets on pinned copies
 invalidate the affected lane. Keep other lanes running with
 `batch.step(check=False)` and inspect `batch.invalid` before using results.
-Use float64 to check the sensitivity of failure timing to rounding.
+In float32, the solid solver carries the part of each vertex displacement
+lost to rounding into the next step. It also uses that remainder for
+strain calculations. This helps retain slow motion away from the origin.
+The contact search still uses rounded vertex positions. Use float64 to
+check sensitivity to small gaps and the timing of failure.
 
 The solver sorts swept vertex, edge and triangle bounds along each
 lane's widest axis. It removes duplicate vertices and edges tied by

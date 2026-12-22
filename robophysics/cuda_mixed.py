@@ -167,7 +167,7 @@ class CudaMixed(CudaElastic):
         )
         prepare_arm(self.robot)
 
-    def _couple(self, x, v, fracture):
+    def _couple(self, x, v, disp, fracture):
         probes = []
         if self.robot is not None:
             if self.limits is not None:
@@ -277,7 +277,7 @@ class CudaMixed(CudaElastic):
         ]
         if fracture is not None:
             groups.extend(fracture.rows)
-        disp = torch.cat((x - self.x, motion), 1).contiguous()
+        disp = torch.cat((disp, motion), 1).contiguous()
         lam = project(disp, groups, self.iterations, robot_args)
         mesh = disp[:, : x.shape[1]]
         if fracture is not None:

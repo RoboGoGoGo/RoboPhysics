@@ -73,7 +73,8 @@ class CudaMaterials(unittest.TestCase):
                 b.step(dt)
                 group.step()
             expected = (b.x, b.v, b.reaction, b.relaxed_strain, [b.dissipated])
-            for actual, ref in zip(group._state, expected, strict=True):
+            fields = (group.x, group.v, group.reaction, group.relaxed_strain, group.dissipated)
+            for actual, ref in zip(fields, expected, strict=True):
                 np.testing.assert_allclose(actual[0].cpu(), ref, atol=tol)
             self.assertGreater(group.dissipated[0].item(), 0)
             before = [x[1].clone() for x in group._state]

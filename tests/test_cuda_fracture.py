@@ -227,3 +227,39 @@ class CudaFracture(unittest.TestCase):
         batch.step()
         self.assertTrue(torch.equal(expected, batch.x[0]))
         self.assertEqual(batch.fracture.intact[:, 0].tolist(), [0.0, 0.0, 0.0])
+
+    def test_slow_translation_survives_small_steps_away_from_origin(self):
+        from robophysics.contact import Sphere
+        from robophysics.cuda_elastic import CudaElastic
+        from robophysics.cuda_mixed import CudaMixed
+        from robophysics.experiments import sliders
+        from robophysics.world import World
+
+        b = SoftBody.block(
+            (0.03125,) * 3, (1, 1, 1), Elastic(700, 16000, 45000), origin=(0.0, 0.0, 4.0)
+        )
+        b.v[:, 2] = 1e-4
+        cracked = b.with_fracture(1e6)
+        w = World(
+            arm=sliders([0], [[0, 0, 1]], [0.1], 0),
+            q=[5.0],
+            spheres=[Sphere(1, (0.0, 0.0, 0.0), 0.005)],
+            materials={"pad": b},
+            dt=DT,
+        )
+        for label, model, group in (
+            ("mixed", b, CudaMixed(w, 3, precision="float32")),
+            ("fracturable", cracked, CudaElastic(cracked, 3, DT, gravity=ZERO)),
+            ("elastic", b, CudaElastic(b, 3, DT, gravity=ZERO)),
+        ):
+            with self.subTest(solver=label):
+                group.capture()
+                for _ in range(1024):
+                    group.step(check=False)
+                self.assertFalse(group.invalid.any())
+                np.testing.assert_allclose(group.v[0].cpu(), model.v, atol=2e-7)
+                np.testing.assert_allclose(
+                    group.x[0].cpu(), model.x + 1024 * DT * model.v, atol=3e-7, rtol=0.0
+                )
+                group.reset()
+                np.testing.assert_array_equal(group.x[0].cpu(), model.x)

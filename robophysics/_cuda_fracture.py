@@ -108,7 +108,8 @@ class Interfaces:
         )
         return broken[:, self.slot]
 
-    def prepare(self, batch, x):
+    def prepare(self, batch, disp):
+        x = batch.x
         intact = self.intact > 0
         labels = _components(batch, self.vertices, self.links, intact.repeat_interleave(3, 1))
         parts = _components(batch, self.elements, self.cells, intact)
@@ -122,7 +123,7 @@ class Interfaces:
             1, labels, pin, reduce="amin"
         )
         inverse = torch.where((total > 0) & (first == len(self.vertices)), 1 / total, 0.0)
-        motion = torch.zeros_like(x).scatter_add_(1, idx, (x - start) * mass[..., None])
+        motion = torch.zeros_like(x).scatter_add_(1, idx, ((x - start) + disp) * mass[..., None])
         motion = motion * inverse[..., None]
         target = batch.targets.gather(
             1, first.clamp_max(len(self.vertices) - 1)[..., None].expand_as(idx)
@@ -130,7 +131,8 @@ class Interfaces:
         driven = first.gather(1, labels) < len(self.vertices)
         target = target.gather(1, idx)
         batch.invalid.logical_or_((batch.pinned & (target != batch.targets).any(2)).any(1))
-        x = torch.where(driven[..., None], target, start + motion.gather(1, idx))
+        disp = torch.where(driven[..., None], target - x, (start - x) + motion.gather(1, idx))
+        x = torch.where(driven[..., None], target, x + disp)
         exposed = self.exposed()
         rows = []
         if np.isfinite(batch.floor):
@@ -151,7 +153,7 @@ class Interfaces:
                 )
             )
         self._contacts(batch, x, labels, parts, exposed, inverse, rows)
-        return x, Constraints(labels, inverse.gather(1, labels), exposed, rows)
+        return disp, Constraints(labels, inverse.gather(1, labels), exposed, rows)
 
     def _contacts(self, batch, x, labels, parts, exposed, inverse, rows):
         """Cull swept feature bounds before testing vertex-face and edge-edge crossings."""
