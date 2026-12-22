@@ -810,7 +810,7 @@ def _integrate(
         inertia.append(inv_I)
     parts = list(fixture_parts(fixtures, n)) if liquid is not None or _continuum is not None else []
     stages = None
-    if _continuum is not None and _continuum.surfaces:
+    if _continuum is not None and (_continuum.surfaces or _continuum.nodes is not None):
         stages = _continuum.stage(
             c,
             bodies,

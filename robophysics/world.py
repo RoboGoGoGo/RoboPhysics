@@ -347,14 +347,14 @@ class World:
         if material is not None:
             if (
                 not isinstance(material, BondedMaterial)
-                or (not spheres and not materials)
+                or (not spheres and not continuum)
                 or any(s.radius is None for s in spheres)
                 or bodies
                 or machine.fixtures
                 or options.get("scene") is not None
             ):
                 raise ValueError(
-                    "Use a bonded network with spherical probes or deformable surfaces and optional floor"
+                    "Use a bonded network with spherical probes or continuum materials and optional floor"
                 )
             self._network, initial = deepcopy(material).bind(self.dt, self._spheres)
             if not spheres:
@@ -537,14 +537,13 @@ class World:
         return value
 
     def _advance_nodes(self, gravity, dt, probes):
-
         state = {k: v[None] for k, v in self._extra.items() if k.startswith("material.")}
         reaction, fields = self._network.advance(
             np,
             state,
             np.asarray(gravity),
             dt,
-            self._options.get("floor", -np.inf),
+            self._options.get("floor", -np.inf) if self._continuum is None else -np.inf,
             probes,
         )
         self._extra.update({k: v[0] for k, v in fields.items()})

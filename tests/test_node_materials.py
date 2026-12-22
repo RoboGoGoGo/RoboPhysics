@@ -25,6 +25,44 @@ def grains(points, bonds=(), radius=0.005):
 
 
 class NodeTests(unittest.TestCase):
+    def test_grain_between_sheet_and_floor(self):
+        s = sheet()
+        s.x[:, 2] = 0.0105
+        s.v[:, 2] = -0.1
+        w = World(
+            dt=DT,
+            gravity=(0, 0, 0),
+            floor=0,
+            material=grains([[0, 0, 0.005]]),
+            materials={"s": s},
+            iterations=80,
+        )
+        state = w.step()
+        self.assertAlmostEqual(state["material.position"][0, 2], 0.005, places=14)
+        support = state["material.floor_impulse"][0]
+        self.assertGreater(support[2], 0)
+        np.testing.assert_allclose(support, -state["material.s.node_impulses"][0], atol=1e-13)
+        np.testing.assert_allclose(
+            s.mass @ (state["material.s.velocity"] - s.v), support, atol=1e-13
+        )
+
+    def test_particles_and_water_without_robot_or_mesh(self):
+        liquid = water([[0.06, 0.06, 0.072]])
+        liquid.v[:, 2] = -0.3
+        w = World(
+            dt=DT,
+            gravity=(0, 0, 0),
+            material=grains([[0.06, 0.06, 0.0555]], radius=0.015),
+            liquid=liquid,
+        )
+        state = w.step()
+        impulse = state["material.liquid_impulses"][0]
+        self.assertLess(impulse[2], 0)
+        np.testing.assert_allclose(0.01 * state["material.velocity"][0], impulse, atol=1e-13)
+        np.testing.assert_allclose(
+            liquid.mass * (liquid.v[0] - state["liquid.velocity"][0]), impulse, atol=1e-13
+        )
+
     def test_loose_particle_and_film(self):
         s = sheet()
         w = World(

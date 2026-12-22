@@ -671,7 +671,10 @@ force and Coulomb friction. Nodes carry linear momentum only.
 
 In a CPU `World`, combine `material=network` with `materials={"pad": pad}`
 to catch fragments on a soft solid or sheet. A robot is optional when a
-surface is present. Each node contacts the actual triangles and transfers
+surface or liquid is present. To study a submerged network alone, pass
+`material=network, liquid=water`. The floor projection alternates with
+surface contact so the floor can support a grain under load. Read its
+impulse on each particle in `material.floor_impulse`. Each node contacts the actual triangles and transfers
 an equal and opposite impulse to the mesh. Read the impulse on each node
 in `material.pad.node_impulses`. Add `liquid=water` for a shared grid and
 read `material.liquid_impulses` for the water impulse on each node.

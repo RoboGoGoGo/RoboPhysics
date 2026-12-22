@@ -9,7 +9,7 @@ from ._box_surface import prepare_box
 from ._wet_sheet import project_materials
 from .arm import _array
 from .contact import LinkBox, Sphere, _bind_stitches, _prepare, _solve_rows
-from .elastic import SoftBody, _edges
+from .elastic import SoftBody, _edges, _resolve_planes
 from .liquid import Liquid
 from .scene import Fixed, StaticScene
 from .sheet import Sheet
@@ -237,7 +237,7 @@ class Continuum:
             yield [next(s) for s in stages]
         # The fluid solve may have accelerated both the robot and free bodies.
         if self.nodes is not None:
-            self.nodes.prepare(dt)
+            self.nodes.prepare(dt, floor)
         displacement[:] = velocity * dt
         predicted = [next(s) for s in stages]
         for pair in self.pairs:
@@ -249,6 +249,8 @@ class Continuum:
             project_materials(stages, predicted, self.seams, loads, dt)
             for pair in self.pairs:
                 pair.solve(predicted)
+            if self.nodes is not None and np.isfinite(floor):
+                self.nodes.solve_floor()
             velocity += (displacement - before) / dt
             yield None
         for stage, group in zip(stages, groups, strict=True):
@@ -453,10 +455,26 @@ class _Nodes:
             self.state["material.contact_point"] + dt * solids.velocity[:, :3]
         )
 
-    def prepare(self, dt):
+    def prepare(self, dt, floor):
         self.motion[:, :3] = dt * self.state["material.velocity"]
+        self.floor_correction = self.state["material.floor_impulse"][None]
+        self.floor_correction.fill(0)
+        if np.isfinite(floor):
+            self.plane = (
+                np.array([[0.0, 0.0, floor + self.network.spec.radius]]),
+                np.array([[0.0, 0.0, 1.0]]),
+                np.zeros((1, 3)),
+                np.array([float(self.network.spec.friction)]),
+            )
+
+    def solve_floor(self):
+        start = self.state["material.contact_point"]
+        x = start + self.motion[:, :3]
+        _resolve_planes(start, x, self.network.fixed[:, 0], *self.plane, self.floor_correction)
+        self.motion[:, :3] = x - start
 
     def publish(self, dt):
+        self.floor_correction *= self.network.spec.mass / dt
         self.state["material.position"][:] = (
             self.state["material.contact_point"] + self.motion[:, :3]
         )
