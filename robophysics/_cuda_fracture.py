@@ -6,6 +6,8 @@ import numpy as np
 import torch
 
 from ._cuda_surface import Rows
+from ._cuda_sweep import sweep
+from ._fracture import _CORNER_GAP, _CORNER_SLIP
 
 
 def _dot(a, b):
@@ -42,7 +44,7 @@ class Constraints(NamedTuple):
 
 
 class Interfaces:
-    def __init__(self, batch, body):
+    def __init__(self, batch, body, capacity):
         f = body.fracture
         self.intact = batch._repeat(f.intact)
         self.traction = batch._repeat(f.traction)
@@ -74,10 +76,16 @@ class Interfaces:
                 j = lookup[tuple(sorted((a, b)))]
                 edge_faces[j, 0 if not edge_faces[j, 0] else 1] = i + 1
         self.edge_faces = indices(edge_faces - 1)
-        self.pairs = torch.triu_indices(len(body.cells), len(body.cells), offset=1, device=device)
-        self.local_faces = indices(np.argsort(owner).reshape(-1, 4))
-        self.local_edges = indices(np.arange(len(self.edges)).reshape(-1, 6))
-        self.local_nodes = indices(body.cells)
+        self.capacity = capacity if capacity is not None else max(68, 16 * len(body.cells))
+        self.candidate_count = torch.zeros(batch.worlds, device=device, dtype=torch.int64)
+        self.slots = torch.arange(self.capacity, device=device)
+        self.kind = indices(np.repeat([1, 2, 3], [len(body.x), len(edges), len(faces)]))
+        # Padding duplicates an endpoint, so the same reduction builds point,
+        # segment and triangle bounds without modifying their extent.
+        self.features = indices(
+            np.vstack((np.arange(len(body.x))[:, None].repeat(3, 1), edges[:, [0, 1, 1]], faces))
+        )
+        self.feature_cell = self.features[:, 0] // 4
         self.floor = indices(np.repeat(np.arange(len(body.x))[:, None], 4, axis=1))
         self.up = batch._tensor([0, 0, 1])
         self.coeff = batch._tensor([1, 0, 0, 0])
@@ -146,20 +154,8 @@ class Interfaces:
         return x, Constraints(labels, inverse.gather(1, labels), exposed, rows)
 
     def _contacts(self, batch, x, labels, parts, exposed, inverse, rows):
-        """Cull swept cell bounds before testing vertex-face and edge-edge crossings."""
+        """Cull swept feature bounds before testing vertex-face and edge-edge crossings."""
         start = batch.x
-        lo = torch.minimum(start, x).view(batch.worlds, -1, 4, 3).amin(2)
-        hi = torch.maximum(start, x).view(batch.worlds, -1, 4, 3).amax(2)
-        i, j = self.pairs
-        active = (parts[:, i] != parts[:, j]) & (self.intact == 0).any(1, keepdim=True)
-        active &= ((lo[:, i] <= hi[:, j] + 1e-12) & (lo[:, j] <= hi[:, i] + 1e-12)).all(-1)
-        # A fixed allocation keeps graph replay independent of the number of
-        # cracks. Fail a lane on overflow instead of dropping potential impacts.
-        capacity = min(len(i), 16 * len(self.elements))
-        batch.invalid.logical_or_(active.sum(1) > capacity)
-        selected = active.to(torch.int32).topk(capacity, dim=1, sorted=False)
-        live = selected.values.bool()
-        left, right = i[selected.indices], j[selected.indices]
         tri = start[:, self.faces]
         a, b, c = tri.unbind(2)
         normals = torch.linalg.cross(b - a, c - a)
@@ -176,27 +172,44 @@ class Interfaces:
             > 0
         )
         edge_mask = exposed[:, self.edge_faces].any(2)
+        # A tied vertex gets one entry. Deduplicate edges by their two
+        # current representatives, including edges shared by several faces.
+        endpoints = labels[:, self.edges]
+        keys = endpoints.amin(2) * len(self.vertices) + endpoints.amax(2)
+        sorted_keys, order = torch.where(edge_mask, keys, -1).sort(dim=1, stable=True)
+        unique = sorted_keys >= 0
+        unique[:, 1:] &= sorted_keys[:, 1:] != sorted_keys[:, :-1]
+        edges = torch.zeros_like(edge_mask).scatter_(1, order, unique)
+        enabled = torch.cat((external & (labels == self.vertices), edges, exposed), 1)
+        low = torch.minimum(start, x)[:, self.features].amin(2)
+        high = torch.maximum(start, x)[:, self.features].amax(2) + 1e-12
+        # Sweep on the longest axis in each world.
+        axis = (high.amax(1) - low.amin(1)).argsort(1, descending=True)
+        axis = axis[:, None].expand_as(low)
+        low = low.gather(2, axis).masked_fill(~enabled[..., None], float("inf"))
+        high = high.gather(2, axis)
+        split = (self.intact == 0).any(1) & (parts.amax(1) != parts.amin(1))
+        pairs, count = sweep(
+            low, high, self.kind, parts[:, self.feature_cell], split, self.capacity
+        )
+        self.candidate_count.copy_(count)
+        batch.invalid.logical_or_(count > self.capacity)
+        left, right = pairs.unbind(2)
+        edge = self.kind[left] == 2
+        i, j = self.features[left], self.features[right]
+        ids = torch.stack(
+            (
+                i[:, :, 0],
+                torch.where(edge, i[:, :, 1], j[:, :, 0]),
+                torch.where(edge, j[:, :, 0], j[:, :, 1]),
+                torch.where(edge, j[:, :, 1], j[:, :, 2]),
+            ),
+            2,
+        )
+        ids = labels.gather(1, ids.flatten(1)).view_as(ids)
+        valid = self.slots < count[:, None]
+        rows.append(_collision(start, x, ids, valid, inverse, inward, edge))
         lane = torch.arange(batch.worlds, device=x.device)[:, None]
-        a, b = torch.cat((left, right), 1), torch.cat((right, left), 1)
-        node = self.local_nodes[a].repeat_interleave(4, dim=-1).flatten(1)
-        face = self.local_faces[b].repeat(1, 1, 4).flatten(1)
-        valid = live.repeat(1, 2).repeat_interleave(16, dim=1)
-        valid &= external[lane, labels[lane, node]] & exposed[lane, face]
-        ids = torch.cat((node[..., None], self.faces[face]), 2)
-        rows.append(
-            _collision(
-                start, x, labels[lane, ids.flatten(1)].view_as(ids), valid, inverse, inward, False
-            )
-        )
-        e = self.local_edges[left].repeat_interleave(6, dim=-1).flatten(1)
-        f = self.local_edges[right].repeat(1, 1, 6).flatten(1)
-        valid = live.repeat_interleave(36, dim=1) & edge_mask[lane, e] & edge_mask[lane, f]
-        ids = torch.cat((self.edges[e], self.edges[f]), 2)
-        rows.append(
-            _collision(
-                start, x, labels[lane, ids.flatten(1)].view_as(ids), valid, inverse, inward, True
-            )
-        )
 
         # Apply the same near-coincident crack support as the CPU solver.
         axes = _unit(normals[:, self.pair_faces])
@@ -208,8 +221,13 @@ class Interfaces:
         a, b = self.links.unbind(1)
         delta = start[:, a] - start[:, b]
         valid = (opposed & detached).repeat_interleave(3, 1)
-        valid &= _dot(delta, delta) <= 1e-8 * scale2.repeat_interleave(3, 1)
         axis = axis.repeat_interleave(3, 1)
+        gap = _dot(axis, delta)
+        slip = delta - gap[..., None] * axis
+        length2 = scale2.repeat_interleave(3, 1)
+        valid &= (gap.square() <= _CORNER_GAP**2 * length2) & (
+            _dot(slip, slip) <= _CORNER_SLIP**2 * length2
+        )
         ids = labels[:, self.links].repeat_interleave(2, 2)
         coeff = self.corner_weights.expand_as(ids)
         weighted = coeff * inverse[lane[..., None], ids]
@@ -219,7 +237,7 @@ class Interfaces:
                 coeff,
                 weighted,
                 axis,
-                _dot(axis, delta),
+                gap,
                 _dot(coeff, weighted),
                 valid,
                 torch.zeros_like(delta[0, :, 0]),
@@ -229,10 +247,9 @@ class Interfaces:
 
 def _frame(points, edge):
     a, b, c, d = points.unbind(2)
-    if edge:
-        u, v, r = a - b, c - d, b - d
-    else:
-        u, v, r = c - b, d - b, a - b
+    u = torch.where(edge[..., None], a - b, c - b)
+    v = torch.where(edge[..., None], c - d, d - b)
+    r = torch.where(edge[..., None], b - d, a - b)
     axis = torch.linalg.cross(u, v)
     return u, v, r, axis
 
@@ -248,14 +265,14 @@ def _collision(start, x, ids, valid, inverse, inward, edge):
     gap1 = _dot(finish, _unit(other))
     eps = 1e-12 if x.dtype == torch.float64 else 1e-7
     support = inward[lane, ids]
-    if edge:
-        a, b, c, d = support.unbind(2)
-        direction = _dot(axis, a + b)
-        sign = torch.where(gap0.abs() <= eps, direction.sign(), gap0.sign())
-        valid &= (gap0.abs() > eps) | (direction * _dot(axis, c + d) < 0)
-    else:
-        sign = torch.ones_like(gap0)
-        valid &= (gap0 > eps) | ((gap0 >= -eps) & (_dot(axis, support[:, :, 0]) > 0))
+    a, b, c, d = support.unbind(2)
+    direction = _dot(axis, a + b)
+    sign = torch.where(edge, torch.where(gap0.abs() <= eps, direction.sign(), gap0.sign()), 1.0)
+    valid &= torch.where(
+        edge,
+        (gap0.abs() > eps) | (direction * _dot(axis, c + d) < 0),
+        (gap0 > eps) | ((gap0 >= -eps) & (_dot(axis, a) > 0)),
+    )
     valid &= (gap0 * sign >= -eps) & (gap1 * sign <= eps)
     # Estimate impact within the linear step, then evaluate the local features.
     t = (gap0 / (gap0 - gap1).where((gap0 - gap1).abs() > eps, 1.0)).clamp(0, 1)
@@ -264,13 +281,17 @@ def _collision(start, x, ids, valid, inverse, inward, edge):
     valid &= det > 1e-28
     s = _dot(torch.linalg.cross(r, v), axis) / det.clamp_min(1e-28)
     h = _dot(torch.linalg.cross(u, r), axis) / det.clamp_min(1e-28)
-    if edge:
-        # b + (-s) u = d + h v. Endpoint hits use the vertex rows.
-        valid &= (s < -eps) & (s > -1 + eps) & (h > eps) & (h < 1 - eps)
-        coeff = torch.stack((-s, 1 + s, -h, h - 1), -1)
-    else:
-        valid &= (s >= -eps) & (h >= -eps) & (s + h <= 1 + eps)
-        coeff = torch.stack((torch.ones_like(s), s + h - 1, -s, -h), -1)
+    # Segment endpoint contacts belong to vertex-triangle constraints.
+    valid &= torch.where(
+        edge,
+        (s < -eps) & (s > -1 + eps) & (h > eps) & (h < 1 - eps),
+        (s >= -eps) & (h >= -eps) & (s + h <= 1 + eps),
+    )
+    coeff = torch.where(
+        edge[..., None],
+        torch.stack((-s, 1 + s, -h, h - 1), -1),
+        torch.stack((torch.ones_like(s), s + h - 1, -s, -h), -1),
+    )
     normal = _unit(axis) * sign[..., None]
     gap = _dot(normal, (p * coeff[..., None]).sum(2))
     weighted = coeff * inverse[lane, ids]

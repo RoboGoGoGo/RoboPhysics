@@ -40,7 +40,9 @@ def _closest(tri, p, eye):
 class CudaMixed(CudaElastic):
     """One solid in contact with an articulated arm, a particle network or both."""
 
-    def __init__(self, world, worlds, *, precision="float64", device="cuda"):
+    def __init__(
+        self, world, worlds, *, precision="float64", device="cuda", fragment_capacity=None
+    ):
         if (
             not isinstance(world, World)
             or world._continuum is None
@@ -80,6 +82,7 @@ class CudaMixed(CudaElastic):
             else world._options.get("gravity", (0, 0, -9.81)),
             device=device,
             precision=precision,
+            fragment_capacity=fragment_capacity,
         )
         self.forces.copy_(self._repeat(surface.force))
         self.iterations = world._options.get("iterations", 32 if world._arm else 64)

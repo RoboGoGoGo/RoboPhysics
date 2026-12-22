@@ -69,8 +69,9 @@ reaches the strength, the interface releases permanently. The next step
 uses both exposed triangles for contact. The traction readout retains the
 failure value. Checkpoints preserve breaks and reset restores the initial
 connectivity. Disconnected fragments can collide again without friction.
-When opposing crack faces are nearly parallel and matching corners are
-within 0.01% of the shorter face's minimum edge length, an additional
+When opposing crack faces are nearly parallel and matching corners
+are within 0.01% of the shortest current edge in the normal direction
+and 0.1% in the tangential direction, an additional
 normal constraint prevents a corner from slipping through the gap between
 neighboring triangles. The constraint permits tangential motion and opening.
 

@@ -21,12 +21,21 @@ class CudaElastic(Batch):
         friction=0.5,
         precision="float32",
         iterations=12,
+        fragment_capacity=None,
         device="cuda",
     ):
         if (
             not isinstance(body, SoftBody)
             or type(iterations) is not int
             or iterations < 1
+            or (
+                fragment_capacity is not None
+                and (
+                    type(fragment_capacity) is not int
+                    or fragment_capacity < 1
+                    or body.fracture is None
+                )
+            )
             or not dt <= body.max_dt
             or not floor < np.inf
             or not 0 <= friction < np.inf
@@ -57,8 +66,9 @@ class CudaElastic(Batch):
         if body.fracture is not None:
             from ._cuda_fracture import Interfaces
 
-            self.fracture = Interfaces(self, body)
+            self.fracture = Interfaces(self, body, fragment_capacity)
             self._state.extend([self.fracture.intact, self.fracture.traction])
+            self._diagnostics.append(self.fracture.candidate_count)
 
     def _couple(self, x, v, fracture):
         if fracture is not None:

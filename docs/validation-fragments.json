@@ -1,0 +1,393 @@
+{
+  "format": "robophysics.validation/1",
+  "quick": false,
+  "strict": false,
+  "groups": [
+    "mixed-cuda"
+  ],
+  "not_run": [
+    "core",
+    "mixed",
+    "measurements",
+    "hardware",
+    "mujoco",
+    "pybullet",
+    "cuda"
+  ],
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "packages": {
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "mujoco": "3.3.7",
+      "torch": "2.7.1+cu126",
+      "triton": "3.3.1"
+    },
+    "source_sha256": "7ffad01fb140e9756fa41df9752d5b2974da68953be0b9d5afe78f10e0bcc72a"
+  },
+  "cases": [
+    {
+      "group": "mixed-cuda",
+      "name": "parallel_fracture",
+      "details": {
+        "device": "NVIDIA RTX A6000",
+        "steps": 64,
+        "precision": "float64",
+        "graph_capture": true,
+        "rates": {
+          "32": 26206.928887688893,
+          "256": 90329.0770206642,
+          "1024": 125821.05529816997
+        }
+      },
+      "status": "pass",
+      "metrics": {
+        "32_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.position": {
+          "peak": 4.440892098500626e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.intact": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.loss": {
+          "peak": 6.908612476042887e-21,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.pad.position": {
+          "peak": 1.6306400674181987e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.pad.velocity": {
+          "peak": 4.2271741662602835e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.pad.node_impulses": {
+          "peak": 5.165816776078747e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.position": {
+          "peak": 4.440892098500626e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.intact": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.loss": {
+          "peak": 6.908612476042887e-21,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.pad.position": {
+          "peak": 1.6306400674181987e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.pad.velocity": {
+          "peak": 4.2271741662602835e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.pad.node_impulses": {
+          "peak": 5.165816776078747e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.position": {
+          "peak": 4.440892098500626e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.intact": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.loss": {
+          "peak": 6.908612476042887e-21,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.pad.position": {
+          "peak": 1.6306400674181987e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.pad.velocity": {
+          "peak": 4.2443826231419735e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.pad.node_impulses": {
+          "peak": 5.165816776078747e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 3.589718
+    },
+    {
+      "group": "mixed-cuda",
+      "name": "parallel_press",
+      "details": {
+        "steps": 64,
+        "device": "NVIDIA RTX A6000",
+        "lanes": 65,
+        "loads_N": [
+          -1.0,
+          -4.0
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_no_load": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_arm.q": {
+          "peak": 1.1102230246251565e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_arm.v": {
+          "peak": 1.0776102232767926e-14,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_material.pad.velocity": {
+          "peak": 5.100499016197357e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "0_material.pad.probe_impulses": {
+          "peak": 2.0485796761206265e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_no_load": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_arm.q": {
+          "peak": 2.0816681711721685e-17,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_arm.v": {
+          "peak": 2.2287727219350018e-14,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_material.pad.velocity": {
+          "peak": 6.733502644351574e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1_material.pad.probe_impulses": {
+          "peak": 8.189521109869258e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.557152
+    },
+    {
+      "group": "mixed-cuda",
+      "name": "parallel_fragments",
+      "details": {
+        "device": "NVIDIA RTX A6000",
+        "steps": 32,
+        "lanes": 16,
+        "precision": "float64",
+        "graph_capture": true,
+        "cases": [
+          {
+            "tetrahedra": 48,
+            "world_steps_per_s": 3307.2986915587167,
+            "peak_allocated_bytes": 21118976,
+            "fragment_capacity": 768,
+            "final_max_candidates": 211
+          },
+          {
+            "tetrahedra": 216,
+            "world_steps_per_s": 1586.4483894752602,
+            "peak_allocated_bytes": 66779648,
+            "fragment_capacity": 3456,
+            "final_max_candidates": 501
+          },
+          {
+            "tetrahedra": 768,
+            "world_steps_per_s": 862.898303568077,
+            "peak_allocated_bytes": 213454848,
+            "fragment_capacity": 12288,
+            "final_max_candidates": 687
+          }
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "48_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "48_rest_m": {
+          "peak": 5.022027837466117e-21,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "48_momentum_N_s": {
+          "peak": 1.548217324199956e-14,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "48_damage": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "48_overlap_m": {
+          "peak": 1.2441877389468559e-11,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_rest_m": {
+          "peak": 1.5967947624286222e-19,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_momentum_N_s": {
+          "peak": 6.373080130306092e-15,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_damage": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "216_overlap_m": {
+          "peak": 1.535993554568904e-13,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_rest_m": {
+          "peak": 2.3986318344147626e-19,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_momentum_N_s": {
+          "peak": 9.852714347516334e-15,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_damage": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "768_overlap_m": {
+          "peak": 3.8340511321344195e-13,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 1.422762
+    }
+  ],
+  "counts": {
+    "pass": 3,
+    "warning": 0,
+    "fail": 0
+  },
+  "accepted": true
+}

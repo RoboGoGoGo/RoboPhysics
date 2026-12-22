@@ -148,3 +148,59 @@ class CudaFracture(unittest.TestCase):
         self.assertGreater(float(batch.probe_impulses[0, 0, 2]), 0.0)
         np.testing.assert_allclose(batch.v[0].cpu(), state["material.pad.velocity"], atol=1e-9)
         np.testing.assert_allclose(batch.v[0, :4].cpu(), 0.0, atol=1e-10)
+
+    def test_sweep_matches_exhaustive_overlapping_bounds(self):
+        import torch
+
+        from robophysics._cuda_sweep import sweep
+
+        rng = np.random.default_rng(534)
+        n = 293
+        # Include equal endpoints, masked features, an unsplit lane and
+        # intervals spanning more than two scan tiles.
+        kind = rng.integers(1, 4, size=n)
+        parts = rng.integers(0, 4, size=(4, n))
+        low = rng.integers(0, 12, size=(4, n, 3)).astype(float)
+        high = low + rng.integers(0, 4, size=low.shape)
+        high[:, 0, :] = 16
+        low[:, 0, :] = 0
+        low[1, ::5, :] = np.inf
+        low[2, :, 0] = 0
+        active = np.array([True, True, True, False])
+        args = [torch.tensor(v, device="cuda") for v in (low, high, kind, parts, active)]
+        bounds = []
+        for lane in range(4):
+            ok = (kind[:, None] + kind == 4) & (parts[lane, :, None] != parts[lane]) & active[lane]
+            ok &= (low[lane, :, None] <= high[lane]).all(2)
+            ok &= (low[lane] <= high[lane, :, None]).all(2)
+            bounds.append(set(zip(*np.nonzero(np.triu(ok, 1)), strict=True)))
+        pairs, count = sweep(*args, max(map(len, bounds)))
+        self.assertEqual(count.tolist(), list(map(len, bounds)))
+        for i, expected in enumerate(bounds):
+            indices = pairs[i, : len(expected)].cpu().numpy()
+            self.assertTrue((kind[indices[:, 0]] <= kind[indices[:, 1]]).all())
+            self.assertEqual({tuple(sorted(pair)) for pair in indices}, expected)
+        small, counts = sweep(*args, 3)
+        self.assertTrue(torch.equal(counts, count))
+        self.assertTrue(torch.equal(small, pairs[:, :3]))
+
+    def test_capacity_overflow_rolls_back_only_affected_lane(self):
+        import torch
+
+        from robophysics.cuda_elastic import CudaElastic
+
+        body = specimen().with_fracture(5)
+        batch = CudaElastic(body, 3, DT, precision="float64", fragment_capacity=1)
+        batch.fracture.intact[1] = 0
+        batch.capture()
+        self.assertEqual(batch.fracture.candidate_count.tolist(), [0, 0, 0])
+        self.assertFalse(batch.invalid.any())
+        before = [x[1].clone() for x in batch._state]
+        with self.assertRaises(FloatingPointError):
+            batch.step()
+        self.assertEqual(batch.invalid.tolist(), [False, True, False])
+        self.assertGreater(batch.fracture.candidate_count[1].item(), 1)
+        for old, actual in zip(before, batch._state, strict=True):
+            self.assertTrue(torch.equal(old, actual[1]))
+        self.assertLess(float(batch.v[0, 0, 2]), 0.0)
+        self.assertTrue(torch.equal(batch.x[0], batch.x[2]))

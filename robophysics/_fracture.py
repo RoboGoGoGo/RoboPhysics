@@ -4,6 +4,11 @@ import numpy as np
 
 from . import _self_contact
 
+# Match the two sides only at the onset of sliding. Allow more motion
+# along the crack than across it as each side expands under compression.
+_CORNER_SLIP = 1e-3
+_CORNER_GAP = 1e-4
+
 
 def split_body(body, strength):
     from .elastic import SoftBody
@@ -110,12 +115,17 @@ class Interfaces:
         opposing = (axes[:, 0] * axes[:, 1]).sum(1) < -0.99
         pairs = labels[self.links[detached]]
         delta = body.x[pairs[:, :, 0]] - body.x[pairs[:, :, 1]]
-        near = np.linalg.norm(delta, axis=2) <= 1e-4 * scale[:, None]
+        normal = axes[:, 1] - axes[:, 0]
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-25)
+        gap = np.einsum("ijk,ik->ij", delta, normal)
+        slip = delta - gap[:, :, None] * normal[:, None, :]
+        near = (np.linalg.norm(slip, axis=2) <= _CORNER_SLIP * scale[:, None]) & (
+            abs(gap) <= _CORNER_GAP * scale[:, None]
+        )
         face, corner = np.nonzero(near & opposing[:, None])
         if not len(face):
             return None
-        normals = axes[face, 1] - axes[face, 0]
-        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        normals = normal[face]
         nodes = pairs[face, corner].repeat(2, axis=1)
         weights = np.tile([1.0, 0.0, -1.0, 0.0], (len(face), 1))
         return nodes, weights, normals, np.zeros_like(normals)

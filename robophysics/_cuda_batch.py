@@ -19,6 +19,7 @@ class Batch:
         self.dtype = getattr(torch, precision)
         self._graph = None
         self._state = []
+        self._diagnostics = []
 
     def _tensor(self, a):
         return (
@@ -59,11 +60,13 @@ class Batch:
             stream = torch.cuda.Stream()
             stream.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(stream):
-                fields = [*self._state, self.invalid]
+                fields = [*self._state, *self._diagnostics, self.invalid]
                 backup = [a.clone() for a in fields]
-                self._advance()
-                for a, b in zip(fields, backup, strict=True):
-                    a.copy_(b)
+                try:
+                    self._advance()
+                finally:
+                    for a, b in zip(fields, backup, strict=True):
+                        a.copy_(b)
             torch.cuda.current_stream().wait_stream(stream)
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph, stream=stream):

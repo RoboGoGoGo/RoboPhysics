@@ -270,7 +270,7 @@ def parallel_fragments(check):
 
     from robophysics.cuda_elastic import CudaElastic
 
-    sizes = [(2, 2, 2)] if check.quick else [(2, 2, 2), (4, 3, 3)]
+    sizes = [(2, 2, 2)] if check.quick else [(2, 2, 2), (4, 3, 3), (8, 4, 4)]
     steps, lanes = (8, 4) if check.quick else (32, 16)
     dt = 1e-5
     check.details.update(
@@ -307,6 +307,8 @@ def parallel_fragments(check):
                 "tetrahedra": count,
                 "world_steps_per_s": lanes * steps / elapsed,
                 "peak_allocated_bytes": peak,
+                "fragment_capacity": batch.fracture.capacity,
+                "final_max_candidates": int(batch.fracture.candidate_count.max()),
             }
         )
         check.error(f"{count}_invalid", batch.invalid.cpu().numpy(), 0)

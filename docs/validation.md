@@ -50,6 +50,30 @@ changes and synchronization. It excludes construction, graph capture and
 copying the final fields to the host. The scalar and CUDA runs use different
 interpreters and dependencies. Treat their times as separate measurements.
 
+### Fragment scaling on CUDA
+
+The [fragment report](validation-fragments.json) uses 16 worlds on an
+RTX A6000. In eight lanes two halves of a tetrahedral block approach at
+0.1 m/s each. The other eight lanes hold an intact block at rest. After
+32 steps of 10 µs, the check compares the signed axial separation of paired
+corners, verifies momentum and damage, and checks that the intact worlds
+stay at rest. The tolerance on final overlap is 10 nm. This test covers
+one planar cut and a short impact.
+
+| Tetrahedra per block | World-steps/s | Peak allocation (MB) |
+| ---: | ---: | ---: |
+| 48 | 3,307 | 21.1 |
+| 216 | 1,586 | 66.8 |
+| 768 | 863 | 213.5 |
+
+The timer covers float64 CUDA graph replay and synchronization. Peak
+allocation measures the increase in PyTorch allocated device memory
+during construction, capture and replay. The earlier all-pairs search
+at `47d6426` used 1,841 MB and advanced 252 world-steps/s in the
+216-element case on the same GPU. Rates are individual runs and vary
+with device load. The current solver also permits more lateral slip
+between matching corners during the transition to sliding.
+
 ## Reference results
 
 The [CPU report](validation-cpu.json) and [CUDA report](validation-cuda.json)

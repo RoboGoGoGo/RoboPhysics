@@ -282,6 +282,19 @@ invalidate the affected lane. Keep other lanes running with
 `batch.step(check=False)` and inspect `batch.invalid` before using results.
 Use float64 to check the sensitivity of failure timing to rounding.
 
+The solver sorts swept vertex, edge and triangle bounds along each
+lane's widest axis. It removes duplicate vertices and edges tied by
+intact faces. Only overlapping bounds on different fragments proceed to
+the geometric contact test. Dense overlap can still cost quadratic time.
+
+`batch.fracture.candidate_count` gives the number of feature pairs in
+each lane's most recent attempted step, including any over capacity.
+The default capacity per world is the larger of 68 and 16 times the
+tetrahedron count. A lane that exceeds `batch.fracture.capacity` freezes
+at its last valid state. For dense breakage, set `fragment_capacity` on
+`CudaElastic` or `CudaMixed` and rerun from the same initial conditions.
+Changing this setting requires a new batch and graph.
+
 Run `python -m benchmarks.validation --groups mixed-cuda` to exercise
 fragment recontact alongside intact lanes. The test compares corresponding
 corners across a cut, checks momentum, and records peak allocated device
