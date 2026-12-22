@@ -55,6 +55,24 @@ includes feedback and monitoring. It excludes scene construction and graph
 capture. These thresholds test simulator regressions under the stated contact
 assumptions. Hardware calibration remains open.
 
+## Dense contact checks
+
+Run `python -m benchmarks.validation --groups dense --output build/dense.json`
+with the CPU dependencies. The [recorded run](validation-dense.json) uses
+32 towers of eight blocks each. Alternate bases slide out at 2 m/s on a
+frictionless floor. A tilting block can push its base sideways, so the check
+tracks the horizontal center of mass of each moving tower. It also compares
+the total momentum change with gravity and the measured floor impulses.
+After 220 ms, the seven remaining blocks in each disturbed tower were
+within 0.075 mm of their expected heights. The untouched towers stayed
+within 0.013 mm. The quick run uses eight towers.
+
+The hopper check runs 128 grains for 0.5 s with the slide closed and again
+with the slide opening at 0.28 m/s. In the recorded run all grains stayed
+above the outlet when closed and all passed through when opened. Peak
+overlap reached 7.26% of the grain radius during discharge. The compliant
+grain model is separate from the rigid body solver.
+
 ## Mixed physics checks
 
 Run the first command with the CPU dependencies and the second with

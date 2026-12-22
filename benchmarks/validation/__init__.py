@@ -11,7 +11,7 @@ from time import perf_counter
 
 import numpy as np
 
-from . import engines, hardware, manipulation, mechanics, mixed, systems
+from . import dense, engines, hardware, manipulation, mechanics, mixed, systems
 
 GROUPS = {
     "core": (
@@ -31,6 +31,7 @@ GROUPS = {
         systems.inventories,
         systems.shear_wave,
     ),
+    "dense": (dense.collapse, dense.hopper),
     "manipulation": (manipulation.tripod, manipulation.lift),
     "manipulation-cuda": (
         manipulation.parallel_tripod,

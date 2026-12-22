@@ -421,6 +421,16 @@ spheres if both extrema of rim distance fit within radial tolerance and
 the whole rim projects onto the facing hemisphere. Pressure limits the
 normal force. No vacuum leakage or lip dynamics are simulated.
 
+### Large groups of free bodies
+
+For 64 or more free bodies the scalar CPU solver counts overlapping swept
+intervals along each axis. It can search along the axis with the fewest
+candidates, then restore the original contact order before solving.
+If even the best axis would require buffering more than 64 candidates
+per body on average, the solver streams the original x sweep. The
+[dense contact checks](validation.md#dense-contact-checks) exercise both
+falling and stationary stacks.
+
 ### Continuous sphere queries
 
 `scene.sweep_sphere(center, radius, displacement)` checks the entire

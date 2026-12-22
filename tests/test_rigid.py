@@ -212,3 +212,27 @@ class RigidTests(unittest.TestCase):
         self.assertEqual(len(hits), 1)
         self.assertAlmostEqual(v[0], obj.velocity[0])
         self.assertAlmostEqual(0.08 * v[0] + 0.2 * obj.velocity[0], 0.08)
+
+
+def test_sweep_matches_stable_contact_order_for_anisotropic_scenes():
+    from robophysics._collision import overlapping_pairs
+
+    rng = np.random.default_rng(381)
+    for axis in (0, 1, 2, None):
+        centers = rng.integers(-3, 4, size=(160, 3)) * 0.01
+        if axis is not None:
+            centers[:, axis] *= 10
+        bodies = [Body(1, p, radius=0.025) for p in centers]
+        motion = rng.integers(-1, 2, size=centers.shape) * 0.01
+        low = np.minimum(centers, centers + motion) - 0.025 - 1e-7
+        high = np.maximum(centers, centers + motion) + 0.025 + 1e-7
+        overlap = (low[:, None] <= high[None, :]).all(-1)
+        order = np.argsort(low[:, 0], kind="stable")
+        expected = [
+            (min(i, j), max(i, j))
+            for k, i in enumerate(order)
+            for j in order[:k]
+            if overlap[i, j] and overlap[j, i]
+        ]
+        actual = list(overlapping_pairs(bodies, motion, np.zeros(len(bodies))))
+        assert actual == expected

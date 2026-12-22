@@ -1,0 +1,127 @@
+{
+  "format": "robophysics.validation/1",
+  "quick": false,
+  "strict": false,
+  "groups": [
+    "dense"
+  ],
+  "not_run": [
+    "core",
+    "manipulation",
+    "manipulation-cuda",
+    "mixed",
+    "mixed-cuda",
+    "measurements",
+    "hardware",
+    "mujoco",
+    "pybullet",
+    "cuda"
+  ],
+  "environment": {
+    "python": "3.10.18",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "packages": {
+      "numpy": "2.2.6",
+      "numba": "0.68.1",
+      "scipy": "1.15.3",
+      "mujoco": "3.17.0"
+    },
+    "source_sha256": "b185881a468ffc2740014cc8af7b03e7e6e3e26c041cdf6cb8eb0abf45a7e59a"
+  },
+  "cases": [
+    {
+      "group": "dense",
+      "name": "collapse",
+      "details": {
+        "blocks": 256,
+        "towers": 32,
+        "steps": 110,
+        "dt_s": 0.002
+      },
+      "status": "pass",
+      "metrics": {
+        "momentum_Ns": {
+          "peak": 2.1316282072803006e-14,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "center_travel_m": {
+          "peak": 1.5959455978986625e-16,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "remaining_stack_m": {
+          "peak": 7.464335828952229e-05,
+          "limit": 0.002,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "untouched_stack_m": {
+          "peak": 1.2353245569418636e-05,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 8.897016
+    },
+    {
+      "group": "dense",
+      "name": "hopper",
+      "details": {
+        "grains": 128,
+        "duration_s": 0.5,
+        "closed_dispensed_fraction": 0.0,
+        "open_dispensed_fraction": 1.0
+      },
+      "status": "pass",
+      "metrics": {
+        "closed_overlap_fraction": {
+          "peak": 0.015874739360189773,
+          "limit": 0.15,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "closed_bed_penetration_m": {
+          "peak": 0.0,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "leaked_fraction": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "open_overlap_fraction": {
+          "peak": 0.07254390640609241,
+          "limit": 0.15,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "open_bed_penetration_m": {
+          "peak": 7.60005355158206e-05,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "retained_fraction": {
+          "peak": 0.0,
+          "limit": 0.1,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.291716
+    }
+  ],
+  "counts": {
+    "pass": 2,
+    "warning": 0,
+    "fail": 0
+  },
+  "accepted": true
+}

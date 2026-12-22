@@ -39,8 +39,50 @@ def distance(body, center):
     return -clearance[k], body.rotation[:, k] * (-1 if local[k] >= 0 else 1)
 
 
+def _sparse_pairs(ranges):
+    """Choose a sweep axis for large scenes, keeping the stable x solver order."""
+    count = len(ranges)
+    low = np.stack([r[0] for r in ranges])
+    high = np.stack([r[1] for r in ranges])
+    order = np.argsort(low, axis=0, kind="stable")
+    # Count preceding starts minus strictly earlier ends in each sweep.
+    # Ties at the end point are resting contacts.
+    work = []
+    for axis in range(3):
+        left = low[order[:, axis], axis]
+        past = np.searchsorted(np.sort(high[:, axis]), left, side="left")
+        work.append(count * (count - 1) // 2 - int(past.sum()))
+    axis = int(np.argmin(work))
+    if work[axis] == 0:
+        return ()
+    # Fall back to streaming in x when sorting cannot help or could
+    # require buffering a quadratic number of overlapping pairs.
+    if axis == 0 or work[axis] > 64 * count:
+        return None
+    rank = np.empty(count, dtype=np.intp)
+    rank[order[:, 0]] = np.arange(count)
+    indices = order[:, axis]
+    left = low[indices, axis]
+    end = np.searchsorted(left, high[indices, axis], side="right")
+    u, v = (axis + 1) % 3, (axis + 2) % 3
+    matches = []
+    for k, i in enumerate(indices.tolist()):
+        for j in indices[k + 1 : end[k]].tolist():
+            if (
+                low[i, u] <= high[j, u]
+                and high[i, u] >= low[j, u]
+                and low[i, v] <= high[j, v]
+                and high[i, v] >= low[j, v]
+            ):
+                matches.append((min(i, j), max(i, j)))
+    matches.sort(
+        key=lambda pair: (max(rank[pair[0]], rank[pair[1]]), min(rank[pair[0]], rank[pair[1]]))
+    )
+    return matches
+
+
 def overlapping_pairs(bodies, motion, padding):
-    """Conservative swept AABBs, sorted along x. Include resting contacts."""
+    """Conservative swept AABBs. Include resting contacts."""
     ranges = []
     for i, b in enumerate(bodies):
         extent = b.radius if b.radius is not None else abs(b.rotation) @ b.half + padding[i]
@@ -48,6 +90,11 @@ def overlapping_pairs(bodies, motion, padding):
         lo = np.minimum(b.position, end) - extent - 1e-7
         hi = np.maximum(b.position, end) + extent + 1e-7
         ranges.append((lo, hi, i))
+    if len(ranges) >= 64:
+        matches = _sparse_pairs(ranges)
+        if matches is not None:
+            yield from matches
+            return
     active = []
     for lo, hi, i in sorted(ranges, key=lambda item: item[0][0]):
         active = [r for r in active if r[1][0] >= lo[0]]
