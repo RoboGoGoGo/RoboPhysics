@@ -55,6 +55,26 @@ includes feedback and monitoring. It excludes scene construction and graph
 capture. These thresholds test simulator regressions under the stated contact
 assumptions. Hardware calibration remains open.
 
+## Integration and contact convergence
+
+Run `python -m benchmarks.validation --groups reliability` to reproduce
+the [scalar reliability report](validation-reliability.json). Add `--quick`
+to run 20 ticks of each experiment. The tests use the
+[diagnostics and adaptive step API](world.md#inspecting-a-scalar-step).
+
+| Experiment | Reference | Recorded result |
+| --- | --- | --- |
+| 2,000 elastic rebounds over 50 s | A sphere returns to its starting point after two wall hits per tick | Peak position error 3.33 × 10⁻¹³ m with no measured kinetic energy change |
+| Four resting boxes over 500 ticks | The floor supports the stack's weight and the contact residual stays below 0.1 mm/s | Peak overlap 0.575 µm and peak center displacement 35.2 µm |
+| Spring-driven reversing gears over 5 s | Independent single-coordinate backward Euler integration at the accepted substeps | 573 substeps in 500 ticks with peak energy difference 2.50 × 10⁻¹⁶ J |
+
+The stack starts with four contact passes and may continue to 512. Its
+first four passes leave a 7.47 mm/s normal error. Meeting the stricter
+limit required an average of 209.4 passes per tick. This test deliberately
+disables timestep subdivision to isolate solver convergence. The gear
+comparison checks the discrete equations. The spring loses energy to
+numerical damping, limited here to 0.003 J per tick.
+
 ## Dense contact checks
 
 Run `python -m benchmarks.validation --groups dense --output build/dense.json`

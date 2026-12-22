@@ -415,6 +415,24 @@ def _warm_start(previous, rows, velocity, response, columns):
 
 
 @njit(cache=True)
+def _normal_error(v, columns, jac, normals, target, softness, kn, adhesion, impulses):
+    """Largest remaining projected normal correction, in velocity units."""
+    local = np.empty(jac.shape[2]) if len(columns) else v
+    peak = 0.0
+    for i in range(len(jac)):
+        if len(columns):
+            for k in range(len(local)):
+                local[k] = v[columns[i, k]]
+        normal = normals[i]
+        load = _dot(normal, impulses[i])
+        residual = target[i] - _dot(normal, jac[i] @ local) - softness[i] * load
+        # Separating contacts on the lower impulse bound need no correction.
+        correction = max(-(kn[i] + softness[i]) * (load + adhesion[i]), residual)
+        peak = max(peak, abs(correction))
+    return peak
+
+
+@njit(cache=True)
 def _solve(
     v,
     columns,
@@ -591,6 +609,7 @@ def step_scene(
     constraints=(),
     continuous=False,
     _continuum=None,
+    _solver_stats=None,
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -625,6 +644,7 @@ def step_scene(
         constraints,
         continuous,
         _continuum,
+        solver_stats=_solver_stats,
     )
 
 
@@ -650,6 +670,7 @@ def step_bodies(
     max_impacts=None,
     _continuum=None,
     _travel_limit=None,
+    _solver_stats=None,
 ):
     """Advance free bodies and return dry impacts.
 
@@ -686,6 +707,7 @@ def step_bodies(
         _continuum=_continuum,
         max_impacts=max_impacts,
         travel_limit=_travel_limit,
+        solver_stats=_solver_stats,
     )
     return contacts
 
@@ -730,6 +752,7 @@ def _integrate(
     _continuum=None,
     max_impacts=None,
     travel_limit=None,
+    solver_stats=None,
 ):
     manifold = partial(_collision.manifold, continuous=continuous)
     sphere_plane = partial(_collision.sphere_plane, continuous=continuous)
@@ -890,6 +913,9 @@ def _integrate(
     row_width = n + 6 * min(2, count)
     sparse = width > row_width
     rows = []
+    # Equal free-fall accelerations cancel in a pair's closing speed. If
+    # the lower box meets support, the upper box can still close this gap.
+    support_gap = dt**2 * np.linalg.norm(gravity) if count > 1 else 0.0
     resistance = {}
     flights = {}
     touches = np.zeros(count, dtype=int) if continuous else None
@@ -934,6 +960,7 @@ def _integrate(
                 start = n + 6 * (slot if sparse else idx)
                 J[:, start : start + 3] = _IDENTITY * sign
                 J[:, start + 3 : start + 6] = -sign * _skew(point - bodies[idx].position)
+        awaiting_support = False
         if gap > 1e-7 and not adhesion:
             if sparse:
                 projected = normal @ J
@@ -945,7 +972,14 @@ def _integrate(
             else:
                 speed = normal @ J @ velocity
             if gap + dt * speed > 0:
-                return
+                if (
+                    other is None
+                    or bodies[receiver].radius is not None
+                    or bodies[other].radius is not None
+                    or gap > support_gap
+                ):
+                    return
+                awaiting_support = True
         target = (-gap if gap > 0 else 0.2 * max(0.0, -gap - 1e-7)) / dt
         softness = 0.0
         if (
@@ -1026,7 +1060,7 @@ def _integrate(
                 softness = 1.0 / (dt * denom)
                 if gap <= 0:
                     target = -gap * stiffness / denom
-            elif pair and pair.restitution and not adhesion:
+            elif pair and pair.restitution and not adhesion and not awaiting_support:
                 approach = -(normal @ relative)
                 if approach > pair.threshold:
                     target = max(target, pair.restitution * approach)
@@ -1428,7 +1462,12 @@ def _integrate(
     if count > 1:
         for i, j in overlapping_pairs(bodies, motion, padding):
             for point, normal, gap in manifold(
-                bodies[i], bodies[j], motion[j] - motion[i], padding[i] + padding[j]
+                bodies[i],
+                bodies[j],
+                motion[j] - motion[i],
+                padding[i]
+                + padding[j]
+                + (support_gap if bodies[i].radius is None and bodies[j].radius is None else 0.0),
             ):
                 add(None, point, normal, gap, bodies[i].friction, j, i)
 
@@ -1501,6 +1540,8 @@ def _integrate(
         twist, twist_response = _twist_rows(
             rows, arm, c, inertia, sparse, row_width, lever, fixtures, joint_inv
         )
+    adhesion = np.array([row[14] for row in rows], dtype=float)
+    softness = np.array([row[9] for row in rows], dtype=float)
     solver = (
         velocity,
         columns,
@@ -1510,15 +1551,16 @@ def _integrate(
         targets,
         mu,
         kn,
-        np.array([row[14] for row in rows], dtype=float),
-        np.array([row[9] for row in rows], dtype=float),
+        adhesion,
+        softness,
         kt,
         joint_inv,
         lower,
         upper,
         cap,
         transition,
-        iterations if stages is None else 1,
+    )
+    multipliers = (
         twist,
         twist_response,
         np.einsum("ij,ij->i", twist, twist_response),
@@ -1530,14 +1572,33 @@ def _integrate(
         np.zeros(len(cap)),
     )
     if stages is None:
-        impulses, spin = _solve(*solver, True)
+        impulses, spin = _solve(*solver, iterations, *multipliers, True)
     else:
         # Keep contact, spin, dry friction and stop multipliers across passes.
         for i in range(iterations):
             next(stages)
-            impulses, spin = _solve(*solver, i == iterations - 1)
+            impulses, spin = _solve(*solver, 1, *multipliers, i == iterations - 1)
         if next(stages, False) is not False:
             raise RuntimeError("Mismatched material passes")
+    if solver_stats is not None:
+        used = iterations
+        budget = solver_stats.budget or iterations
+        while True:
+            error = (
+                _normal_error(
+                    velocity, columns, jac, normals, targets, softness, kn, adhesion, impulses
+                )
+                if rows
+                else 0.0
+            )
+            if used >= budget or error <= solver_stats.tolerance:
+                break
+            # Continue from the existing impulses, including friction and stops.
+            extra = min(used, budget - used)
+            impulses, spin = _solve(*solver, extra, *multipliers, True)
+            used += extra
+        solver_stats.iterations += used
+        solver_stats.residual = max(solver_stats.residual, error)
     axial = lever * spin
     rolling = {}
     for idx, pair in resistance.items():

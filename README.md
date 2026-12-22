@@ -864,7 +864,9 @@ using `transition` in m/s. Other pairs retain geometric mixing. Rigid
 contacts closing faster than `threshold` in m/s target the incoming normal
 speed times the restitution coefficient on the first predicted contact
 step. This can reverse velocity up to one step early. Refine the timestep
-for precise impact times. Compliant layers and suction under load keep
+for precise impact times. For free spheres that rebound several times
+in a tick, use [chronological impacts](docs/rigid-manipulation.md#repeated-sphere-impacts-within-a-tick)
+by passing `max_impacts` to `World`. Compliant layers and suction under load keep
 their own response without an added bounce.
 
 ![Two simulated Panda grippers follow the same path. The 12 N grip lifts the red block onto the blue target while the 0.5 N grip leaves it on the orange square.](docs/grip.gif)
@@ -1216,6 +1218,13 @@ python -m unittest discover -s tests
 python -m benchmarks.validation --quick --output build/quick.json
 python -m benchmarks.validation --output build/core.json
 ```
+
+Use [`world.diagnostics()`](docs/world.md#inspecting-a-scalar-step) to check
+rigid overlap, contact convergence, joint alignment and mechanical energy
+changes. `world.step_adaptive(max_contact_error=1e-4, max_iterations=512)`
+lets the solver continue a rigid contact solve before refining the timestep.
+Run `python -m benchmarks.validation --groups reliability` to repeat the
+[rebound, stack and transmission tests](docs/validation.md#integration-and-contact-convergence).
 
 The [mixed physics checks](docs/validation.md#mixed-physics-checks) cover
 deformable impacts, pressing a soft block, robot and machine contact with

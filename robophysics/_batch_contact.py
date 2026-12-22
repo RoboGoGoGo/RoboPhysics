@@ -95,6 +95,7 @@ class Contacts:
         self.zero3 = batch._array(np.zeros((batch.size, 3)))
         self.up = batch._array(np.array([0.0, 0.0, 1.0]))
         self.gravity = batch._array(gravity)
+        self.support_gap = float(self.dt**2 * np.linalg.norm(gravity))
         self.limits = opts.get("limits")
         self.speed = opts.get("speed_limits")
         dry = opts.get("frictionloss")
@@ -513,10 +514,20 @@ class Contacts:
             elif pair and pair.restitution:
                 bounce = -closing * pair.restitution
                 target = xp.where(
-                    (closing < -pair.threshold) & (adhesion == 0) & (bounce > target),
+                    active & (closing < -pair.threshold) & (adhesion == 0) & (bounce > target),
                     bounce,
                     target,
                 )
+            # Include near boxes that can close once the lower box is
+            # supported. The negative gap target still allows free travel.
+            if (
+                a.radius is None
+                and b is not None
+                and b.radius is None
+                and a.name.startswith("body.")
+                and other.startswith("body.")
+            ):
+                active = active | ((kn >= 1e-14) & (gap <= self.support_gap))
             if continuous:
                 names = [name for name in (a.name, other) if name.startswith("body.")]
                 for name in names:

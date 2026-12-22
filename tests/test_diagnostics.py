@@ -108,3 +108,38 @@ def test_soft_energy_and_missing_measurements():
     for bad in [-1, True, np.nan, np.inf, "invalid"]:
         with pytest.raises(ValueError):
             world.diagnostics(max_energy_error=bad)
+
+
+def test_stack_continues_from_prior_passes_and_rejects_unresolved_contact():
+    bodies = [
+        Body(0.2, [0, 0, 0.025 + i * 0.05], half_extents=[0.04, 0.04, 0.025]) for i in range(4)
+    ]
+    world = World(dt=0.002, bodies=bodies, floor=0, iterations=4)
+    world.step()
+    coarse = world.diagnostics(max_contact_error=0.0001)
+    assert coarse.violations == ("contact_error",)
+    assert coarse.contact_error > 0.001
+    world.reset()
+    state, n = world.step_adaptive(max_contact_error=0.0001, max_iterations=256, max_substeps=1)
+    fine = world.diagnostics(max_contact_error=0.0001)
+    assert n == 1 and fine.stable
+    assert 4 < fine.solver_iterations <= 256
+    assert fine.max_penetration < coarse.max_penetration / 10
+    reference = World(dt=0.002, bodies=bodies, floor=0, iterations=fine.solver_iterations)
+    for key, expected in reference.step().items():
+        np.testing.assert_allclose(state[key], expected, atol=1e-12)
+    saved = world.state_dict()
+    with pytest.raises(FloatingPointError, match="contact_error"):
+        world.step_adaptive(max_contact_error=1e-12, max_iterations=8, max_substeps=1)
+    assert saved == world.state_dict() and fine == world.diagnostics(max_contact_error=0.0001)
+    with pytest.raises(ValueError):
+        world.step_adaptive(max_iterations=128)
+
+
+def test_separating_contact_does_not_require_an_impulse():
+    ball = Body(1, [0, 0, 0.1], radius=0.1)
+    ball.velocity[2] = 1
+    world = World(dt=0.002, bodies=[ball], floor=0, iterations=1)
+    world.step_adaptive(max_contact_error=0, max_iterations=8)
+    assert world.diagnostics().solver_iterations == 1
+    assert world.diagnostics().contact_error == 0

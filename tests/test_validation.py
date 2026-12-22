@@ -34,6 +34,14 @@ class ValidationTests(unittest.TestCase):
         self.assertGreater(lift["details"]["peak_pad_force_N"], 1)
         json.dumps(report, allow_nan=False)
 
+    def test_step_reliability(self):
+        report = run(["reliability"], quick=True)
+        self.assertTrue(report["accepted"], report["cases"])
+        rebounds, stack, transmission = report["cases"]
+        self.assertEqual(rebounds["details"]["impacts"], 40)
+        self.assertGreater(stack["details"]["mean_iterations"], 4)
+        self.assertGreater(transmission["details"]["substeps"], transmission["details"]["ticks"])
+
     def test_mixed_physics(self):
         report = run(["mixed"], quick=True)
         self.assertTrue(report["accepted"], report["cases"])

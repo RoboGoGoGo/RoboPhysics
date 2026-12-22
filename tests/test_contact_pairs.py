@@ -92,3 +92,39 @@ class PairTests(unittest.TestCase):
         for k in [{"restitution": 1.01}, {"threshold": -1}, {"kinetic": 0.9}]:
             with self.assertRaises(ValueError):
                 ContactPair(0.2, **k)
+
+
+def _stack_gap(device):
+    # The free-fall speed is identical on both sides. Only a supported
+    # lower box should cause contact across the initial ten-micron gap.
+    for floor in [0.0, -np.inf]:
+        boxes = [
+            Body(0.2, [0, 0, z], half_extents=[0.04, 0.04, 0.025], friction=0)
+            for z in [0.025, 0.07501]
+        ]
+        world = World(dt=0.002, bodies=boxes, floor=floor, iterations=64)
+        batch = WorldBatch(world, 2, device=device, fused=device == "cuda")
+        if device == "cuda":
+            batch.capture()
+        batch.step()
+        for state in (world.step(), batch.state_dict()[0]["state"]):
+            expected = [0, -0.005] if floor == 0 else [-0.01962, -0.01962]
+            np.testing.assert_allclose(
+                [state[f"body.{i}.velocity"][2] for i in range(2)], expected, atol=1e-9
+            )
+        if floor == 0:
+            assert world.diagnostics().max_penetration < 1e-9
+        else:
+            assert not world.contacts
+
+
+def test_stack_gap():
+    _stack_gap("cpu")
+
+
+def test_stack_gap_cuda():
+    import pytest
+
+    if not pytest.importorskip("torch").cuda.is_available():
+        pytest.skip("requires CUDA")
+    _stack_gap("cuda")

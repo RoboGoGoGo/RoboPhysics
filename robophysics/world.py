@@ -430,7 +430,7 @@ class World:
         self._model = hashlib.sha256(blob.encode()).hexdigest()
         self._tick = 0
         self.contacts = ()
-        self._last_advance = (None, 0, 0)
+        self._last_advance = (None, 0, None)
         self._initial = self.state_dict()
         self._validate(self._initial["state"], geometry=True)
         self._machine._prepare(self.dt)
@@ -674,7 +674,7 @@ class World:
     def restore(self, checkpoint):
         """Validate the entire snapshot before replacing live simulation state."""
         self._rewind(self._check_checkpoint(checkpoint), checkpoint["tick"])
-        self._last_advance = (None, 0, 0)
+        self._last_advance = (None, 0, None)
         return self.observe()
 
     def reset(self):
@@ -722,7 +722,7 @@ class World:
             new = v + np.linalg.solve(mass, load)
         self._validate({**self.observe(), "arm.v": new})
         self._extra["arm.v"] = new
-        self._last_advance = (None, 0, 0)
+        self._last_advance = (None, 0, None)
         self.contacts = ()
         return self.observe()
 
@@ -731,7 +731,12 @@ class World:
         return self._advance(actions, steps, 1, None)
 
     def diagnostics(
-        self, *, max_penetration=1e-4, max_constraint_error=1e-6, max_energy_error=None
+        self,
+        *,
+        max_penetration=1e-4,
+        max_constraint_error=1e-6,
+        max_energy_error=None,
+        max_contact_error=None,
     ):
         """Measure current geometry and energy change over the last accepted call.
 
@@ -740,7 +745,7 @@ class World:
         """
         from .diagnostics import limits, measure
 
-        bounds = limits(max_penetration, max_constraint_error, max_energy_error)
+        bounds = limits(max_penetration, max_constraint_error, max_energy_error, max_contact_error)
         return measure(self, self.observe(), *self._last_advance, bounds)
 
     def step_adaptive(
@@ -752,6 +757,8 @@ class World:
         max_penetration=None,
         max_constraint_error=None,
         max_energy_error=None,
+        max_contact_error=None,
+        max_iterations=None,
     ):
         """Advance one control tick. Return the observation and accepted subdivision count."""
         from .diagnostics import limits
@@ -763,11 +770,23 @@ class World:
             or (max_travel is not None and not 0 < max_travel < np.inf)
         ):
             raise ValueError("Expected positive step budget and travel limit")
-        bounds = limits(max_penetration, max_constraint_error, max_energy_error)
+        bounds = limits(max_penetration, max_constraint_error, max_energy_error, max_contact_error)
+        if max_iterations is not None:
+            minimum = self._options.get("iterations", 32 if self._arm is not None else 64)
+            if (
+                type(max_iterations) is not int
+                or max_iterations < minimum
+                or max_contact_error is None
+            ):
+                raise ValueError(
+                    "Provide max_contact_error and an iteration budget at least as large as iterations"
+                )
+            if self._continuum is not None:
+                raise ValueError("Coupled continuum steps require a fixed iteration count")
         count = 1
         while True:
             try:
-                return self._advance(actions, 1, count, max_travel, bounds), count
+                return self._advance(actions, 1, count, max_travel, bounds, max_iterations), count
             except (TimestepError, FloatingPointError):
                 if count >= max_substeps:
                     raise
@@ -813,7 +832,11 @@ class World:
                 )
         return np.vstack(points) if points else np.empty((0, 3))
 
-    def _advance(self, actions, steps, substeps, max_travel, bounds_check=None):
+    def _advance(
+        self, actions, steps, substeps, max_travel, bounds_check=None, max_iterations=None
+    ):
+        from .diagnostics import _SolverStats, has_energy, measure
+
         dt = self.dt / substeps
         actions = {} if actions is None else actions
         if (
@@ -836,6 +859,15 @@ class World:
                     liquid=self._continuum.liquid,
                     tank_origin=self._continuum.origin,
                 )
+            stats = None
+            if "max_impacts" not in opts and (
+                self._arm is not None
+                or self._bodies
+                or self._machine.fixtures
+                or self._continuum is not None
+            ):
+                stats = _SolverStats((bounds_check or {}).get("contact_error"), max_iterations)
+                opts["_solver_stats"] = stats
             events = None
             if "max_impacts" in opts:
                 opts["_travel_limit"] = max_travel
@@ -927,19 +959,9 @@ class World:
             self.contacts = tuple(hits if events is None else events)
             result = self.observe()
             self._validate(result)
-            from .diagnostics import has_energy, measure
-
             count = steps * substeps
-            sweeps = 0
-            if events is None and (
-                self._arm is not None
-                or self._bodies
-                or self._machine.fixtures
-                or self._continuum is not None
-            ):
-                sweeps = count * opts.get("iterations", 32 if self._arm is not None else 64)
             if bounds_check:
-                report = measure(self, result, before, count, sweeps, bounds_check)
+                report = measure(self, result, before, count, stats, bounds_check)
                 for key in bounds_check:
                     if getattr(report, key) is None:
                         raise ValueError(f"Diagnostic unavailable for this world: {key}")
@@ -947,7 +969,7 @@ class World:
                     raise FloatingPointError(
                         "Adaptive limits exceeded: " + ", ".join(report.violations)
                     )
-            self._last_advance = (before if has_energy(self) else None, count, sweeps)
+            self._last_advance = (before if has_energy(self) else None, count, stats)
             return result
         except Exception:
             self._rewind(before, tick, contacts)

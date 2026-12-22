@@ -328,6 +328,14 @@ previous report. Solver iterations count rigid solver passes across accepted
 substeps. The [event solver](rigid-manipulation.md#repeated-sphere-impacts-within-a-tick)
 reports zero passes and counts its chronological contacts instead.
 
+For the iterative solver, `contact_error` measures the largest remaining
+normal correction in m/s across all accepted substeps. For each contact
+the solver evaluates one more normal impulse update at the final velocity,
+clips it at the contact's lower impulse bound and converts that change to
+speed using the effective inverse mass and compliance. A separating pair
+with zero load needs no correction. This metric covers rigid contact
+normals. It excludes friction convergence and material strain.
+
 ### Adaptive physics steps
 
 Use `state, count = world.step_adaptive(actions, max_substeps=32, max_travel=0.002)`
@@ -343,6 +351,23 @@ checks the endpoint of the trial tick before committing it. An unavailable
 measurement raises `ValueError`. For example, a 0.5 kg slider with a
 500 N/m spring displaced 20 mm in zero gravity needs four substeps to keep
 the absolute energy change below 0.003 J over its first 10 ms tick.
+
+If a rigid stack needs more contact iterations, set an error limit in
+m/s and an iteration budget per substep.
+
+```python
+state, count = world.step_adaptive(max_contact_error=1e-4, max_iterations=512)
+report = world.diagnostics(max_contact_error=1e-4)
+print(report.contact_error, report.solver_iterations)
+```
+
+The solver begins with the world's configured iteration count, then doubles
+the number of passes up to the budget. Each continuation reuses the
+normal, friction, spin and joint-stop impulses. If a substep still exceeds
+the limit, the world retries the tick with shorter substeps. Without
+`max_iterations`, only the timestep can change. Coupled continuum models
+require fixed contact iteration counts. The event solver has no iterative
+contact residual.
 
 The optional travel limit in meters compares endpoints of each substep
 for particles, deformable vertices, sphere centers and box corners.

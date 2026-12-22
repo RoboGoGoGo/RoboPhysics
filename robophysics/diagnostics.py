@@ -15,6 +15,14 @@ from .mechanisms import DistanceClosure, JointCoupling, mounted_arm
 from .scene import Fixed
 
 
+@dataclass
+class _SolverStats:
+    tolerance: float | None = None
+    budget: int | None = None
+    iterations: int = 0
+    residual: float = 0.0
+
+
 @dataclass(frozen=True)
 class Diagnostics:
     """Mechanical energy in J, rigid overlap in m, closure error in m or rad."""
@@ -23,6 +31,7 @@ class Diagnostics:
     substeps: int
     solver_iterations: int
     contact_count: int
+    contact_error: float | None
     max_penetration: float | None
     constraint_error: float
     mechanical_energy: float | None
@@ -182,11 +191,12 @@ def penetration(world, tree):
     return float(peak)
 
 
-def limits(max_penetration, max_constraint_error, max_energy_error):
+def limits(max_penetration, max_constraint_error, max_energy_error, max_contact_error):
     bounds = {
         "max_penetration": max_penetration,
         "constraint_error": max_constraint_error,
         "energy_drift": max_energy_error,
+        "contact_error": max_contact_error,
     }
     for key, value in bounds.items():
         if value is not None and (
@@ -196,7 +206,7 @@ def limits(max_penetration, max_constraint_error, max_energy_error):
     return {key: v for key, v in bounds.items() if v is not None}
 
 
-def measure(world, state, before, substeps, sweeps, bounds):
+def measure(world, state, before, substeps, stats, bounds):
     tree = _tree(world, state)
     mechanical = energy(world, state, tree)
     drift = (
@@ -205,6 +215,7 @@ def measure(world, state, before, substeps, sweeps, bounds):
         else (0.0 if before is None else mechanical - energy(world, before))
     )
     values = {
+        "contact_error": None if stats is None else stats.residual,
         "max_penetration": penetration(world, tree),
         "constraint_error": constraint_error(world, state, tree),
         "mechanical_energy": mechanical,
@@ -221,7 +232,7 @@ def measure(world, state, before, substeps, sweeps, bounds):
     return Diagnostics(
         world.time,
         substeps,
-        sweeps,
+        0 if stats is None else stats.iterations,
         len(world.contacts),
         **values,
         stable=stable,
