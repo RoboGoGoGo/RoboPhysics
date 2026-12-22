@@ -339,8 +339,6 @@ class World:
         if continuum or stitches or material_contacts or tank_origin is not None:
             from ._continuum import Continuum
 
-            if material is not None:
-                raise ValueError("Choose bonded material or continuum materials")
             self._continuum = Continuum(
                 self, materials, liquid, tank_origin, stitches, material_contacts
             )
@@ -349,17 +347,26 @@ class World:
         if material is not None:
             if (
                 not isinstance(material, BondedMaterial)
-                or not spheres
+                or (not spheres and not materials)
                 or any(s.radius is None for s in spheres)
                 or bodies
                 or machine.fixtures
                 or options.get("scene") is not None
             ):
                 raise ValueError(
-                    "Bonded material requires spherical robot probes and optional floor only"
+                    "Use a bonded network with spherical probes or deformable surfaces and optional floor"
                 )
             self._network, initial = deepcopy(material).bind(self.dt, self._spheres)
+            if not spheres:
+                for key in (
+                    "material.pad_force",
+                    "material.contact_normal",
+                    "material.contact_impulse",
+                ):
+                    del initial[key]
             self._extra.update(initial)
+            if self._continuum is not None:
+                self._continuum.bind_nodes(self)
             self._actions.add("material.force")
             model = (*model, self._network)
         if self._free_root:
@@ -529,17 +536,24 @@ class World:
             raise ValueError(f"Out of range: {key}")
         return value
 
-    def _coupled_effort(self, mass, bias, origins, rotations, *, dt):
+    def _advance_nodes(self, gravity, dt, probes):
+
         state = {k: v[None] for k, v in self._extra.items() if k.startswith("material.")}
         reaction, fields = self._network.advance(
             np,
             state,
-            self._arm.gravity,
+            np.asarray(gravity),
             dt,
             self._options.get("floor", -np.inf),
-            scalar_probes(self, origins, rotations),
+            probes,
         )
         self._extra.update({k: v[0] for k, v in fields.items()})
+        return reaction
+
+    def _coupled_effort(self, mass, bias, origins, rotations, *, dt):
+        reaction = self._advance_nodes(
+            self._arm.gravity, dt, scalar_probes(self, origins, rotations)
+        )
         base = (
             self._root_effort(mass, bias, origins, rotations)
             if self._free_root
@@ -771,6 +785,8 @@ class World:
                             else start + (goal - start) * ((i + 1) / substeps)
                         )
                     if self._arm is None:
+                        if self._network is not None:
+                            self._advance_nodes(opts.get("gravity", (0, 0, -9.81)), dt, ())
                         hits = self._machine.step(dt, bodies=self._bodies, **opts)
                     else:
                         if self._motor is not None and i % substeps == 0:
@@ -798,7 +814,9 @@ class World:
                         if self._free_root:
                             arm = mounted_arm(arm, self._extra["arm.base_rotation"])
                             effort = self._root_effort
-                        if self._network is not None:
+                        if self._network is not None and not self._spheres:
+                            self._advance_nodes(arm.gravity, dt, ())
+                        elif self._network is not None:
                             effort = partial(self._coupled_effort, dt=dt)
                         q, v, hits = self._machine.step_scene(
                             arm,

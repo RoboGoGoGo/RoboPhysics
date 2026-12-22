@@ -833,6 +833,9 @@ def _integrate(
         solids, response_grid = wet_parts(
             bodies, inertia, velocity, joint_inv, linked, origin, liquid.mesh_margin
         )
+        nodes = _continuum.nodes if _continuum is not None else None
+        if nodes is not None:
+            solids = nodes.grid_shapes(origin)
         if c is None or articulated:
             reaction = liquid._advance(dt, gravity, (), joint_inv[:0, :0], solids, membrane)
             if articulated:
@@ -843,6 +846,8 @@ def _integrate(
         else:
             reaction = c.liquid_impulses(liquid, dt, origin, solids, membrane)
             velocity[:robot_n] = c.dq / dt
+        if nodes is not None:
+            nodes.receive(solids, dt)
     # Each row couples the articulated tree to at most two free bodies.
     # Keep direct velocity access for small scenes where the widths coincide.
     row_width = n + 6 * min(2, count)

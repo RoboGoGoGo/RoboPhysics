@@ -55,6 +55,7 @@ class Continuum:
         self.seams = _bind_stitches(materials, stitches)
         self.stitch_impulses = np.zeros((len(self.seams), 3))
         self.surfaces = {}
+        self.nodes = None
         probes, bodies = len(world._spheres), len(world._bodies)
         # Preserve order: vertex projections and stitch indices depend on it.
         config = []
@@ -166,6 +167,15 @@ class Continuum:
             # Older worlds with a static scene had no support reactions.
             self.config += ("fixed_impulses",)
 
+    def bind_nodes(self, world):
+        self.nodes = _Nodes(world._network, world._extra)
+        for name, s in self.surfaces.items():
+            s.node_impulses = np.zeros_like(self.nodes.motion[:, :3])
+            world._fields[f"material.{name}.node_impulses"] = (s, "node_impulses")
+        if self.liquid is not None:
+            self.nodes.wet = np.zeros_like(self.nodes.motion[:, :3])
+            world._fields["material.liquid_impulses"] = (self.nodes, "wet")
+
     def validate(self, state, *, geometry=False):
         if self.liquid is not None:
             x = state["liquid.position"]
@@ -206,6 +216,7 @@ class Continuum:
             group = _Contacts(
                 surface, c, bodies, inertia, n, displacement, self.scene, parts, inverse
             )
+            group.nodes = self.nodes
             groups.append(group)
             m = surface.model
             opts = {"friction": friction} if isinstance(m, SoftBody) else {}
@@ -225,6 +236,8 @@ class Continuum:
         if self.liquid is not None:
             yield [next(s) for s in stages]
         # The fluid solve may have accelerated both the robot and free bodies.
+        if self.nodes is not None:
+            self.nodes.prepare(dt)
         displacement[:] = velocity * dt
         predicted = [next(s) for s in stages]
         for pair in self.pairs:
@@ -242,6 +255,8 @@ class Continuum:
             if next(stage, False) is not False:
                 raise RuntimeError("Mismatched material iteration count")
             group.publish(dt)
+        if self.nodes is not None:
+            self.nodes.publish(dt)
         self.stitch_impulses[:] = loads / dt
         for i, pair in enumerate(self.pairs):
             self.contact_impulses[i] = pair.impulse(dt)
@@ -295,6 +310,28 @@ class _Contacts:
             inv = np.eye(6) / b.mass
             inv[3:, 3:] = self.inertia[i]
             add(b, inv, self.dq[start : start + 6], self.surface.body_impulses[i])
+        if self.nodes is not None:
+            spec = self.nodes.network.spec
+            for i, center in enumerate(self.nodes.state["material.contact_point"]):
+                inv = self.nodes.inverse[i]
+                rows, used = _prepare(
+                    None,
+                    None,
+                    None,
+                    0,
+                    center,
+                    spec.radius + offset,
+                    spec.radius,
+                    inv,
+                    self.nodes.motion[i],
+                    initial,
+                    predicted,
+                    faces,
+                    w,
+                )
+                self.rows.append(
+                    (rows, used, self.nodes.motion[i], spec.friction, self.surface.node_impulses[i])
+                )
         self.surface.fixture_impulses.fill(0)
         for i, part, twist in self.parts:
             add(
@@ -372,3 +409,55 @@ class _Pair:
     def impulse(self, dt):
         ids, weights, _, multipliers = self.rows
         return ((ids < self.split) * weights).sum(1) @ multipliers / dt
+
+
+class _Nodes:
+    """Share translational motion across wet, dry and breakable particle contacts."""
+
+    def __init__(self, network, state):
+        self.network, self.state = network, state
+        count = len(network.fixed)
+        self.motion = np.zeros((count, 6))
+        self.inverse = np.zeros((count, 6, 6))
+        self.inverse[:, :3, :3] = np.eye(3) / network.spec.mass
+        self.inverse[network.fixed[:, 0]] = 0
+
+    def grid_shapes(self, origin):
+        from .liquid import _Hulls, _Solids
+
+        n = len(self.motion)
+        speeds = np.zeros_like(self.motion)
+        speeds[:, :3] = self.state["material.velocity"]
+        return _Solids(
+            self.state["material.contact_point"] - origin,
+            np.broadcast_to(np.eye(3), (n, 3, 3)),
+            np.zeros((n, 3)),
+            np.full(n, self.network.spec.radius),
+            self.inverse[:, 0, 0],
+            self.inverse[:, 3:, 3:],
+            speeds,
+            np.zeros_like(speeds),
+            _Hulls(
+                np.zeros(n + 1, np.int64),
+                np.empty((0, 2, 3)),
+                np.zeros(1, np.int64),
+                np.empty((0, 4)),
+            ),
+            np.empty((0, 0)),
+        )
+
+    def receive(self, solids, dt):
+        self.wet[:] = solids.impulses[:, :3]
+        self.state["material.velocity"][:] = solids.velocity[:, :3]
+        self.state["material.position"][:] = (
+            self.state["material.contact_point"] + dt * solids.velocity[:, :3]
+        )
+
+    def prepare(self, dt):
+        self.motion[:, :3] = dt * self.state["material.velocity"]
+
+    def publish(self, dt):
+        self.state["material.position"][:] = (
+            self.state["material.contact_point"] + self.motion[:, :3]
+        )
+        self.state["material.velocity"][:] = self.motion[:, :3] / dt

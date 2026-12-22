@@ -220,17 +220,22 @@ class _Network:
             )
             velocity[..., :2] = tangent * scale[..., None]
         velocity = xp.where(self.fixed, 0.0, velocity)
+        contact = {}
+        if reactions:
+            contact = {
+                "material.pad_force": xp.stack(reactions, 1),
+                "material.contact_normal": xp.stack(normals, 1),
+                "material.contact_impulse": xp.stack(impulses, 1),
+            }
         return joint, {
+            **contact,
             **extra,
             "material.position": p + dt * velocity,
             "material.velocity": velocity,
             "material.rest_length": rest,
             "material.intact": intact * active,
             "material.loss": state["material.loss"] + xp.clip(loss, 0.0, None),
-            "material.pad_force": xp.stack(reactions, 1),
             "material.contact_point": p + 0.0,
-            "material.contact_normal": xp.stack(normals, 1),
-            "material.contact_impulse": xp.stack(impulses, 1),
             "material.floor_impulse": xp.where(self.fixed, 0.0, m.mass * (velocity - before)),
         }
 

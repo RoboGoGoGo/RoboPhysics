@@ -262,8 +262,8 @@ compression can still reject a step. The solver checks volume and speed
 as the flow evolves. Ordinary `step()` always uses that fixed step. Both APIs enforce the constructor bounds.
 
 This path supports one scalar CPU world with a fixed particle count.
-`WorldBatch` rejects these scenes. The separate `material=` option for
-bonded grains cannot be combined with `materials=` or `liquid=`.
+`WorldBatch` rejects scenes with deformable surfaces or particle liquid.
+A [bonded network](#bonded-materials) can share the scalar world with both.
 Robot and free-body spheres and boxes can touch water and deformable
 surfaces in the same step. Convex mesh bodies and robot mesh probes can
 couple to water in worlds without deformable surfaces.
@@ -662,8 +662,20 @@ on the probes. Touch, wrench and contact events use the node center for
 force application. The collision radius gives the contact onset. Record
 individual nodes with camera IDs node.0, node.1 and so on.
 
-Only an optional horizontal floor and robot probes collide with the
-network. There is no self-contact, bending law or tetrahedral fracture.
+For loose grains set `particle_contacts=True` and pass an empty bond list.
+For a breakable structure, enable the same flag so fragments collide
+once their bonds fail. Contact between nodes uses a compliant normal
+force and Coulomb friction. Nodes carry linear momentum only.
+
+In a CPU `World`, combine `material=network` with `materials={"pad": pad}`
+to catch fragments on a soft solid or sheet. A robot is optional when a
+surface is present. Each node contacts the actual triangles and transfers
+an equal and opposite impulse to the mesh. Read the impulse on each node
+in `material.pad.node_impulses`. Add `liquid=water` for a shared grid and
+read `material.liquid_impulses` for the water impulse on each node.
+Network scenes support a floor and spherical robot probes. Free rigid
+bodies, fixtures and static scenes remain unsupported with a network.
+Fracture severs network bonds. The tetrahedral mesh retains its topology.
 Use diagonal bonds for shear resistance. This explicit model targets
 small networks. Check results at a shorter timestep, especially when a
 light tool touches several nodes. The timestep guard bounds the isolated
