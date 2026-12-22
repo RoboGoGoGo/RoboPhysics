@@ -24,6 +24,7 @@ class CudaElastic(Batch):
     ):
         if (
             not isinstance(body, SoftBody)
+            or body.fracture is not None
             or not dt <= body.max_dt
             or not floor < np.inf
             or not 0 <= friction < np.inf

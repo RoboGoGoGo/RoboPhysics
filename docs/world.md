@@ -695,7 +695,8 @@ in `material.pad.node_impulses`. Add `liquid=water` for a shared grid and
 read `material.liquid_impulses` for the water impulse on each node.
 Network scenes support a floor and spherical robot probes. Free rigid
 bodies, fixtures and static scenes remain unsupported with a network.
-Fracture severs network bonds. The tetrahedral mesh retains its topology.
+Network damage severs bonds. To release faces in a solid, enable
+[tetrahedral fracture](deformable-materials.md#tetrahedral-fracture) on that body.
 Use diagonal bonds for shear resistance. This explicit model targets
 small networks. Check results at a shorter timestep, especially when a
 light tool touches several nodes. The timestep guard bounds the isolated

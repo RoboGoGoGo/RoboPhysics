@@ -32,8 +32,48 @@ friction. Pins override floor response. The returned impulses are in N s.
 `max_dt` estimates a step from rest altitudes and wave speed. Refine it
 under strong compression or stiffening. Inverted elements or a violated
 Gent limit reject the step. Very high bulk moduli can cause locking.
-The solver omits plastic crushing, fracture, self-contact and general
-two-way rigid contact.
+Use [World](world.md#mesh-tools-and-supports) for two-way contact with rigid
+tools. Permanent crushing is outside this elastic model.
+
+### Tetrahedral fracture
+
+On CPU, call `with_fracture(tensile_strength)` to create a separate
+breakable body. The strength in Pa can be a scalar or one value per
+internal face. The example pulls the two ends of a small specimen apart.
+
+```python
+import numpy as np
+from robophysics import World
+from robophysics.elastic import Elastic, SoftBody
+
+part = SoftBody(
+    np.array([[-1, -1, 0], [1, -1, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]]) * 0.02,
+    [[0, 1, 2, 3], [0, 2, 1, 4]],
+    Elastic(700, 16000, 45000),
+).with_fracture(5.0)
+part.v[:, 2] = np.sign(part.x[:, 2]) * 0.1
+world = World(dt=0.0001, gravity=(0, 0, 0), materials={"part": part})
+out = world.step(steps=5)
+print(out["material.part.intact"], out["material.part.traction"])
+```
+
+Each tetrahedron owns four corners. `part.fracture.source` maps each
+corner to the original vertex. Prescribe forces and pins on the expanded
+arrays. Divide a total vertex force among its copies to avoid multiplying
+the load. `part.fracture.cells` lists the two elements sharing each face.
+The solver ties copies across intact faces by mass-weighted projection.
+
+At the end of each step the solver averages the adjoining Cauchy stresses
+and projects the stress onto the current face normal. When normal tension
+reaches the strength, the interface releases permanently. The next step
+uses both exposed triangles for contact. The traction readout retains the
+failure value. Checkpoints preserve breaks and reset restores the initial
+connectivity. Disconnected fragments can collide again without friction.
+
+The 5 Pa threshold illustrates failure in a test specimen. Calibrate
+strength independently. Cracks follow existing faces and depend on mesh
+resolution. The model has no prescribed fracture energy, shear failure
+law or self-contact within a partially connected fragment.
 
 ### Robot and platen contact
 

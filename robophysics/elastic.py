@@ -181,6 +181,7 @@ class SoftBody:
             raise ValueError(
                 "Expected indexed tetrahedra with distinct cells and no unused vertices"
             )
+        self.fracture = None
         self.material = material
         self.branches = tuple(branches)
         if not all(isinstance(branch, Maxwell) for branch in self.branches):
@@ -266,8 +267,25 @@ class SoftBody:
                 raise FloatingPointError("Invalid viscoelastic state")
         return stress, energy
 
-    @cached_property
+    def with_fracture(self, tensile_strength):
+        """Copy into a brittle model with a strength in Pa per shared triangle.
+
+        Each tetrahedron has its own four nodes. fracture.source maps them
+        to the original mesh. Copies initially share motion across intact faces.
+        """
+        from ._fracture import split_body
+
+        return split_body(self, tensile_strength)
+
+    @property
     def surface(self):
+        """The exterior and both sides of broken interfaces."""
+        if self.fracture is not None:
+            return self.fracture.surface(self._boundary)
+        return self._boundary
+
+    @cached_property
+    def _boundary(self):
         """Outward boundary triangles and their incident tetrahedron indices."""
         faces = self.cells[:, [[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]]].reshape(-1, 3)
         _, first, count = np.unique(
@@ -350,8 +368,13 @@ class SoftBody:
         impulse = -duration * load
         if not np.isfinite(impulse).all():
             raise FloatingPointError("Invalid support impulse")
+        if self.fracture is not None:
+            traction = self.fracture.failure(self, self.x, F)
         if self.branches:
             self._history_update(F, F, duration)
+        if self.fracture is not None:
+            self.fracture.traction[:] = traction
+            self.fracture.intact[:] *= traction < self.fracture.strength
         self.plane_impulses = np.empty((0, 3))
         self.liquid_impulses.fill(0)
         self.reaction[:] = impulse
@@ -446,7 +469,7 @@ class SoftBody:
             # Include the fluid load even on driven vertices. Their supports
             # supply the opposite impulse when imposing the prescribed motion.
             free += wet / self.mass[:, None]
-        if not planes and _constraints is None:
+        if not planes and _constraints is None and self.fracture is None:
             # Retain the floor-only integrator and the same arithmetic as CUDA.
             v = free.copy()
             if np.isfinite(floor):
@@ -470,8 +493,13 @@ class SoftBody:
             raise FloatingPointError("Invalid soft body state")
         next_F = _edges(x[self.cells]) @ self.inverse
         self.material.stress(next_F)
+        if self.fracture is not None:
+            traction = self.fracture.failure(self, x, next_F)
         if self.branches:
             self._history_update(F, next_F, dt)
+        if self.fracture is not None:
+            self.fracture.traction[:] = traction
+            self.fracture.intact[:] *= traction < self.fracture.strength
         if liquid is not None:
             self.liquid_impulses[:] = wet
         else:
@@ -485,6 +513,9 @@ class SoftBody:
         x[self.pinned] = self.targets[self.pinned]
         if not np.isfinite(x).all():
             raise FloatingPointError("Invalid soft body state")
+        tie = None if self.fracture is None else self.fracture.constraints(self)
+        if tie is not None:
+            tie(x)
         if constraints is not None:
             w = np.where(self.pinned, 0.0, 1 / self.mass)
             constraints.prepare_surface(self.x, self.surface[0], x, w)
@@ -497,12 +528,18 @@ class SoftBody:
             motion = np.array([p.velocity for p in planes]) * dt
             mu = np.array([p.friction for p in planes], dtype=float)
             corrections = np.zeros((len(planes), *x.shape))
-        for _ in range(iterations if constraints is not None or len(planes) > 1 else 1):
+        for _ in range(
+            iterations if constraints is not None or tie is not None or len(planes) > 1 else 1
+        ):
             if constraints is not None:
                 constraints.solve(x)
             if planes:
                 _resolve_planes(self.x, x, self.pinned, points, normals, motion, mu, corrections)
+            if tie is not None:
+                tie(x)
             yield None
+        if tie is not None:
+            tie(x)
         impulses = (
             -np.einsum("i,pij->pj", self.mass, corrections) / dt if planes else np.empty((0, 3))
         )

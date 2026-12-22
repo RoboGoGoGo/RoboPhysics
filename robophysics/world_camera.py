@@ -119,7 +119,9 @@ class WorldCamera:
             for name, surface in continuum.surfaces.items():
                 index, color = assign(f"material.{name}")
                 mesh = surface.model
-                faces = mesh.faces if hasattr(mesh, "faces") else mesh.surface[0]
+                # Keep both sides of potential cracks in the render mesh.
+                # Intact internal faces remain hidden by the outer boundary.
+                faces = mesh.faces if hasattr(mesh, "faces") else mesh._boundary[0]
                 self._meshes.append((slice(geo.count, geo.count + len(mesh.x)), mesh))
                 geo.add(index, mesh.x, faces, color)
             water = continuum.liquid

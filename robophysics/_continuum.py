@@ -95,6 +95,10 @@ class Continuum:
                     raise ValueError(f"Timestep above max_dt for {name}")
                 register(prefix, model, "reaction", "relaxed_strain", "dissipated")
                 rest = (model.rest, model.cells, model.branches)
+                if model.fracture is not None:
+                    f = model.fracture
+                    register(prefix, f, "intact", "traction")
+                    rest = (*rest, f.source, f.strength)
             else:
                 register(prefix, model, "_edge_force", "_hinge_force", "rest_angles")
                 rest = (
@@ -190,6 +194,15 @@ class Continuum:
             if isinstance(m, SoftBody):
                 if state[f"material.{name}.dissipated"] < 0:
                     raise ValueError("Negative material dissipation")
+                if m.fracture is not None:
+                    intact = state[f"material.{name}.intact"]
+                    if not np.isin(intact, [0.0, 1.0]).all():
+                        raise ValueError("Invalid fracture history")
+                    if geometry:
+                        i, j = m.fracture.links[intact > 0].reshape(-1, 2).T
+                        p = state[f"material.{name}.position"]
+                        if not np.allclose(p[i], p[j], rtol=0, atol=1e-12):
+                            raise ValueError("Separated vertices on an intact interface")
                 if geometry:
                     x = state[f"material.{name}.position"]
                     try:
@@ -403,6 +416,12 @@ class _Pair:
         )
 
     def prepare(self, groups, predicted):
+        first, second = groups[self.a].surface.model, groups[self.b].surface.model
+        if any(getattr(model, "fracture", None) is not None for model in (first, second)):
+            left, u = _features(first, 0)
+            right, v = _features(second, self.split)
+            self.features = (np.vstack((left, right)), np.r_[u, v])
+            self.boundary = len(left)
         self.initial = np.vstack((groups[self.a].initial, groups[self.b].initial))
         x, w = predicted[self.a]
         y, u = predicted[self.b]
