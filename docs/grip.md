@@ -1,5 +1,6 @@
 # Can a fixed gap hold a relaxing pad?
 
+[Watch the two grasps side by side](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/forcehold.mp4).
 [Try the grasp in Studio](http://localhost:8767/scene/forcehold) or open
 `forcehold.html` in the [offline bundle](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip).
 Choose **Hold a fixed gap** and compare **Mean load per jaw** with
@@ -11,7 +12,7 @@ Two flat jaws squeeze a 50 mm cube on a pedestal. Both trials close the
 gap by 1.1 mm over 40 ms. At that point the load is 1.99 N per jaw.
 The carriage waits 80 ms, rises 40 mm over 220 ms, then holds for 80 ms.
 
-- At a fixed 48.90 mm gap the load decays to 0.86 N. The carriage moves
+- At a fixed 48.90 mm gap the load decays to 0.87 N. The carriage moves
   upward but the pad stays on the pedestal.
 - Force feedback closes the gap to 47.00 mm. The final load is 2.42 N
   per jaw and the bottom of the pad clears the pedestal by 37.88 mm.

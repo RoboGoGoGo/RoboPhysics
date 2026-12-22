@@ -1,9 +1,8 @@
 # RoboPhysics documentation
 
-The [video gallery](../README.md#video-gallery) shows ten simulations,
-from a robot grasp through three camera channels to the collapse of a
-water column. [Explore the interactive 3D viewer](../README.md#interactive-3d-viewer) or [render the clips locally](../README.md#render-the-videos)
-to see how changing the model affects the motion.
+[Browse all 140 simulations](gallery.md) to find a task by its physical model. Each preview links to the JSON definition used by the engine. To compare two runs before installing anything, watch the [soft grasp and powered tap](../README.md#compare-two-runs) or [robot recordings](../README.md#robot-recordings).
+
+The [ten-clip reel](../README.md#video-gallery) covers contact, mechanisms, materials and fluids. You can [inspect the recordings in Studio](../README.md#interactive-3d-viewer) or [render the clips locally](../README.md#render-the-videos).
 
 Start with the [two-world push example](../README.md#compare-two-actions-in-python)
 to see how actions affect the same scene. For a feedback controller, run

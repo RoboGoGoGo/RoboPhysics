@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 import numpy as np
@@ -51,18 +52,13 @@ class AssetTests(unittest.TestCase):
                 run = json.loads(data)["run"]
                 run["frames"] = [run["frames"][0], run["frames"][-1]]
                 rows.append(run)
-        subprocess.run(
-            [
-                "node",
-                "-e",
-                """
+        # The bundled hardware exceeds the OS limit for a single node -e argument.
+        program = """
 const assert = require("node:assert/strict");
 const input = require("node:fs").readFileSync(0, "utf8");
 const document = {getElementById:()=>({textContent:input}),querySelectorAll:()=>[]};
 const localStorage = {getItem:()=>null};
-"""
-                + code
-                + """
+""" + code + """
 const view = new Studio.View({getContext:()=>null, width:1200, height:800});
 for (const run of Studio.data) {
   assert.ok(Object.hasOwn(Studio.featured,run.example),run.example);
@@ -80,10 +76,18 @@ for (const run of Studio.data) {
   view.model(run, "collision");
   assert.equal(view.parts.length,run.mesh.length);
 }
-""",
-            ],
-            input=json.dumps(rows),
-            text=True,
-            check=True,
-            timeout=120,
-        )
+"""
+        with TemporaryDirectory() as folder:
+            script = Path(folder) / "check.cjs"
+            script.write_text(program, encoding="utf-8")
+            subprocess.run(
+                ["node", str(script)],
+                input=json.dumps(rows),
+                text=True,
+                check=True,
+                timeout=120,
+            )
+
+    @unittest.skipUnless(shutil.which("node"), "Gallery check requires Node.js")
+    def test_scene_gallery(self):
+        subprocess.run(["node", ROOT / "scripts/scene_gallery.cjs", "--check"], check=True)

@@ -1,24 +1,37 @@
 # RoboPhysics
 
-**RoboPhysics is an open-source Python simulator for robot control and training data generation.**
-Load a robot from URDF, give it a task and record what it sees and does.
-Replay the same starting state with a different action to see how contact,
-motion and task success change.
+**RoboPhysics is an open-source Python physics engine for building 3D simulations of robots interacting with machines, materials and one another.** Load a robot from URDF, connect a motor to a pump or give two robots a shared load. The engine computes how forces pass through joints, contacts and deformable bodies as the scene moves.
 
-For vision-language-action (VLA) research, [record paired episodes](#generate-robot-training-data)
-with instructions, calibrated images, actions and outcomes. For controller
-experiments, [run independent worlds](#batch-simulation-and-cuda) on CPU or CUDA.
-The core runs headlessly with Python 3.10+ and NumPy.
+[**Install**](#install-and-run) · [**First simulation**](#compare-two-actions-in-python) · [**Browse 140 scenes**](docs/gallery.md) · [**Videos**](#video-gallery) · [**Offline replays**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip) · [**Python API**](docs/README.md#choose-an-api)
 
-**Start here** · [Install](#install-and-run) · [Training data](#generate-robot-training-data) · [Videos](#video-gallery) · [3D viewer](#interactive-3d-viewer) · [First simulation](#compare-two-actions-in-python)
+| [Two robots, one crate](#shared-robot-worlds) | [Motor and transmission](docs/gallery.md#electric-drives) | [Water relay](docs/gallery.md#liquid) |
+| :---: | :---: | :---: |
+| [![Two quadrupeds pushing the same crate](robophysics/viewer_data/previews/team_push.jpg)](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/main/docs/team_push.mp4) | [![The driven shaft and load arm of a flexible servo](robophysics/viewer_data/previews/servo.jpg)](robophysics/tasks_data/servo.json) | [![Two floats in an acrylic tank](robophysics/viewer_data/previews/relay.jpg)](robophysics/tasks_data/relay.json) |
+| Change one gait and measure how far the crate turns. | Vary speed feedback and watch the load overshoot its target. | Drive one slider and measure the impulse the water delivers to the other. |
 
-**Build a simulation** · [Manipulation](#run-a-manipulation-episode) · [Robots](#bring-your-own-robot) · [Build a machine](#build-a-machine) · [Sensors](#sensors-and-cameras) · [Materials](#materials-and-fluids) · [GPU rendering](#detailed-gpu-rendering-with-robographics)
+The core runs headlessly with Python 3.10+ and NumPy. Use the same initial state to compare commands in [independent worlds](#batch-simulation-and-cuda), inspect contact forces in [Studio](#interactive-3d-viewer) or [record paired episodes](#generate-robot-training-data) with calibrated images and actions.
+
+**Build a simulation** · [Robots](#bring-your-own-robot) · [Manipulation](#run-a-manipulation-episode) · [Machines](#build-a-machine) · [Sensors](#sensors-and-cameras) · [Materials](#materials-and-fluids) · [GPU rendering](#detailed-gpu-rendering-with-robographics)
 
 **Run and evaluate** · [CUDA](#batch-simulation-and-cuda) · [Performance](#performance) · [Validation](#accuracy-and-limits) · [Replay](#record-and-replay-experiments) · [Contribute](#contributing)
 
-[Watch the shared lift](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/7b8e571dd0631ab3035456c325b2baf2da7611b9/docs/team_lift.mp4) · [Watch the stair trial](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/7b8e571dd0631ab3035456c325b2baf2da7611b9/docs/stairs.mp4) · [Read the current robotics assessment](docs/robotics-readiness.md)
+## Compare two runs
 
-**[Two quadrupeds pushing a crate](http://localhost:8767/scene/team_push)** · Both robots walk for three seconds. What changes if the robot on the right stands still? Select **Disable right gait** and compare crate yaw with forward travel. [Watch the push](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/main/docs/team_push.mp4) or [inspect the measurements](docs/team-push.json).
+Each clip follows two simulations from the same starting state. The clock shows simulated time. Select a preview to watch the full-size MP4 in slow motion.
+
+| [**Lifting a soft pad**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/forcehold.mp4) | [**Closing a powered tap**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/station.mp4) |
+| :--- | :--- |
+| [![A fixed gap leaves the pad on the support while force feedback lifts it](docs/videos/forcehold.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/forcehold.mp4) | [![Two valve drives reverse after 400 ms and the weaker drive takes longer to stop the flow](docs/videos/station.webp)](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/station.mp4) |
+| Both grips reach **1.99 N per jaw**. During the 80 ms pause, the pad relaxes. Holding the gap fixed leaves it on the support. Force feedback closes the gap another 1.90 mm and lifts it **37.88 mm**. | Both torque commands reverse at **400 ms**. The weaker drive opens the valve more slowly but also takes longer to close it. The scale settles at **40.51 mL** with the stronger drive and **44.22 mL** with the weaker one. |
+| [Compare five materials and three friction settings](docs/grip.md) | [Inspect the station](robophysics/tasks_data/station.json) · [Try scale feedback](#run-a-robot-with-a-powered-tap-and-a-scale) |
+
+To inspect the individual forces, open `forcehold.html` or `station.html` from the [offline replays](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/replays.zip). The soft grasp uses prescribed jaw motion. The tap uses a spring scale whose reading lags the inflow.
+
+## Shared robot worlds
+
+[**Watch the quadrupeds push**](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/main/docs/team_push.mp4) · [**Compare all four gait settings**](docs/team-push.json) · [**Build a team from URDFs**](docs/world.md#shared-robots)
+
+Either quadruped can push the crate past 300 mm in three seconds. Only the pair reaches that distance while keeping the crate within 10° of its initial heading. After starting [Studio](#interactive-3d-viewer), open [Quadruped crate push](http://localhost:8767/scene/team_push) and select **Disable right gait** to compare the two trajectories.
 
 | Both walking | Right gait off |
 | --- | --- |
@@ -34,34 +47,36 @@ The core runs headlessly with Python 3.10+ and NumPy.
 
 These two arm trials track poses without a payload. [Control inputs and scoring](docs/tasks.md#catalog-robots) describe the three simulations.
 
-**Shared robot worlds** · [Build a team from URDFs](docs/world.md#shared-robots) or open `team_lift` in Studio. Two controllers must maintain contact with the same crate. Compare against one pad staying open and inspect both wrist wrenches.
+### Robot recordings
 
-**Robot populations** · [32 quadrupeds push a shared load](docs/robotics-readiness.md#shared-populations). [Record 1,024 independent gaits or recover from an airborne shove](docs/robotics-readiness.md#flight-recovery-and-batched-gaits).
+| Watch a simulation | What to look for |
+| --- | --- |
+| [Shared lift](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/main/docs/team_lift.mp4) | Both pads must maintain contact. Compare the wrist loads in [team_lift](robophysics/tasks_data/team_lift.json) when one pad stays open. |
+| [Point and finite contacts](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/main/docs/contact-patches.mp4) | A box can twist between point contacts. [A 5 mm contact patch](https://github.com/RoboGoGoGo/RoboGraphics/blob/main/docs/training.md#compare-contact-assumptions) resists that rotation. |
+| [Stair approach](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/main/docs/stairs.mp4) | Follow the quadruped after a lateral push. [Repeat the terrain trials](docs/robotics-readiness.md#terrain-trials) on slopes, steps or uneven ground. |
+| [Eight quadrupeds](https://raw.githubusercontent.com/RoboGoGoGo/RoboGraphics/main/docs/quadrupeds.mp4) | Each robot has a floating base and independent foot contacts. [Compare independent gaits](docs/robotics-readiness.md#flight-recovery-and-batched-gaits) with [32 robots pushing a shared load](docs/robotics-readiness.md#shared-populations). |
 
-**Feedback collection** · [Retry a missed grasp, hold and return the crate](docs/robotics-readiness.md#repeated-grasp-and-release). [Fit an elastic drive and evaluate recorded arm torques and foot loads](docs/calibration.md#motor-and-robot-recordings).
+[RoboGraphics](https://github.com/RoboGoGoGo/RoboGraphics) renders these recordings from RoboPhysics simulations. See the [robotics assessment](docs/robotics-readiness.md) for measured results and limitations, or [fit an elastic drive](docs/calibration.md#motor-and-robot-recordings) and evaluate recorded torques and foot loads.
 
-**Terrain and disturbances** · [Record a 12-axis dog on rough ground, slopes or steps](docs/robotics-readiness.md#terrain-trials). [Vary physical parameters across CUDA worlds](docs/cuda.md#vary-physics-within-a-batch) and replay matched control pairs.
+## Models and images
 
-**Mixed materials** · [Press a cloth-covered elastic pad](docs/deformable-materials.md#shared-material-steps) and record the actuator, textile and seam loads. [Fit rolling and spinning resistance](docs/calibration.md#sphere-coast) and inspect held-out hardware errors.
+[**Browse all 140 scenes in 15 groups**](docs/gallery.md) · [**RoboAssets library**](https://github.com/RoboGoGoGo/RoboAssets/blob/main/docs/lab-models.md) · [**Recorded frame numbers**](robophysics/viewer_data/previews/frames.json)
 
-**RoboAssets models** · The 140 examples use an offline copy of the
-[RoboAssets laboratory library](https://github.com/RoboGoGoGo/RoboAssets/blob/main/docs/lab-models.md).
-The library supplies 33 physical world models and the sensor meshes and
-surface bindings for 107 specialized experiments. RoboPhysics computes
-motion and deformation. Studio adds fitted hardware, brushed metal, rubber
-and wood. Select **Collisions** or **Mesh** to see the underlying geometry.
-These visual details stay out of calibrated camera observations.
+RoboPhysics bundles 33 world models and the geometry for 107 specialized experiments. The [scene gallery](docs/gallery.md) pairs a path-traced image of each recorded simulation with its task JSON. Both ship with the Python package for offline use.
 
-Use the [rendering guide](https://github.com/RoboGoGoGo/RoboAssets/blob/main/docs/lab-models.md#export-and-render)
-to path trace a recorded frame. Asset maintainers can check the bundled
-copy with `python scripts/sync_assets.py --check` in an environment with the
-matching RoboAssets checkout. The simulator itself still needs only NumPy.
+| [Cable guides](docs/gallery.md#cables) | [Fabric](docs/gallery.md#fabric) | [Pneumatics](docs/gallery.md#pneumatics) |
+| :---: | :---: | :---: |
+| [![A cable routed around guides](robophysics/viewer_data/previews/route.jpg)](robophysics/tasks_data/route.json) | [![A fabric hammock supporting a load](robophysics/viewer_data/previews/hammock.jpg)](robophysics/tasks_data/hammock.json) | [![A pneumatic clamp](robophysics/viewer_data/previews/airclamp.jpg)](robophysics/tasks_data/airclamp.json) |
+
+The simulation supplies link poses, deforming surfaces and particle positions. Studio adds fitted hardware and surface finishes for display. Select **Collisions** or **Mesh** to see the underlying geometry. The extra hardware stays out of contact calculations and calibrated camera observations.
+
+To follow a load through several materials, [press a cloth-covered pad](docs/deformable-materials.md#shared-material-steps) and compare the probe force with the loads on the stitches. To explore how friction affects motion, [fit rolling and spinning resistance](docs/calibration.md#sphere-coast).
 
 ## Video gallery
 
-[**Watch all ten simulations in 45 seconds**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/robophysics.mp4) · [Render them locally](#render-the-videos)
+[Grip and tap comparisons](#compare-two-runs) · [Robot recordings](#robot-recordings) · [**Watch ten simulations in 45 seconds**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/robophysics.mp4) · [Render them locally](#render-the-videos)
 
-Select a preview for the full-size MP4. Each clip shows a RoboPhysics run.
+Select a preview below for a full-size MP4 from the ten-clip reel.
 Some play in slow motion to make fast contacts and deformations easier to see.
 
 | [**Object selection**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/choice.mp4) | [**Camera channels**](https://raw.githubusercontent.com/RoboGoGoGo/RoboPhysics/main/docs/videos/sensors.mp4) |
@@ -164,6 +179,10 @@ python -m pip install "git+https://github.com/RoboGoGoGo/RoboPhysics.git@dcf013c
 ```
 
 ## Generate robot training data
+
+For vision-language-action (VLA) research, record paired episodes with
+instructions, calibrated images, actions and outcomes. To collect longer
+sequences, [retry a missed grasp, hold the crate and return it](docs/robotics-readiness.md#repeated-grasp-and-release).
 
 ### New physics for each episode
 
@@ -1286,6 +1305,24 @@ failures stay on disk and are excluded from the demonstration tensors.
 Both splits use the same physical layout. This checks data handling only.
 
 ## Render the videos
+
+### Side-by-side recordings
+
+The [grip and tap comparisons](#compare-two-runs) use the recorded poses, surface vertices and measurements in `docs/replays.zip`. From a checkout with Python 3, Node.js, Chromium with WebGL 2 and FFmpeg with H.264 and WebP support, run the following commands. Set `CHROMIUM_PATH` if using an existing Chromium executable instead of the Playwright download.
+
+```sh
+npm install --prefix build/media playwright-core
+build/media/node_modules/.bin/playwright-core install chromium
+NODE_PATH="$PWD/build/media/node_modules" node scripts/compare_replays.cjs
+```
+
+The script writes MP4s, animated WebP previews and individual frames to `build/comparisons/`. It displays eight recorded frames per second and holds the last frame for inspection. The simulated clock advances 10 ms per grip frame and 50 ms per tap frame.
+
+### Scene gallery
+
+Run `node scripts/scene_gallery.cjs` to rebuild the [image index](docs/gallery.md) from the packaged model names, groups and preview steps. Use `--check` to verify that the images, task files and index agree. To verify the underlying asset export, run `python scripts/sync_assets.py --check` with the [matching RoboAssets checkout](https://github.com/RoboGoGoGo/RoboAssets/tree/0ceec1d08b4c622f3e4bfb0c968c4399449a1123) importable. The [rendering guide](https://github.com/RoboGoGoGo/RoboAssets/blob/main/docs/lab-models.md#export-and-render) explains how to render a recorded frame.
+
+### Ten-clip reel
 
 From the [repository checkout](#installation-options), use Python 3.12 and
 run the [gallery scripts](scripts/gallery) on the CPU. Pillow and
