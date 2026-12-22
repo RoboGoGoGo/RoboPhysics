@@ -293,6 +293,41 @@ Checkpoints preserve the liquid velocity gradients, material relaxation,
 plastic rest angles, warm starts and controls. A rejected step rolls back
 the entire call, including earlier steps in the same call.
 
+### Inspecting a scalar step
+
+```python
+state = world.step(actions)
+report = world.diagnostics(max_penetration=0.0002, max_constraint_error=1e-6)
+print(report.stable, report.violations, report.contact_count)
+print(report.mechanical_energy, report.energy_drift)
+print(report.substeps, report.solver_iterations)
+```
+
+The report measures the current endpoint. It recomputes rigid overlap in
+metres from the poses of free bodies, link probes, floors and fixtures,
+including contacts that no longer exert a force. Static triangle scenes
+and worlds without rigid geometry return `None` for this measurement.
+Overlap excludes deformable contacts. The constraint error is the largest
+absolute position residual among joint couplings, anchor closures, rods
+and gears, in metres or radians according to the coordinate.
+
+By default the report flags overlap above 0.1 mm or a constraint error
+above 10⁻⁶. Pass `None` to disable a limit. `stable` is false for a measured
+violation, true when all requested limits pass and `None` if a requested
+measurement is unavailable or all checks are disabled. These are local
+numerical checks. A passing report cannot establish long-term stability.
+
+Energy in joules includes kinetic and gravitational energy, fixture springs
+and unfractured soft solids. The signed change over the last successful
+step call includes external work and dissipation. Only enable
+`max_energy_error` when the absolute change makes sense for the experiment.
+Motors, other machine components, sheets, liquid, stitches, fracture and
+bonded networks leave these energy fields unavailable. A reset, restore or
+direct point impulse starts a fresh interval. Rejected calls preserve the
+previous report. Solver iterations count rigid solver passes across accepted
+substeps. The [event solver](rigid-manipulation.md#repeated-sphere-impacts-within-a-tick)
+reports zero passes and counts its chronological contacts instead.
+
 ### Adaptive physics steps
 
 Use `state, count = world.step_adaptive(actions, max_substeps=32, max_travel=0.002)`
@@ -302,12 +337,21 @@ back the attempt. The next attempt doubles the number of equal physics
 steps up to the budget. If the last attempt fails, the original state
 and contacts remain intact and the error propagates.
 
+You can also supply `max_penetration`, `max_constraint_error` and
+`max_energy_error` to `step_adaptive`. All three are off by default. Each
+checks the endpoint of the trial tick before committing it. An unavailable
+measurement raises `ValueError`. For example, a 0.5 kg slider with a
+500 N/m spring displaced 20 mm in zero gravity needs four substeps to keep
+the absolute energy change below 0.003 J over its first 10 ms tick.
+
 The optional travel limit in meters compares endpoints of each substep
 for particles, deformable vertices, sphere centers and box corners.
-It cannot detect a full revolution or a curved path between endpoints.
+The sphere event solver tracks total travel through rebounds. For other
+solvers this check cannot detect a full revolution or curved path between endpoints.
 Pinned targets interpolate over the tick. Motor electronics and command
 delays advance once per tick. Contact impulses and instantaneous forces
-describe the final substep, with duration `world.dt / count`. A checkpoint
+describe the final substep, with duration `world.dt / count`, except
+that the sphere event solver retains impacts from the entire tick. A checkpoint
 still counts whole control ticks. Use the same adaptive settings on replay.
 
 ### Limits

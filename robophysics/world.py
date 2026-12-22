@@ -430,6 +430,7 @@ class World:
         self._model = hashlib.sha256(blob.encode()).hexdigest()
         self._tick = 0
         self.contacts = ()
+        self._last_advance = (None, 0, 0)
         self._initial = self.state_dict()
         self._validate(self._initial["state"], geometry=True)
         self._machine._prepare(self.dt)
@@ -673,6 +674,7 @@ class World:
     def restore(self, checkpoint):
         """Validate the entire snapshot before replacing live simulation state."""
         self._rewind(self._check_checkpoint(checkpoint), checkpoint["tick"])
+        self._last_advance = (None, 0, 0)
         return self.observe()
 
     def reset(self):
@@ -720,6 +722,7 @@ class World:
             new = v + np.linalg.solve(mass, load)
         self._validate({**self.observe(), "arm.v": new})
         self._extra["arm.v"] = new
+        self._last_advance = (None, 0, 0)
         self.contacts = ()
         return self.observe()
 
@@ -727,8 +730,31 @@ class World:
         """Apply controls and advance atomically. Contacts describe the final step."""
         return self._advance(actions, steps, 1, None)
 
-    def step_adaptive(self, actions=None, *, max_substeps=64, max_travel=None):
+    def diagnostics(
+        self, *, max_penetration=1e-4, max_constraint_error=1e-6, max_energy_error=None
+    ):
+        """Measure current geometry and energy change over the last accepted call.
+
+        Set a limit to None to omit that check. Stability is unknown when a
+        requested quantity is unavailable. External work contributes to drift.
+        """
+        from .diagnostics import limits, measure
+
+        bounds = limits(max_penetration, max_constraint_error, max_energy_error)
+        return measure(self, self.observe(), *self._last_advance, bounds)
+
+    def step_adaptive(
+        self,
+        actions=None,
+        *,
+        max_substeps=64,
+        max_travel=None,
+        max_penetration=None,
+        max_constraint_error=None,
+        max_energy_error=None,
+    ):
         """Advance one control tick. Return the observation and accepted subdivision count."""
+        from .diagnostics import limits
         from .liquid import TimestepError
 
         if (
@@ -737,10 +763,11 @@ class World:
             or (max_travel is not None and not 0 < max_travel < np.inf)
         ):
             raise ValueError("Expected positive step budget and travel limit")
+        bounds = limits(max_penetration, max_constraint_error, max_energy_error)
         count = 1
         while True:
             try:
-                return self._advance(actions, 1, count, max_travel), count
+                return self._advance(actions, 1, count, max_travel, bounds), count
             except (TimestepError, FloatingPointError):
                 if count >= max_substeps:
                     raise
@@ -786,7 +813,7 @@ class World:
                 )
         return np.vstack(points) if points else np.empty((0, 3))
 
-    def _advance(self, actions, steps, substeps, max_travel):
+    def _advance(self, actions, steps, substeps, max_travel, bounds_check=None):
         dt = self.dt / substeps
         actions = {} if actions is None else actions
         if (
@@ -900,6 +927,27 @@ class World:
             self.contacts = tuple(hits if events is None else events)
             result = self.observe()
             self._validate(result)
+            from .diagnostics import has_energy, measure
+
+            count = steps * substeps
+            sweeps = 0
+            if events is None and (
+                self._arm is not None
+                or self._bodies
+                or self._machine.fixtures
+                or self._continuum is not None
+            ):
+                sweeps = count * opts.get("iterations", 32 if self._arm is not None else 64)
+            if bounds_check:
+                report = measure(self, result, before, count, sweeps, bounds_check)
+                for key in bounds_check:
+                    if getattr(report, key) is None:
+                        raise ValueError(f"Diagnostic unavailable for this world: {key}")
+                if report.violations:
+                    raise FloatingPointError(
+                        "Adaptive limits exceeded: " + ", ".join(report.violations)
+                    )
+            self._last_advance = (before if has_energy(self) else None, count, sweeps)
             return result
         except Exception:
             self._rewind(before, tick, contacts)
