@@ -106,6 +106,54 @@ configuration. The unloaded run gave zero to the displayed precision.
 This short comparison checks the direction of transfer. Test smaller
 steps and finer grids before using the magnitude for design.
 
+### Pressing a pad on a table
+
+A flat tool can touch a sheet even when all three vertices of a triangle
+lie outside the tool. For each candidate triangle, RoboPhysics clips the
+contact patch against the oriented box faces and distributes each contact
+impulse among the triangle's vertices. The opposite impulse acts at the
+contact point on the box, so an off-center hit can rotate a free box or
+load a robot joint.
+
+Here a slide presses a soft block against a finite tabletop. Both start in
+contact with the block. With gravity off, the difference between the two
+load magnitudes measures the rate of change of the block's vertical momentum.
+
+```python
+from robophysics import World
+from robophysics.contact import LinkBox
+from robophysics.elastic import Elastic, SoftBody
+from robophysics.experiments import sliders
+from robophysics.scene import Fixed, StaticScene
+
+pad = SoftBody.block(
+    (0.04, 0.04, 0.04), (2, 2, 2), Elastic(700, 16000, 45000),
+    origin=(-0.02, -0.02, 0), split="alternating",
+)
+stamp = LinkBox(1, (0, 0, 0), (0.025, 0.025, 0.005))
+table = Fixed((0, 0, -0.01), half_extents=(0.1, 0.1, 0.01))
+world = World(
+    dt=0.0001,
+    arm=sliders([0], [[0, 0, 1]], [0.1], gravity=0),
+    q=[0.045], spheres=[stamp], materials={"pad": pad},
+    scene=StaticScene([table]), iterations=12,
+)
+for _ in range(5):
+    state = world.step({"arm.effort": [-2.0]}, steps=20)
+    stamp_force = state["material.pad.probe_impulses"][0, 2] / world.dt
+    table_force = state["material.pad.fixed_impulses"][0, 2] / world.dt
+    print(round(stamp_force, 3), round(table_force, 3))
+```
+
+The readings are the forces on the tool and table along z, averaged
+over the last physics step of each call. At 2 ms the block pushes up on
+the tool with about 0.35 N and down on the table with about 0.01 N.
+By 10 ms both loads are about 1.5 N. A timestep check on this mesh gave
+0.735, 0.731 and 0.730 mm of compression at 10 ms for steps of 100, 50
+and 25 µs. The downward impulse on the table was 4.831 mN s to the
+displayed precision in all three runs. To recover the total impulse,
+sum the readings after every individual step.
+
 ### Building a scene
 
 - Supply `materials={"pad": solid, "cover": sheet}` with distinct
@@ -114,10 +162,14 @@ steps and finer grids before using the magnitude for design.
   the world. Use `stitches=[Stitch("cover", i, "pad", j)]` from
   `robophysics.contact` for coincident vertices. Material order and seam
   order form part of the checkpoint model.
-- For a URDF, pass `**robot.world_options()` with spherical contact probes.
-  Free spheres in `bodies` exchange normal and friction impulses with the
-  material triangles. The floor applies to all deformable surfaces. For
-  a solid, `floor_friction` sets its floor friction.
+- Pass `Sphere` or `LinkBox` probes in `spheres`. For URDF robots, set
+  `exact_boxes=True` when loading box geometry and pass
+  `**robot.world_options()` to the world. The standalone robot material
+  helpers still require spherical probes.
+- Free spheres and boxes in `bodies` and fixed spheres and boxes in a
+  `StaticScene` exchange normal and friction impulses with the material
+  triangles. The floor applies to all deformable surfaces. For a solid,
+  `floor_friction` sets its floor friction.
 - Pass one [Liquid](fluids.md) with optional `tank_origin=(x, y, z)` in
   world meters. Particle positions use tank coordinates. Mesh vertices,
   robot and rigid body positions use world coordinates. A liquid can run
@@ -137,7 +189,8 @@ the last readings.
 | `material.pad.force` | Persistent external force in N per vertex, shape (vertices, 3) |
 | `material.pad.targets` | World positions in m for all vertices. Only pinned rows drive motion. Writable if there are pins |
 | `material.pad.position`, `material.pad.velocity` | Mesh vertices in m and velocities in m/s |
-| `material.pad.probe_impulses`, `material.pad.body_impulses` | Dry impulses on each robot probe or free sphere from the pad, in N s |
+| `material.pad.probe_impulses`, `material.pad.body_impulses` | Dry impulses on each robot probe or free body from the pad, in N s |
+| `material.pad.fixed_impulses` | Dry impulses from the pad on each fixed shape in scene order, in N s. Triangle mesh entries stay zero |
 | `material.pad.liquid_impulses` | Impulses on pad vertices from water, in N s |
 | `material.pad.reaction` | Net constraint impulse on each solid vertex, including pins |
 | `material.stitch_impulses` | Seam impulses on first endpoints in input order, in N s |
@@ -162,12 +215,19 @@ as the flow evolves. It does not change the time step automatically.
 This path supports one scalar CPU world with a fixed particle count.
 `WorldBatch` rejects these scenes. The separate `material=` option for
 bonded grains cannot be combined with `materials=` or `liquid=`.
-Robot probes must be spherical. Free boxes and meshes can couple to water
-when there are no deformable surfaces. With deformable surfaces, free
-bodies must be spherical. Distinct meshes interact through stitches,
-shared water or a rigid intermediary. There is no direct collision between
-two deformable meshes. Fixtures and static scene geometry participate in
-rigid contacts only.
+When a particle liquid is present, robot probes must be spherical. Free
+boxes can touch water and deformable surfaces in the same step. Free
+mesh bodies can couple to water only in worlds without deformable surfaces.
+Fixed primitives support deformable objects but do not form tank walls.
+Static triangle meshes and moving machine fixtures participate in rigid
+contacts only. Distinct deformable meshes interact through stitches,
+shared water or a rigid intermediary. Direct mesh-to-mesh collision is
+unavailable. Box contacts use linearized motion within a step. Reduce the
+step for rapid rotation or fast motion across an edge.
+
+Existing scenes that combine a static scene with deformable materials now
+include `fixed_impulses` in their state. Recreate checkpoints for those
+scenes before comparing runs.
 
 ## Position and velocity drives
 

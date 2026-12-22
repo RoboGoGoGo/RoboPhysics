@@ -136,11 +136,8 @@ def _sweep(tri, start, motion, radius):
     return t, axis, -t * _dot(motion, axis)
 
 
-def _box_hits(tri, body, motion, padding):
-    """Swept separating axes for a translating oriented box and one triangle."""
-    from ._collision import _clip
-
-    local = (tri - body.position) @ body.rotation
+def _box_axes(local, half):
+    """Signed triangle intervals relative to a box along all separating axes."""
     edges = np.roll(local, -1, axis=0) - local
     basis = np.eye(3)
     axes = np.vstack(
@@ -150,9 +147,18 @@ def _box_hits(tri, body, motion, padding):
     valid = lengths > 1e-14
     axes = axes[valid] / lengths[valid, None]
     projection = axes @ local.T
-    extent = abs(axes) @ body.half
+    extent = abs(axes) @ half
     low = projection.min(axis=1) - extent
     high = projection.max(axis=1) + extent
+    return axes, low, high
+
+
+def _box_hits(tri, body, motion, padding):
+    """Swept separating axes for a translating oriented box and one triangle."""
+    from ._collision import _clip
+
+    local = (tri - body.position) @ body.rotation
+    axes, low, high = _box_axes(local, body.half)
     delta = body.rotation.T @ motion
     speed = axes @ delta
     # Constrain all axes to the same time interval.
@@ -179,6 +185,7 @@ def _box_hits(tri, body, motion, padding):
             best, t = last, exact[last]
     normal = axes[best] * (-1.0 if low[best] > -high[best] else 1.0)
     polygon = list(local - t * delta)
+    basis = np.eye(3)
     for k in range(3):
         for sign in (-1, 1):
             polygon = _clip(polygon, sign * basis[k], body.half[k] + padding + 1e-8)

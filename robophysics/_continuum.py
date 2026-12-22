@@ -4,22 +4,25 @@ from copy import deepcopy
 
 import numpy as np
 
+from ._box_surface import prepare_box
 from ._wet_sheet import project_materials
 from .arm import _array
-from .contact import Sphere, _bind_stitches, _prepare, _solve_rows
+from .contact import LinkBox, Sphere, _bind_stitches, _prepare, _solve_rows
 from .elastic import SoftBody, _edges
 from .liquid import Liquid
+from .scene import Fixed, StaticScene
 from .sheet import Sheet
 
 
 class _Surface:
     """One material's controls and dry contact readouts, independent of solver scratch."""
 
-    def __init__(self, model, probes, bodies):
+    def __init__(self, model, probes, bodies, fixed):
         self.model = model
         self.force = np.zeros_like(model.x)
         self.probe_impulses = np.zeros((probes, 3))
         self.body_impulses = np.zeros((bodies, 3))
+        self.fixed_impulses = np.zeros((fixed, 3))
 
 
 class Continuum:
@@ -37,10 +40,17 @@ class Continuum:
             raise ValueError("Expected a Liquid")
         if liquid is None and tank_origin is not None:
             raise ValueError("A tank origin requires a liquid")
-        if any(not isinstance(s, Sphere) for s in world._spheres):
-            raise ValueError("Material and liquid contact require spherical robot probes")
-        if materials and any(b.radius is None for b in world._bodies):
-            raise ValueError("Direct material contact requires spherical free bodies")
+        if liquid is not None and any(not isinstance(s, Sphere) for s in world._spheres):
+            raise ValueError("Liquid contact requires spherical robot probes")
+        if materials and any(not isinstance(s, (Sphere, LinkBox)) for s in world._spheres):
+            raise ValueError("Material contact requires sphere or box probes")
+        if materials and any(b.solid is not None for b in world._bodies):
+            raise ValueError("Material contact requires sphere or box bodies")
+        scene = world._options.get("scene")
+        if scene is not None and not isinstance(scene, StaticScene):
+            raise ValueError("Expected a StaticScene")
+        self.scene = scene
+        fixed = 0 if scene is None else len(scene.shapes)
         self.origin = np.zeros(3) if tank_origin is None else _array(tank_origin, (3,)).copy()
         self.seams = _bind_stitches(materials, stitches)
         self.stitch_impulses = np.zeros((len(self.seams), 3))
@@ -59,8 +69,8 @@ class Continuum:
         for name, original in materials.items():
             model = deepcopy(original)
             prefix = f"material.{name}"
-            surface = self.surfaces[name] = _Surface(model, probes, bodies)
-            register(prefix, surface, "force", "body_impulses", "probe_impulses")
+            surface = self.surfaces[name] = _Surface(model, probes, bodies, fixed)
+            register(prefix, surface, "force", "body_impulses", "probe_impulses", "fixed_impulses")
             register(prefix, model, "targets", "liquid_impulses")
             world._fields[prefix + ".position"] = (model, "x")
             world._fields[prefix + ".velocity"] = (model, "v")
@@ -110,6 +120,9 @@ class Continuum:
                 w.residual_time,
             )
         self.config = (config, self.seams, tank)
+        if fixed and materials:
+            # Older worlds with a static scene had no support reactions.
+            self.config += ("fixed_impulses",)
 
     def validate(self, state, *, geometry=False):
         if self.liquid is not None:
@@ -134,7 +147,7 @@ class Continuum:
         displacement = np.empty_like(velocity)
         groups, stages = [], []
         for surface in self.surfaces.values():
-            group = _Contacts(surface, c, bodies, inertia, n, displacement)
+            group = _Contacts(surface, c, bodies, inertia, n, displacement, self.scene)
             groups.append(group)
             m = surface.model
             opts = {"friction": friction} if isinstance(m, SoftBody) else {}
@@ -173,7 +186,8 @@ class Continuum:
 class _Contacts:
     """Assemble point Jacobians against the same velocity used by rigid contacts."""
 
-    def __init__(self, surface, c, bodies, inertia, n, displacement):
+    def __init__(self, surface, c, bodies, inertia, n, displacement, scene):
+        self.scene = scene
         self.surface = surface
         self.c, self.bodies, self.inertia = c, bodies, inertia
         self.n, self.dq = n, displacement
@@ -184,48 +198,42 @@ class _Contacts:
 
     def prepare_surface(self, initial, faces, predicted, w, offset=0.0):
         self.initial, self.faces = initial, faces
+
+        def add(shape, inv, dq, load, robot=None):
+            if robot is None:
+                frame = (None, None, None, 0, shape.position)
+            else:
+                index = int(shape.body)
+                center = robot.origins[index] + robot.rotations[index] @ shape.center
+                frame = (robot.arm, robot.origins, robot.rotations, index, center)
+            surface = (inv, dq, initial, predicted, faces, w)
+            if shape.radius is None:
+                rotation = shape.rotation
+                if robot is not None:
+                    rotation = robot.rotations[index] @ rotation
+                rows, used = prepare_box(*frame, rotation, shape.half, offset, *surface)
+            else:
+                rows, used = _prepare(*frame, shape.radius + offset, shape.radius, *surface)
+            self.rows.append((rows, used, dq, shape.friction, load))
+
         c = self.c
         if c is not None:
-            dq = self.dq[: len(c.dq)]
             for i, s in enumerate(c.spheres):
-                center = c.origins[s.body] + c.rotations[s.body] @ s.center
-                rows, used = _prepare(
-                    c.arm,
-                    c.origins,
-                    c.rotations,
-                    int(s.body),
-                    center,
-                    s.radius + offset,
-                    s.radius,
-                    c.inv,
-                    dq,
-                    initial,
-                    predicted,
-                    faces,
-                    w,
-                )
-                self.rows.append((rows, used, dq, s.friction, self.surface.probe_impulses[i]))
+                add(s, c.inv, self.dq[: len(c.dq)], self.surface.probe_impulses[i], c)
         for i, b in enumerate(self.bodies):
             start = self.n + 6 * i
-            dq = self.dq[start : start + 6]
             inv = np.eye(6) / b.mass
             inv[3:, 3:] = self.inertia[i]
-            rows, used = _prepare(
-                None,
-                None,
-                None,
-                0,
-                b.position,
-                b.radius + offset,
-                b.radius,
-                inv,
-                dq,
-                initial,
-                predicted,
-                faces,
-                w,
-            )
-            self.rows.append((rows, used, dq, b.friction, self.surface.body_impulses[i]))
+            add(b, inv, self.dq[start : start + 6], self.surface.body_impulses[i])
+        if self.scene is not None:
+            loads = self.surface.fixed_impulses
+            loads.fill(0)
+            lo = np.minimum(initial, predicted).min(axis=0) - offset - 1e-12
+            hi = np.maximum(initial, predicted).max(axis=0) + offset + 1e-12
+            for i in self.scene.query(lo, hi):
+                shape = self.scene.shapes[i]
+                if isinstance(shape, Fixed):
+                    add(shape, np.zeros((6, 6)), np.zeros(6), loads[i])
 
     def solve(self, x):
         for rows, used, dq, friction, _ in self.rows:

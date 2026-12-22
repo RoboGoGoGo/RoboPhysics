@@ -134,13 +134,49 @@ class _Rows(NamedTuple):
 def _surface_jacobian(arm, origins, rotations, body, center, point):
     if arm is not None:
         return _jacobian(arm, origins, rotations, body, point)
-    # Free sphere coordinates are linear and angular world velocities.
+    # Free body coordinates are linear and angular world velocities.
     J = np.eye(3, 6)
     x, y, z = point - center
     J[0, 4], J[0, 5] = z, -y
     J[1, 3], J[1, 5] = -z, x
     J[2, 3], J[2, 4] = y, -x
     return J
+
+
+@njit(cache=True)
+def _allocate_rows(count, width):
+    return _Rows(
+        np.empty(count, dtype=np.int64),
+        np.empty((count, 3)),
+        np.empty((count, 3)),
+        np.empty((count, 3)),
+        np.empty(count),
+        np.empty((count, 3, width)),
+        np.empty((count, width, 3)),
+        np.empty(count),
+        np.empty(count),
+        np.zeros((count, 3)),
+    )
+
+
+@njit(cache=True)
+def _add_row(rows, used, f, weights, n, gap, J, inv, vertex_inverse):
+    """Couple a barycentric surface point to the rigid point with Jacobian J."""
+    response = inv @ J.T
+    weighted = vertex_inverse * weights
+    K = J @ response + np.eye(3) * (weights @ weighted)
+    kn = n @ K @ n
+    if kn < 1e-14:
+        return used
+    rows.face[used] = f
+    rows.weights[used] = weights
+    rows.weighted[used] = weighted
+    rows.normal[used] = n
+    rows.gap[used] = gap
+    rows.jac[used] = J
+    rows.response[used] = response
+    rows.kn[used], rows.kt[used] = kn, np.trace(K) - kn
+    return used + 1
 
 
 @njit(cache=True)
@@ -167,18 +203,7 @@ def _prepare(
             candidates[count] = f
             count += 1
 
-    rows = _Rows(
-        np.empty(count, dtype=np.int64),
-        np.empty((count, 3)),
-        np.empty((count, 3)),
-        np.empty((count, 3)),
-        np.empty(count),
-        np.empty((count, 3, len(dq))),
-        np.empty((count, len(dq), 3)),
-        np.empty(count),
-        np.empty(count),
-        np.zeros((count, 3)),
-    )
+    rows = _allocate_rows(count, len(dq))
     used = 0
     for f in candidates[:count]:
         ids = faces[f]
@@ -193,21 +218,7 @@ def _prepare(
         n = delta / distance
         point = center + pad_radius * n
         J = _surface_jacobian(arm, origins, rotations, body, center, point)
-        response = inv @ J.T
-        weighted = w[ids] * weights
-        K = J @ response + np.eye(3) * (weights @ weighted)
-        kn = n @ K @ n
-        if kn < 1e-14:
-            continue
-        rows.face[used] = f
-        rows.weights[used] = weights
-        rows.weighted[used] = weighted
-        rows.normal[used] = n
-        rows.gap[used] = distance - radius
-        rows.jac[used] = J
-        rows.response[used] = response
-        rows.kn[used], rows.kt[used] = kn, np.trace(K) - kn
-        used += 1
+        used = _add_row(rows, used, f, weights, n, distance - radius, J, inv, w[ids])
     return rows, used
 
 

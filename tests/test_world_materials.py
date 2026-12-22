@@ -13,7 +13,7 @@ from test_wet_sheet import panel
 
 from robophysics.actuation import JointMotor
 from robophysics.camera import Pinhole
-from robophysics.contact import Sphere, Stitch, step_materials
+from robophysics.contact import LinkBox, Sphere, Stitch, step_materials
 from robophysics.elastic import Maxwell
 from robophysics.functional_examples import make_dispenser
 from robophysics.liquid import Liquid
@@ -249,7 +249,7 @@ class MaterialWorldTests(unittest.TestCase):
             {"materials": {"bad.name": b}},
             {"stitches": [Stitch("a", 0, "b", 0)]},
             {"tank_origin": ZERO},
-            {"materials": {"a": b}, "bodies": [Body(0.1, ZERO, half_extents=[0.1] * 3)]},
+            {"arm": slider(), "spheres": [LinkBox(1, ZERO, (0.1,) * 3)], "liquid": pool()},
         ]:
             with self.assertRaises(ValueError):
                 World(dt=DT, **opts)
