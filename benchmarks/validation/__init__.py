@@ -11,7 +11,7 @@ from time import perf_counter
 
 import numpy as np
 
-from . import engines, mechanics, systems
+from . import engines, mechanics, mixed, systems
 
 GROUPS = {
     "core": (
@@ -31,6 +31,8 @@ GROUPS = {
         systems.inventories,
         systems.shear_wave,
     ),
+    "mixed": (mixed.surface_impact, mixed.press, mixed.tools, mixed.adaptive, mixed.fracture),
+    "mixed-cuda": (mixed.parallel_fracture,),
     "measurements": (systems.heater_data, systems.rubber_data, systems.column_data),
     "mujoco": (engines.mujoco_arm, engines.mujoco_rolling),
     "pybullet": (engines.pybullet_arm, engines.pybullet_rolling),

@@ -1,0 +1,181 @@
+{
+  "format": "robophysics.validation/1",
+  "quick": false,
+  "strict": false,
+  "groups": [
+    "mixed-cuda"
+  ],
+  "not_run": [
+    "core",
+    "mixed",
+    "measurements",
+    "mujoco",
+    "pybullet",
+    "cuda"
+  ],
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "packages": {
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "mujoco": "3.3.7",
+      "torch": "2.7.1+cu126",
+      "triton": "3.3.1"
+    },
+    "source_sha256": "9e99ce53b88682dce807f0afa3a612f3ba77d8d4b09cf00106089742c45e4ee6"
+  },
+  "cases": [
+    {
+      "group": "mixed-cuda",
+      "name": "parallel_fracture",
+      "details": {
+        "device": "NVIDIA RTX A6000",
+        "steps": 64,
+        "precision": "float64",
+        "graph_capture": true,
+        "rates": {
+          "32": 25669.17650555296,
+          "256": 90768.98226307736,
+          "1024": 126978.52301150931
+        }
+      },
+      "status": "pass",
+      "metrics": {
+        "32_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.position": {
+          "peak": 5.065392549852277e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.intact": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.loss": {
+          "peak": 6.908612476042887e-21,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.pad.position": {
+          "peak": 1.4190038033490282e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.pad.velocity": {
+          "peak": 4.4275694222051243e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "32_material.pad.node_impulses": {
+          "peak": 2.9453707268284335e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.position": {
+          "peak": 4.996003610813204e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.intact": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.loss": {
+          "peak": 6.908612476042887e-21,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.pad.position": {
+          "peak": 1.4190038033490282e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.pad.velocity": {
+          "peak": 4.429234756742062e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "256_material.pad.node_impulses": {
+          "peak": 4.448481513708025e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_invalid": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.position": {
+          "peak": 4.996003610813204e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.intact": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.loss": {
+          "peak": 6.908612476042887e-21,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.pad.position": {
+          "peak": 1.4190038033490282e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.pad.velocity": {
+          "peak": 4.429234756742062e-13,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "1024_material.pad.node_impulses": {
+          "peak": 4.448481513708025e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 3.363628
+    }
+  ],
+  "counts": {
+    "pass": 1,
+    "warning": 0,
+    "fail": 0
+  },
+  "accepted": true
+}

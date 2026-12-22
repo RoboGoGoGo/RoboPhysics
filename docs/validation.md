@@ -15,6 +15,38 @@ The default group runs 15 CPU cases without external simulators or data files.
 The quick run shortens stacking, grasp, endurance and any selected CUDA tests.
 Use the full run to compare with the stored reports.
 
+## Mixed physics checks
+
+Run the first command with the CPU dependencies and the second with
+the CUDA extra on an NVIDIA GPU. The groups are independent.
+
+```sh
+python -m benchmarks.validation --groups core mixed --output build/mixed.json
+python -m benchmarks.validation --groups mixed-cuda --output build/mixed-cuda.json
+```
+
+The [CPU report](validation-mixed.json) and [CUDA report](validation-mixed-cuda.json)
+record the software versions and the same simulator and benchmark source hash.
+These numerical checks measure consistency and convergence. They do not
+establish accuracy against a physical robot.
+
+| Case | What the check measures | Recorded result |
+| --- | --- | --- |
+| Sheet collision | Compare two equal masses with a perfectly inelastic impact at two speeds | Peak velocity error below 1.4 × 10⁻¹⁵ m/s |
+| Soft block under a press | Refine the timestep from 100 to 25 µs and account for the table impulse | Compression changed by 4.67 µm over 10 ms |
+| Water jet | Match the vertical momentum gained by a sliding box, mesh tool or fixture to the loss in water | Peak imbalance below 1.1 × 10⁻²⁰ N s |
+| Adaptive step | Trigger the acoustic limit and compare with two half steps | Identical final particle position and velocity |
+| Bond fracture on a soft solid | Pull two particles apart, then maintain contact with the pad | The bond broke and the pad carried a positive load |
+| CUDA parity | Compare terminal fields in every lane after 64 steps | Peak pad velocity error below 4.5 × 10⁻¹³ m/s |
+
+The fracture run has two particles, one bond and a 27-vertex pad with
+eight contact iterations per step. With float64 and CUDA graph capture,
+the RTX A6000 advanced approximately 25,700, 90,800 and 127,000 aggregate
+world-steps/s at 32, 256 and 1,024 lanes. The timer includes force
+changes and synchronization. It excludes construction, graph capture and
+copying the final fields to the host. The scalar and CUDA runs use different
+interpreters and dependencies. Treat their times as separate measurements.
+
 ## Reference results
 
 The [CPU report](validation-cpu.json) and [CUDA report](validation-cuda.json)

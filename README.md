@@ -1216,6 +1216,12 @@ python -m benchmarks.validation --quick --output build/quick.json
 python -m benchmarks.validation --output build/core.json
 ```
 
+The [mixed physics checks](docs/validation.md#mixed-physics-checks) cover
+deformable impacts, pressing a soft block, robot and machine contact with
+water, adaptive stepping and fracture. The CUDA check compares every lane of
+a [particle and solid batch](docs/cuda.md#particles-and-soft-solids-on-cuda)
+with a scalar world.
+
 The archived [CPU](docs/validation-cpu.json) and [CUDA](docs/validation-cuda.json)
 reports at [fd0cc0a](https://github.com/RoboGoGoGo/RoboPhysics/commit/fd0cc0a804c73fb9b106958165e1f2ca13781a34)
 record **23 passes and one warning** across 24 cases. These are results

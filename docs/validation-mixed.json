@@ -1,0 +1,827 @@
+{
+  "format": "robophysics.validation/1",
+  "quick": false,
+  "strict": false,
+  "groups": [
+    "core",
+    "mixed"
+  ],
+  "not_run": [
+    "mixed-cuda",
+    "measurements",
+    "mujoco",
+    "pybullet",
+    "cuda"
+  ],
+  "environment": {
+    "python": "3.10.18",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "packages": {
+      "numpy": "2.2.6",
+      "numba": "0.68.1",
+      "scipy": "1.15.3",
+      "mujoco": "3.17.0"
+    },
+    "source_sha256": "9e99ce53b88682dce807f0afa3a612f3ba77d8d4b09cf00106089742c45e4ee6"
+  },
+  "cases": [
+    {
+      "group": "core",
+      "name": "free_fall",
+      "details": {
+        "dt_s": [
+          0.004,
+          0.002,
+          0.001
+        ],
+        "peak_position_m": [
+          0.01569600000000504,
+          0.007848000000000077,
+          0.003923999999985162
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "velocity_m_s": {
+          "peak": 6.039613253960852e-14,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "position_m": {
+          "peak": 0.003923999999985162,
+          "limit": 0.004,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "error_ratio": {
+          "peak": 0.4999999999998444,
+          "limit": 0.51,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.333318
+    },
+    {
+      "group": "core",
+      "name": "pendulum",
+      "details": {
+        "dt_s": 0.001,
+        "steps": 7000
+      },
+      "status": "pass",
+      "metrics": {
+        "period_error_at_0.2_rad_seconds": {
+          "peak": 1.1036245748385909e-06,
+          "limit": 5e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "energy_0.2_rad_relative": {
+          "peak": 0.0021436198487823077,
+          "limit": 0.003,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "period_error_at_1.2_rad_seconds": {
+          "peak": 4.4672269350343186e-07,
+          "limit": 5e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "energy_1.2_rad_relative": {
+          "peak": 0.0019780123518704507,
+          "limit": 0.003,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.017677
+    },
+    {
+      "group": "core",
+      "name": "impact",
+      "details": {},
+      "status": "pass",
+      "metrics": {
+        "normal_speed_m_s": {
+          "peak": 2.220446049250313e-16,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "impulse_N_s": {
+          "peak": 0.0,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "momentum_kg_m_s": {
+          "peak": 8.326672684688674e-17,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "angular_momentum_kg_m2_s": {
+          "peak": 0.0,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "dissipation_J": {
+          "peak": 0.0,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.000718
+    },
+    {
+      "group": "core",
+      "name": "friction",
+      "details": {
+        "dt_s": 0.001,
+        "mu": 0.4
+      },
+      "status": "pass",
+      "metrics": {
+        "slide_m_s": {
+          "peak": 5.551115123125783e-15,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "slide_m": {
+          "peak": 0.0004997389806312424,
+          "limit": 0.00055,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "hold_m_s": {
+          "peak": 3.2821510266567433e-16,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "hold_m": {
+          "peak": 5.602994197079216e-18,
+          "limit": 1e-07,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "breakaway_m_s": {
+          "peak": 1.2773270446995305e-09,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "breakaway_m": {
+          "peak": 0.00011772000105873814,
+          "limit": 0.00055,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.236758
+    },
+    {
+      "group": "core",
+      "name": "rolling",
+      "details": {
+        "dt_s": 0.001,
+        "steps": 300,
+        "final_speed_m_s": 0.7142857142857129
+      },
+      "status": "pass",
+      "metrics": {
+        "translation_m_s": {
+          "peak": 4.8618860049032264e-08,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "spin_rad_s": {
+          "peak": 6.077357774358916e-06,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "rolling_slip_m_s": {
+          "peak": 1.1102230246251565e-16,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "travel_m": {
+          "peak": 0.00014255758245322603,
+          "limit": 0.00015,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.029699
+    },
+    {
+      "group": "core",
+      "name": "stack",
+      "details": {
+        "dt_s": 0.002,
+        "steps": 1000,
+        "iterations": 64
+      },
+      "status": "pass",
+      "metrics": {
+        "peak_displacement_m": {
+          "peak": 6.35674460819544e-05,
+          "limit": 0.0002,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "support_impulse_N_s": {
+          "peak": 7.575251537161876e-09,
+          "limit": 1e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "final_speed_m_s": {
+          "peak": 2.542207705652711e-05,
+          "limit": 0.0003,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 1.010816
+    },
+    {
+      "group": "core",
+      "name": "grasp",
+      "details": {
+        "dt_s": 0.001,
+        "threshold_per_finger_N": 1.9620000000000002,
+        "slip_m": 0.009908100000000048
+      },
+      "status": "pass",
+      "metrics": {
+        "speed_0.8_m_s": {
+          "peak": 9.159339953157541e-16,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "speed_1.2_m_s": {
+          "peak": 2.7495198907370386e-12,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "hold_drift_m": {
+          "peak": 2.7495205172093816e-12,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.294912
+    },
+    {
+      "group": "core",
+      "name": "tumble",
+      "details": {
+        "dt_s": 0.002,
+        "steps": 100000
+      },
+      "status": "pass",
+      "metrics": {
+        "momentum_kg_m_s": {
+          "peak": 0.0,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "angular_momentum_kg_m2_s": {
+          "peak": 3.657475872019268e-12,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "spin_energy_relative": {
+          "peak": 8.149037000748649e-14,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "orthogonality": {
+          "peak": 4.141131881851834e-14,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 9.444569
+    },
+    {
+      "group": "core",
+      "name": "joint_dynamics",
+      "details": {
+        "seed": 53,
+        "poses": 128
+      },
+      "status": "pass",
+      "metrics": {
+        "mass_matrix_kg_m2": {
+          "peak": 1.1102230246251565e-16,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "bias_N_m": {
+          "peak": 2.1371793224034263e-15,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.009871
+    },
+    {
+      "group": "core",
+      "name": "refinement",
+      "details": {
+        "dt_s": [
+          0.02,
+          0.01,
+          0.005,
+          0.0025
+        ],
+        "absolute_errors": {
+          "spring_m": [
+            0.017235819019463083,
+            0.008476264587396809,
+            0.004200538214790384,
+            0.0020905943308560104
+          ],
+          "drive_m_s": [
+            0.004573777725290329,
+            0.0022806696657153847,
+            0.0011387874537804876,
+            0.000569007803973065
+          ],
+          "cooling_K": [
+            0.07540824881579056,
+            0.03780582292381496,
+            0.018928456779121916,
+            0.009470629896725313
+          ],
+          "head_m": [
+            0.0003290491335178336,
+            0.00016440747099788489,
+            8.217448464908905e-05,
+            4.107993249891084e-05
+          ]
+        }
+      },
+      "status": "pass",
+      "metrics": {
+        "spring_m": {
+          "peak": 0.0020905943308560104,
+          "limit": 0.003,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "spring_m_ratio": {
+          "peak": 0.49769677692608155,
+          "limit": 0.56,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "drive_m_s": {
+          "peak": 0.000569007803973065,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "drive_m_s_ratio": {
+          "peak": 0.49966111067003977,
+          "limit": 0.56,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "cooling_K": {
+          "peak": 0.009470629896725313,
+          "limit": 0.012,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "cooling_K_ratio": {
+          "peak": 0.5013486391411649,
+          "limit": 0.56,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "head_m": {
+          "peak": 4.107993249891084e-05,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "head_m_ratio": {
+          "peak": 0.4999110450687352,
+          "limit": 0.56,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.21981
+    },
+    {
+      "group": "core",
+      "name": "actuator",
+      "details": {
+        "dt_s": 0.001,
+        "steps": 1000,
+        "time_constant_s": 0.4791666666666668
+      },
+      "status": "pass",
+      "metrics": {
+        "free_speed_rad_s": {
+          "peak": 0.001008039895069146,
+          "limit": 0.02,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "free_current_A": {
+          "peak": 4.382782152090314e-05,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "loaded_speed_rad_s": {
+          "peak": 0.0004284169554509276,
+          "limit": 0.02,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "loaded_current_A": {
+          "peak": 1.8626824146217302e-05,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.558577
+    },
+    {
+      "group": "core",
+      "name": "pressure",
+      "details": {
+        "cases": 12
+      },
+      "status": "pass",
+      "metrics": {
+        "flow_m3_s": {
+          "peak": 6.776263578034403e-21,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "volume_rate_m3_s": {
+          "peak": 1.054386612742153e-17,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "mass_kg": {
+          "peak": 0.0,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.00027
+    },
+    {
+      "group": "core",
+      "name": "circuit",
+      "details": {},
+      "status": "pass",
+      "metrics": {
+        "supply_A": {
+          "peak": 1.7763568394002505e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "terminal_V": {
+          "peak": 1.7763568394002505e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "branch_A": {
+          "peak": 1.7763568394002505e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "junction_A": {
+          "peak": 2.220446049250313e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "charge_C": {
+          "peak": 8.526512829121202e-14,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "heat_K": {
+          "peak": 0.0,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.006924
+    },
+    {
+      "group": "core",
+      "name": "inventories",
+      "details": {
+        "steps": 100000,
+        "seconds": 1000.0,
+        "dt_s": 0.01
+      },
+      "status": "pass",
+      "metrics": {
+        "max_electrothermal_J": {
+          "peak": 1.8417267710901797e-10,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "max_water_kg": {
+          "peak": 1.4210854715202004e-14,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "max_mixing_kg_K": {
+          "peak": 6.184563972055912e-10,
+          "limit": 1e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "max_spring_gain_J": {
+          "peak": 0.0,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "remaining_charge_C": {
+          "peak": 0.0,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 26.458728
+    },
+    {
+      "group": "core",
+      "name": "shear_wave",
+      "details": {
+        "backend": "cpu",
+        "side": 16,
+        "timed_steps": 100,
+        "warmup": 5,
+        "million_cells_s": 8.957531613708783,
+        "ms_step": 0.4572688299231231,
+        "mass_relative_error": 6.439293542825908e-15,
+        "max_velocity_error_m_s": 0.00021292977440715358
+      },
+      "status": "pass",
+      "metrics": {
+        "velocity_m_s": {
+          "peak": 0.00021292977440715358,
+          "limit": 0.0003,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "mass_relative": {
+          "peak": 6.439293542825908e-15,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.052479
+    },
+    {
+      "group": "mixed",
+      "name": "surface_impact",
+      "details": {},
+      "status": "pass",
+      "metrics": {
+        "slow_velocity_m_s": {
+          "peak": 1.3270634591222574e-15,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "slow_impulse_Ns": {
+          "peak": 7.209944447028604e-18,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fast_velocity_m_s": {
+          "peak": 7.771561172376096e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fast_impulse_Ns": {
+          "peak": 6.938893903907228e-18,
+          "limit": 1e-11,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 1.725016
+    },
+    {
+      "group": "mixed",
+      "name": "press",
+      "details": {
+        "duration_s": 0.01,
+        "dt_s": [
+          0.0001,
+          5e-05,
+          2.5e-05
+        ],
+        "compression_m": [
+          0.0007346071113026598,
+          0.0007314914212361578,
+          0.0007299356475716293
+        ],
+        "support_impulse_Ns": [
+          -0.004830808523777642,
+          -0.004831003628914341,
+          -0.004831054887060686
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "momentum_Ns": {
+          "peak": 3.6626084110036317e-13,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "compression_refinement_m": {
+          "peak": 3.1156900665019194e-06,
+          "limit": 5e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "support_refinement_Ns": {
+          "peak": 1.9510513669940277e-07,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "missing_support": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 4.998224
+    },
+    {
+      "group": "mixed",
+      "name": "tools",
+      "details": {
+        "box_tool_impulse_Ns": -1.5995672907380826e-05,
+        "mesh_tool_impulse_Ns": -1.5495871291416995e-05,
+        "fixture_tool_impulse_Ns": -1.5995672907380826e-05
+      },
+      "status": "pass",
+      "metrics": {
+        "box_missing_transfer": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "box_momentum_Ns": {
+          "peak": 3.3881317890172014e-21,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "mesh_missing_transfer": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "mesh_momentum_Ns": {
+          "peak": 1.0164395367051604e-20,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture_missing_transfer": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture_momentum_Ns": {
+          "peak": 3.3881317890172014e-21,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.015123
+    },
+    {
+      "group": "mixed",
+      "name": "adaptive",
+      "details": {},
+      "status": "pass",
+      "metrics": {
+        "substeps": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "clock_s": {
+          "peak": 0.0,
+          "limit": 1e-15,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "position_m": {
+          "peak": 0.0,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "velocity_m_s": {
+          "peak": 0.0,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 0.001182
+    },
+    {
+      "group": "mixed",
+      "name": "fracture",
+      "details": {
+        "steps": 64,
+        "steps_per_s": 40.576400834311656,
+        "loss_J": [
+          7.910579543847842e-08
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "unbroken_bonds": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "missing_loss": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "lost_contact": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 1.59552
+    }
+  ],
+  "counts": {
+    "pass": 20,
+    "warning": 0,
+    "fail": 0
+  },
+  "accepted": true
+}

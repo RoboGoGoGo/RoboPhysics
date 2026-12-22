@@ -22,6 +22,12 @@ class ValidationTests(unittest.TestCase):
                 self.assertEqual(row["status"], "pass", row)
                 self.assertTrue(row["metrics"])
 
+    def test_mixed_physics(self):
+        report = run(["mixed"], quick=True)
+        self.assertTrue(report["accepted"], report["cases"])
+        self.assertEqual(report["counts"]["pass"], 5)
+        json.dumps(report, allow_nan=False)
+
     def test_missing_and_invalid_data_are_failures(self):
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "column.txt").write_bytes(b"unrecognized data")
