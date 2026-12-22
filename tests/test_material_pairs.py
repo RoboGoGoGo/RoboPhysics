@@ -70,6 +70,22 @@ class PairTests(unittest.TestCase):
             np.testing.assert_allclose(b.mass @ out["material.b.velocity"], -j, atol=1e-13)
             w.step(steps=10)
 
+    def test_loaded_patch_can_curve_and_replay(self):
+        a, b = block(), block()
+        a.x[:, 2] += 0.04
+        b.pinned[:] = b.x[:, 2] == 0
+        world = World(
+            dt=1e-4, materials={"a": a, "b": b}, material_contacts=[("a", "b", 0.3)], iterations=12
+        )
+        world.step(steps=12)
+        saved = world.state_dict()
+        out = world.step(steps=3)
+        self.assertGreater(out["material.contact_impulses"][0, 2], 0)
+        self.assertGreater(np.ptp(out["material.b.position"][b.x[:, 2] == 0.04, 2]), 1e-10)
+        world.restore(saved)
+        for key, value in world.step(steps=3).items():
+            np.testing.assert_array_equal(out[key], value)
+
     def test_invalid_pair(self):
         for pair in [
             [("a", "a", 0)],

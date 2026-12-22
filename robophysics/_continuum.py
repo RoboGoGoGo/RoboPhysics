@@ -395,13 +395,22 @@ class _Pair:
         y, u = predicted[self.b]
         self.x = np.vstack((x, y))
         self.w = np.r_[w, u]
+        inward = None
+        if self.h == 0:
+            # The contact patch can curve under load. Rebuild inward
+            # directions from current face areas, including after restore.
+            ids, sizes = self.features
+            faces = ids[sizes == 3]
+            a, b, c = self.initial[faces].transpose(1, 0, 2)
+            inward = np.zeros_like(self.initial)
+            np.add.at(inward, faces, np.cross(c - a, b - a)[:, None, :])
         self.rows = _self_contact.contacts(
             self.initial,
             self.x,
             *self.features,
             self.h,
             self.boundary,
-            self.split if self.h == 0 else 0,
+            inward,
         )
 
     def solve(self, predicted):
