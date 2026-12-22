@@ -187,9 +187,10 @@ contact with the internal material constraints. It records the net
 impulse on the first object in `material.contact_impulses` in input order.
 The other object receives the opposite impulse.
 
-Start with separated surfaces. Each sheet contributes half its thickness
-to the clearance. Two solids use a numerical clearance of 1e-10 m. Exact
-initial intersections can leave the normal undefined. Omit pairs that
+Each sheet contributes half its thickness to the clearance. Two convex
+solids can start in contact when a face or crossing edge defines a plane
+separating their vertices. Start curved or interlocking shapes with a gap.
+Initial intersections can leave the normal undefined. Omit pairs that
 share stitched vertices. Unlisted pairs have no direct collision.
 
 ### Moving machinery and water

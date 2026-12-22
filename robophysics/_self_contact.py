@@ -31,7 +31,7 @@ def _segments(x):
 
 
 @njit(cache=True)
-def _sweep(start, delta, split, h):
+def _sweep(start, delta, split, h, solids=False):
     # The plane normal at closest approach separates two convex primitives.
     # No point can close the gap faster than the fastest projected vertex pair.
     time = 0.0
@@ -47,6 +47,12 @@ def _sweep(start, delta, split, h):
         diff = coeff @ x
         dist = np.sqrt(_dot(diff, diff))
         if dist < 1e-14:
+            if solids:
+                if split == 2 and np.min(np.abs(coeff)) < 1e-10:
+                    return False, coeff, normal
+                # At a swept impact the preceding separating axis is
+                # well defined. A resting contact needs a support plane.
+                return True, coeff, normal
             raise ValueError("Intersecting sheet features have no initial separation")
         normal = diff / dist
         if dist <= h + max(1e-12, h * 1e-7):
@@ -64,7 +70,37 @@ def _sweep(start, delta, split, h):
 
 
 @njit(cache=True)
-def contacts(initial, x, ids, sizes, h, boundary=-1):
+def _support(initial, indices, split, cut):
+    """Find a separating plane through touching convex solid features."""
+    p = initial[indices]
+    if split == 1:
+        axis = np.cross(p[2] - p[1], p[3] - p[1])
+    else:
+        axis = np.cross(p[1] - p[0], p[3] - p[2])
+    length = np.sqrt(_dot(axis, axis))
+    if length < 1e-14:
+        return np.zeros(3)
+    n = axis / length
+    forward, reverse = True, True
+    # All vertices of each body must be on its own side of the plane.
+    for i in range(len(initial)):
+        d = _dot(initial[i], n) - _dot(p[0], n)
+        if (i < cut) != (indices[0] < cut):
+            d = -d
+        forward = forward and d >= -1e-12
+        reverse = reverse and d <= 1e-12
+        if not (forward or reverse):
+            break
+    if forward:
+        return n
+    if reverse:
+        return -n
+    # For example, a tangential side wall at the edge of a flat patch.
+    return np.zeros(3)
+
+
+@njit(cache=True)
+def contacts(initial, x, ids, sizes, h, boundary=-1, solid_cut=0):
     """Sweep on the longest world axis, then test the overlapping feature pairs."""
     lo = np.empty((len(ids), 3))
     hi = np.empty_like(lo)
@@ -80,6 +116,7 @@ def contacts(initial, x, ids, sizes, h, boundary=-1):
     axis = np.argmax(np.array([np.max(hi[:, k]) - np.min(lo[:, k]) for k in range(3)]))
     order = np.argsort(lo[:, axis])
     pairs = []
+    ambiguous = False
     delta = x - initial
     indices = np.empty(4, dtype=np.int64)
     for left, a in enumerate(order):
@@ -109,9 +146,16 @@ def contacts(initial, x, ids, sizes, h, boundary=-1):
                         adjacent = True
             if adjacent:
                 continue
-            hit, coeff, normal = _sweep(initial[indices], delta[indices], split, h)
+            hit, coeff, normal = _sweep(initial[indices], delta[indices], split, h, solid_cut > 0)
             if hit:
+                if solid_cut > 0 and _dot(normal, normal) == 0:
+                    normal = _support(initial, indices, split, solid_cut)
+                    if _dot(normal, normal) == 0:
+                        ambiguous = True
+                        continue
                 pairs.append((indices.copy(), coeff, normal))
+    if ambiguous and not len(pairs):
+        raise ValueError("Coincident solid features have no separating plane")
     nodes = np.empty((len(pairs), 4), dtype=np.int64)
     weights = np.empty((len(pairs), 4))
     normals = np.empty((len(pairs), 3))

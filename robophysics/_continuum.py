@@ -385,8 +385,8 @@ class _Pair:
         right, v = _features(second, self.split)
         self.features = (np.vstack((left, right)), np.r_[u, v])
         self.boundary = len(left)
-        self.h = max(
-            1e-10, sum(m.material.thickness / 2 for m in (first, second) if isinstance(m, Sheet))
+        self.h = sum(
+            (m.material.thickness / 2 for m in (first, second) if isinstance(m, Sheet)), 0.0
         )
 
     def prepare(self, groups, predicted):
@@ -395,9 +395,13 @@ class _Pair:
         y, u = predicted[self.b]
         self.x = np.vstack((x, y))
         self.w = np.r_[w, u]
-        # Stop the sweep just short of zero distance to retain its normal.
         self.rows = _self_contact.contacts(
-            self.initial, self.x, *self.features, self.h, self.boundary
+            self.initial,
+            self.x,
+            *self.features,
+            self.h,
+            self.boundary,
+            self.split if self.h == 0 else 0,
         )
 
     def solve(self, predicted):

@@ -49,6 +49,27 @@ class PairTests(unittest.TestCase):
             np.testing.assert_allclose(support.mass @ out["material.b.velocity"], j, atol=1e-12)
             np.testing.assert_allclose(a.mass @ (out["material.a.velocity"] - a.v), -j, atol=1e-12)
 
+    def test_initial_face_contact(self):
+        for direction in (-1, 0, 1):
+            a, b = block(), block()
+            a.x[:, 2] += 0.04
+            a.v[:, 2] = direction * 0.1
+            w = World(
+                dt=1e-4,
+                gravity=ZERO,
+                materials={"a": a, "b": b},
+                material_contacts=[("a", "b", 0.0)],
+            )
+            out = w.step()
+            j = out["material.contact_impulses"][0]
+            if direction < 0:
+                self.assertGreater(j[2], 0)
+            else:
+                np.testing.assert_allclose(j, 0, atol=1e-13)
+            np.testing.assert_allclose(j[:2], 0, atol=1e-14)
+            np.testing.assert_allclose(b.mass @ out["material.b.velocity"], -j, atol=1e-13)
+            w.step(steps=10)
+
     def test_invalid_pair(self):
         for pair in [
             [("a", "a", 0)],
