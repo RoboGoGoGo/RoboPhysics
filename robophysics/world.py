@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections import Counter
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
 import numpy as np
@@ -167,7 +167,7 @@ class World:
         if machine.time or len(set(bodies)) != len(bodies):
             raise ValueError("Use a fresh machine and distinct rigid bodies")
         allowed = {"floor", "floor_friction", "iterations", "scene", "fixture_contacts"}
-        allowed.update(("surfaces", "continuous"))
+        allowed.update(("surfaces", "continuous", "max_impacts"))
         if type(options.get("continuous", False)) is not bool:
             raise ValueError("Expected boolean continuous option")
         if "surfaces" in options:
@@ -263,6 +263,16 @@ class World:
         stitches = tuple(stitches)
         material_contacts = tuple(material_contacts)
         continuum = bool(materials) or liquid is not None
+        if "max_impacts" in options:
+            from . import _impact_events
+
+            if arm is not None or machine.fixtures or continuum or material is not None:
+                raise ValueError(
+                    "Impact events require free spheres without coupled mechanisms or materials"
+                )
+            _impact_events.validate(
+                bodies, options.get("scene"), options.get("surfaces", {}), options["max_impacts"]
+            )
         if options and not (arm is not None or bodies or machine.fixtures or continuum):
             raise ValueError("Rigid options require a rigid system")
         if type(free_root) is not bool or (base_rotation is not None and not free_root):
@@ -799,6 +809,10 @@ class World:
                     liquid=self._continuum.liquid,
                     tank_origin=self._continuum.origin,
                 )
+            events = None
+            if "max_impacts" in opts:
+                opts["_travel_limit"] = max_travel
+                events = []
             speed = opts.pop("speed_limits", None)
             if self._cups:
                 opts["suction"] = tuple(zip(self._cups, self._extra["arm.vacuum"], strict=True))
@@ -869,6 +883,13 @@ class World:
                                 np, np.eye(3), self._extra["arm.base_rotation"], v, dt
                             )
                         self._extra.update({"arm.q": q, "arm.v": v})
+                    if events is not None:
+                        if i % substeps == 0:
+                            events.clear()
+                        events.extend(
+                            replace(h, time_offset=h.time_offset + (i % substeps) * dt)
+                            for h in hits
+                        )
                     if tracked is not None:
                         end = self._tracked_points()
                         if (np.linalg.norm(end - tracked, axis=1) > max_travel).any():
@@ -876,7 +897,7 @@ class World:
                         tracked = end
                     if (i + 1) % substeps == 0:
                         self._tick += 1
-            self.contacts = tuple(hits)
+            self.contacts = tuple(hits if events is None else events)
             result = self.observe()
             self._validate(result)
             return result

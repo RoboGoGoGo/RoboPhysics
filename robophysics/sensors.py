@@ -248,9 +248,12 @@ def contact_events(env, *, probe_names=None, lane=None):
             if not impulse.any():
                 continue
             point, normal = env._host(point[lane]), env._host(normal[lane])
+        event_time = time
+        if not batch and "max_impacts" in model._options:
+            event_time = time - model.dt + model.contacts[len(events)].time_offset
         events.append(
             {
-                "time_s": time,
+                "time_s": event_time,
                 "receiver": a,
                 "receiver_name": labels.get(a, a),
                 "other": b,

@@ -308,6 +308,7 @@ class Impact:
     fixture: int | None = None  # Moving fixture receiving the opposite impulse
     other_fixture: int | None = None  # Fixture receiving impulse for a moving pair
     rolling_impulse: np.ndarray | None = None
+    time_offset: float | None = None  # Seconds from the start of the tick for resolved events
 
 
 @njit(cache=True)
@@ -646,9 +647,14 @@ def step_bodies(
     fixture_contacts=False,
     surfaces=None,
     continuous=False,
+    max_impacts=None,
     _continuum=None,
+    _travel_limit=None,
 ):
     """Advance free bodies and return dry impacts.
+
+    A positive max_impacts selects chronological sphere collisions against
+    other free spheres, fixed boxes and spheres, and the floor.
 
     Pass the previous result as previous_contacts only when continuing the
     same system with unchanged ordering and time step. Discard it after reset.
@@ -678,6 +684,8 @@ def step_bodies(
         surfaces=surfaces,
         continuous=continuous,
         _continuum=_continuum,
+        max_impacts=max_impacts,
+        travel_limit=_travel_limit,
     )
     return contacts
 
@@ -720,6 +728,8 @@ def _integrate(
     constraints=(),
     continuous=False,
     _continuum=None,
+    max_impacts=None,
+    travel_limit=None,
 ):
     manifold = partial(_collision.manifold, continuous=continuous)
     sphere_plane = partial(_collision.sphere_plane, continuous=continuous)
@@ -810,6 +820,31 @@ def _integrate(
         initial_spin.append(inv_I @ momenta[-1])
         velocity[start + 3 : start + 6] = initial_spin[-1]
         inertia.append(inv_I)
+    if max_impacts is not None:
+        from . import _impact_events
+
+        if (
+            c is not None
+            or fixtures
+            or liquid is not None
+            or _continuum is not None
+            or previous_contacts
+        ):
+            raise ValueError("Impact events require independent spheres without warm starts")
+        _impact_events.validate(bodies, scene, surfaces or {}, max_impacts)
+        events = _impact_events.advance(
+            bodies,
+            velocity,
+            momenta,
+            dt,
+            scene,
+            floor,
+            floor_friction,
+            surfaces or {},
+            max_impacts,
+            travel_limit,
+        )
+        return q, velocity[:0], events
     parts = list(fixture_parts(fixtures, n)) if liquid is not None or _continuum is not None else []
     stages = None
     if _continuum is not None and (_continuum.surfaces or _continuum.nodes is not None):

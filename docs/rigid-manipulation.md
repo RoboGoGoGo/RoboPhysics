@@ -431,6 +431,46 @@ per body on average, the solver streams the original x sweep. The
 [dense contact checks](validation.md#dense-contact-checks) exercise both
 falling and stationary stacks.
 
+### Repeated sphere impacts within a tick
+
+Set `max_impacts` on a scalar `World` or `rigid.step_bodies` to resolve
+successive sphere collisions in time order. For example, a ball traveling
+20 m/s crosses this channel twice in one 50 ms tick.
+
+```python
+from robophysics import World
+from robophysics.rigid import Body
+from robophysics.scene import Fixed, StaticScene
+from robophysics.sensors import contact_events
+from robophysics.surfaces import ContactPair, pair_key
+
+ball = Body(1, [0, 0, 0], radius=0.05)
+ball.velocity[0] = 20
+walls = [Fixed([x, 0, 0], half_extents=[0.01, 0.2, 0.2]) for x in (-0.31, 0.31)]
+pairs = {pair_key("body.0", f"fixed.{i}"): ContactPair(0, restitution=1)
+         for i in range(2)}
+world = World(dt=0.05, bodies=[ball], gravity=[0, 0, 0], scene=StaticScene(walls),
+              surfaces=pairs, max_impacts=8)
+world.step()
+print([event["time_s"] for event in contact_events(world)])  # 0.0125, 0.0375
+```
+
+The solver applies external loads once at the beginning of each substep,
+then sweeps along straight paths. It advances to the first impact, applies
+normal and friction impulses, and sweeps again with updated velocities.
+Equal-time events use sequential pair impulses in deterministic order.
+This approximation can depend on pair order in a simultaneous collision.
+
+The event solver supports initially separated or touching free spheres,
+a floor and fixed boxes or spheres. It excludes compliance, rolling
+resistance, meshes, robots, moving fixtures, coupled materials and
+`WorldBatch`. Use the iterative solver for persistent resting stacks.
+The budget applies per substep. Exceeding it raises `FloatingPointError`
+and rolls back the call. `step_adaptive()` can retry with shorter intervals.
+It retains all events in the accepted tick and checks the distance traveled
+through rebounds against `max_travel`. Each `Impact.time_offset` is measured
+in seconds from the tick start.
+
 ### Continuous sphere queries
 
 `scene.sweep_sphere(center, radius, displacement)` checks the entire
