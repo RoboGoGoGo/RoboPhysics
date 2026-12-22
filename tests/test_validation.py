@@ -22,6 +22,18 @@ class ValidationTests(unittest.TestCase):
                 self.assertEqual(row["status"], "pass", row)
                 self.assertTrue(row["metrics"])
 
+    def test_manipulation_holds_releases_and_recovers(self):
+        report = run(["manipulation"], quick=True)
+        self.assertTrue(report["accepted"], report["cases"])
+        tripod, lift = report["cases"]
+        self.assertEqual(tripod["details"]["open_finger_worlds"], 1)
+        self.assertGreater(tripod["metrics"]["open_finger_lift_m"]["peak"], 0)
+        self.assertEqual(lift["details"]["misses_by_phase"], [1, 0, 0, 0, 0])
+        self.assertEqual(lift["details"]["hold_intervals"], 10)
+        self.assertEqual(lift["details"]["placements"], 2)
+        self.assertGreater(lift["details"]["peak_pad_force_N"], 1)
+        json.dumps(report, allow_nan=False)
+
     def test_mixed_physics(self):
         report = run(["mixed"], quick=True)
         self.assertTrue(report["accepted"], report["cases"])

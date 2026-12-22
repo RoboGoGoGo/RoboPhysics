@@ -15,6 +15,46 @@ The default group runs 15 CPU cases without external simulators or data files.
 The quick run shortens stacking, grasp, endurance and any selected CUDA tests.
 Use the full run to compare with the stored reports.
 
+## Manipulation checks
+
+Run the CPU group locally or select the CUDA group on a machine with the
+CUDA extra and an NVIDIA GPU. Both groups use built-in scenes and seed 37
+for the randomized lifts. Add `--quick` to shorten the runs.
+
+```sh
+python -m benchmarks.validation --groups manipulation --output build/manipulation.json
+python -m benchmarks.validation --groups manipulation-cuda --output build/manipulation-cuda.json
+```
+
+The three-finger pickup closes around a 30 mm radius ball. Half the worlds
+keep one finger open throughout. Those balls must stay within 5 mm of the
+floor resting height. The other balls must reach 110 ± 5 mm and drift by at
+most 0.5 mm during a 1.2 s hold. The fingers then open at full lift. The last
+five samples check height and vertical speed after the fall. A ball can
+still roll horizontally.
+
+The [crate controller](robotics-readiness.md#repeated-grasp-and-release)
+repeats each placement without resetting the scene. Half the worlds start
+with a weak grip. The check requires exactly those initial misses, successful
+recovery, five hold intervals per placement and completion in every world.
+It measures vertical slip relative to the mean pad height from the start
+of each hold and horizontal drift from the original crate center at every
+release. Limits are 2 mm for slip and 5 mm for drift. While the crate is
+airborne, its momentum change must match gravity and the two measured pad
+reactions within 10⁻⁹ N s per 40 ms interval.
+
+The [CPU report](validation-manipulation.json) covers three placements in
+eight worlds. The [CUDA report](validation-manipulation-cuda.json) separates
+endurance across 25 consecutive placements from throughput across 2,048
+worlds. All 800 endurance placements and 6,144 parallel placements
+succeeded. Maximum lateral drift across both runs stayed below 4 µm.
+The 2,048-world run averaged 183,012 valid world-steps/s on one RTX A6000.
+
+Statistics accumulate per world without storing the entire lift history. Throughput counts physics steps for valid control intervals and
+includes feedback and monitoring. It excludes scene construction and graph
+capture. These thresholds test simulator regressions under the stated contact
+assumptions. Hardware calibration remains open.
+
 ## Mixed physics checks
 
 Run the first command with the CPU dependencies and the second with

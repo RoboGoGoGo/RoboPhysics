@@ -18,17 +18,54 @@ def run(worlds, cycles, device, seed, retries, patch_radius=0.005, friction_min=
     c = LiftCycles(env, cycles=cycles, retries=retries, weak_first=weak)
     start = perf_counter()
     lengths = 0
-    causes = []
+    xp = env._xp
+    # Retain one set of statistics per world regardless of run length.
+    causes = env._array(np.zeros((worlds, 5), dtype=np.int64))
+    phases = env._array(np.arange(5))
+    mass = env._world._bodies[0].mass * env._body_density
+    gravity = env._array(np.array([0.0, 0.0, -9.81]))
+    initial = c.obs["body.0.position"]
+    anchor = initial[:, 2]
+    peak = env._array(np.zeros((worlds, 5)))
+    holds = 0
     for _i in range(c.max_steps):
+        previous = c.obs["body.0.velocity"]
         row = c.step()
         lengths = lengths + row["valid"].sum()
-        causes.append((row["phase"] + 1) * row["miss"])
+        phase = row["phase"]
+        causes += row["miss"][:, None] & (phase[:, None] == phases)
+        holding = phase == 2
+        holds = holds + holding.sum()
+        position = c.obs["body.0.position"]
+        q = c.obs["arm.q"]
+        relative = position[:, 2] - (q[:, 0] + q[:, 2]) * 0.5
+        anchor = xp.where((phase == 1) & (c.phase == 2), relative, anchor)
+        # In free space the two pad reactions and gravity must account
+        # for the payload's measured change in linear momentum.
+        duration = c.stride * env.dt
+        dv = c.obs["body.0.velocity"] - previous
+        pad = row["force_N"]
+        residual = mass * (dv - duration * gravity) + duration * pad.sum(1)
+        lateral = position[:, :2] - initial[:, :2]
+        measurements = xp.stack(
+            [
+                abs(position[:, 2] - 0.127) * holding,
+                abs(relative - anchor) * holding,
+                xp.sqrt((residual**2).sum(1)) * holding,
+                xp.sqrt((lateral**2).sum(1)) * row["placed"],
+                xp.maximum(abs(pad[:, 0, 0]), abs(pad[:, 1, 0])) * row["valid"],
+            ],
+            1,
+        )
+        peak = xp.maximum(peak, measurements)
         if (c.phase >= 6).all():
             break
     else:
         raise RuntimeError("Incomplete lanes")
     done = host(c.phase) == 6
     missed = host(c.errors)
+    height, slip, imbalance, drift, force = host(peak).max(axis=0).tolist()
+    transitions = int(host(lengths))
     elapsed = perf_counter() - start
     return {
         "worlds": worlds,
@@ -44,10 +81,15 @@ def run(worlds, cycles, device, seed, retries, patch_radius=0.005, friction_min=
         "recovered": int((done & (missed > 0)).sum()),
         "recovered_weak": int((done & weak).sum()),
         "placements": int(host(c.completed).sum()),
-        "transitions": int(host(lengths)),
-        "misses_by_phase": np.bincount(host(env._xp.stack(causes)).ravel(), minlength=6)[
-            1:
-        ].tolist(),
+        "transitions": transitions,
+        "valid_world_steps_per_s": transitions * c.stride / elapsed,
+        "misses_by_phase": host(causes.sum(0)).tolist(),
+        "hold_intervals": int(host(holds)),
+        "peak_hold_height_error_m": height,
+        "peak_hold_slip_m": slip,
+        "peak_hold_impulse_error_Ns": imbalance,
+        "peak_placement_drift_m": drift,
+        "peak_pad_force_N": force,
         "control_steps": _i + 1,
         "elapsed_s": elapsed,
     }

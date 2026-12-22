@@ -1,0 +1,176 @@
+{
+  "format": "robophysics.validation/1",
+  "quick": false,
+  "strict": false,
+  "groups": [
+    "manipulation"
+  ],
+  "not_run": [
+    "core",
+    "manipulation-cuda",
+    "mixed",
+    "mixed-cuda",
+    "measurements",
+    "hardware",
+    "mujoco",
+    "pybullet",
+    "cuda"
+  ],
+  "environment": {
+    "python": "3.10.18",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "packages": {
+      "numpy": "2.2.6",
+      "numba": "0.68.1",
+      "scipy": "1.15.3",
+      "mujoco": "3.17.0"
+    },
+    "source_sha256": "8ff2f0354a003b745f19e982364d31ebb6def13278b1eff9ff1625ab023c9e11"
+  },
+  "cases": [
+    {
+      "group": "manipulation",
+      "name": "tripod",
+      "details": {
+        "worlds": 2,
+        "hold_s": 1.2,
+        "physics_steps_per_world": 600,
+        "open_finger_worlds": 1
+      },
+      "status": "pass",
+      "metrics": {
+        "hold_height_m": {
+          "peak": 0.0008018996649264559,
+          "limit": 0.005,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "hold_drift_m": {
+          "peak": 3.352429592026751e-05,
+          "limit": 0.0005,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "open_finger_lift_m": {
+          "peak": 0.000977701859715338,
+          "limit": 0.005,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "released_height_m": {
+          "peak": 0.0,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "released_vertical_speed_m_s": {
+          "peak": 0.0,
+          "limit": 0.001,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 2.295226
+    },
+    {
+      "group": "manipulation",
+      "name": "lift",
+      "details": {
+        "worlds": 8,
+        "cycles": 3,
+        "device": "cpu",
+        "seed": 37,
+        "patch_radius": 0.005,
+        "friction_min": 0.45,
+        "retries": 2,
+        "weak_first": 4,
+        "completed": 8,
+        "failed": 0,
+        "recovered": 4,
+        "recovered_weak": 4,
+        "placements": 24,
+        "transitions": 815,
+        "valid_world_steps_per_s": 1543.4651671408274,
+        "misses_by_phase": [
+          4,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hold_intervals": 120,
+        "peak_hold_height_error_m": 0.0028118864611399175,
+        "peak_hold_slip_m": 2.1846683073700746e-08,
+        "peak_hold_impulse_error_Ns": 1.947635491450657e-16,
+        "peak_placement_drift_m": 5.353322663019998e-07,
+        "peak_pad_force_N": 6.992709785823539,
+        "control_steps": 110,
+        "elapsed_s": 10.560652969055809
+      },
+      "status": "pass",
+      "metrics": {
+        "failed_worlds": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "missing_placements": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "missing_hold_intervals": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "miss_count_error": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "missing_recoveries": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "height_m": {
+          "peak": 0.0028118864611399175,
+          "limit": 0.007,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "slip_m": {
+          "peak": 2.1846683073700746e-08,
+          "limit": 0.002,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "impulse_Ns": {
+          "peak": 1.947635491450657e-16,
+          "limit": 1e-09,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "lateral_drift_m": {
+          "peak": 5.353322663019998e-07,
+          "limit": 0.005,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 10.563983
+    }
+  ],
+  "counts": {
+    "pass": 2,
+    "warning": 0,
+    "fail": 0
+  },
+  "accepted": true
+}
