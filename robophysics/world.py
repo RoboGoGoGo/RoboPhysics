@@ -672,19 +672,15 @@ class World:
         """Apply a world-space point impulse (N s) to a robot link between ticks.
 
         Uses the full mass matrix. Contacts and stops react on the next step.
-        The point is local to the link. Closed chains require a constrained solve.
+        The point is local to the link. The instantaneous velocity change
+        respects joint couplings and the current linearized loop closures.
         """
         from .arm import dynamics
         from .contact import point_jacobian
 
         arm = self._arm
-        if (
-            arm is None
-            or self._options.get("constraints")
-            or type(link) is not int
-            or not 0 < link < len(arm.mass)
-        ):
-            raise ValueError("Expected a movable link on an open robot tree")
+        if arm is None or type(link) is not int or not 0 < link < len(arm.mass):
+            raise ValueError("Expected a movable robot link")
         if self._free_root:
             arm = mounted_arm(arm, self._extra["arm.base_rotation"])
         v = self._extra["arm.v"]
@@ -693,7 +689,25 @@ class World:
         J = point_jacobian(arm, origins, rotations, link, pos)
         if not np.any(J):
             raise ValueError("Cannot push a fixed link")
-        new = v + np.linalg.solve(mass, J.T @ _array(impulse, (3,)))
+        load = J.T @ _array(impulse, (3,))
+        constraints = self._options.get("constraints")
+        if constraints:
+            from types import SimpleNamespace
+
+            from .mechanisms import equations, project_constraints
+
+            tree = SimpleNamespace(origins=origins, rotations=rotations)
+            rows, _ = equations(arm, constraints, tree, self._extra["arm.q"], self.dt)
+            inverse = np.linalg.inv(mass)
+            delta = inverse @ load
+            # Position stabilization belongs to the next integration step.
+            # A point impulse changes only the allowed velocity components.
+            project_constraints(np, inverse, delta, ((row, 0.0) for row in rows))
+            if np.any(abs(rows @ delta) > 1e-6):
+                raise FloatingPointError("Unresolved impulse on a constrained robot")
+            new = v + delta
+        else:
+            new = v + np.linalg.solve(mass, load)
         self._validate({**self.observe(), "arm.v": new})
         self._extra["arm.v"] = new
         self.contacts = ()

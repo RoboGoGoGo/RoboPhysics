@@ -189,6 +189,19 @@ classes below are in `robophysics.mechanisms`.
   and can drift at large timesteps. The solver reports unresolved velocity
   constraints instead of committing an inconsistent step.
 
+Use `world.apply_impulse(link, point, impulse)` between ticks to disturb a
+coupled mechanism. The point is local to the link and the impulse is in
+world axes in N s. The call changes velocity while preserving the current
+joint positions and clock. It distributes the impulse through the coupled
+inertia and rejects a speed limit violation without changing the state.
+Contact and travel stops react at the next physics step.
+
+The [insertion test](../tests/test_mechanisms.py) drives a 10 mm square peg
+through a 10.2 mm square opening by pushing the follower of a reversing
+transmission. At 0.05 mm lateral offset the tip enters 5 mm in 12 ms.
+At 0.15 mm offset it stops at the rim. This checks collision geometry and
+the reaction on both stages with friction disabled.
+
 For a mobile tree, call `load_urdf(path, base_speed=(5.0, 10.0))` with
 linear and angular coordinate speed caps in m/s and rad/s. The root needs
 positive mass and inertia. Six unactuated coordinates precede the URDF
