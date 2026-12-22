@@ -15,6 +15,16 @@ def primitives(count, edges, faces):
     return ids, (ids >= 0).sum(axis=1)
 
 
+def features(count, faces, offset):
+    edges = np.unique(np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0)
+    ids, sizes = primitives(count, edges, faces)
+    # Interior tetrahedral vertices cannot make surface contact.
+    keep = np.ones(len(ids), bool)
+    keep[:count] = False
+    keep[np.unique(faces)] = True
+    return ids[keep] + offset, sizes[keep]
+
+
 @njit(cache=True)
 def _segments(x):
     # Minimize the squared distance over the two segment parameters.
@@ -70,20 +80,26 @@ def _sweep(start, delta, split, h, solids=False):
 
 
 @njit(cache=True)
-def _support(initial, indices, split, inward):
+def _support(initial, indices, split, inward, open_start):
     """Orient a touching feature pair using the local solid interiors."""
     p = initial[indices]
     if split == 1:
         # Outer triangles have outward winding. A second face at the rim
         # can touch at the same vertex while facing the same direction.
         axis = np.cross(p[2] - p[1], p[3] - p[1])
-        if _dot(axis, inward[indices[0]]) <= 0:
+        if indices[0] < open_start <= indices[1]:
+            # A two-sided fixed triangle has no preferred winding.
+            if _dot(axis, inward[indices[0]]) < 0:
+                axis = -axis
+        elif indices[0] < open_start and _dot(axis, inward[indices[0]]) <= 0:
             return np.zeros(3)
     else:
         axis = np.cross(p[1] - p[0], p[3] - p[2])
         a = inward[indices[0]] + inward[indices[1]]
         b = inward[indices[2]] + inward[indices[3]]
-        if _dot(axis, a) * _dot(axis, b) >= 0:
+        if indices[0] >= open_start:
+            a = -b
+        elif indices[2] < open_start and _dot(axis, a) * _dot(axis, b) >= 0:
             return np.zeros(3)
         if _dot(axis, a) < 0:
             axis = -axis
@@ -94,8 +110,10 @@ def _support(initial, indices, split, inward):
 
 
 @njit(cache=True)
-def contacts(initial, x, ids, sizes, h, boundary=-1, inward=None):
+def contacts(initial, x, ids, sizes, h, boundary=-1, inward=None, open_start=-1):
     """Sweep on the longest world axis, then test the overlapping feature pairs."""
+    if open_start < 0:
+        open_start = len(initial)
     lo = np.empty((len(ids), 3))
     hi = np.empty_like(lo)
     for i in range(len(ids)):
@@ -145,7 +163,7 @@ def contacts(initial, x, ids, sizes, h, boundary=-1, inward=None):
             )
             if hit:
                 if inward is not None and _dot(normal, normal) == 0:
-                    normal = _support(initial, indices, split, inward)
+                    normal = _support(initial, indices, split, inward, open_start)
                     if _dot(normal, normal) == 0:
                         ambiguous = True
                         continue

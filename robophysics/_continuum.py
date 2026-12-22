@@ -6,12 +6,15 @@ import numpy as np
 
 from . import _self_contact
 from ._box_surface import prepare_box
+from ._mesh_surface import prepare_mesh
 from ._wet_sheet import project_materials
 from .arm import _array
 from .contact import LinkBox, Sphere, _bind_stitches, _prepare, _solve_rows
 from .elastic import SoftBody, _edges, _resolve_planes
+from .link_geometry import LinkMesh
 from .liquid import Liquid
-from .scene import Fixed, StaticScene
+from .mesh import TriangleMesh
+from .scene import StaticScene
 from .sheet import Sheet
 
 
@@ -41,10 +44,10 @@ class Continuum:
             raise ValueError("Expected a Liquid")
         if liquid is None and tank_origin is not None:
             raise ValueError("A tank origin requires a liquid")
-        if materials and any(not isinstance(s, (Sphere, LinkBox)) for s in world._spheres):
-            raise ValueError("Material contact requires sphere or box probes")
-        if materials and any(b.solid is not None for b in world._bodies):
-            raise ValueError("Material contact requires sphere or box bodies")
+        if materials and any(
+            not isinstance(s, (Sphere, LinkBox, LinkMesh)) for s in world._spheres
+        ):
+            raise ValueError("Expected sphere, box or mesh probes")
         scene = world._options.get("scene")
         if scene is not None and not isinstance(scene, StaticScene):
             raise ValueError("Expected a StaticScene")
@@ -282,18 +285,28 @@ class _Contacts:
         self.initial, self.faces = initial, faces
 
         def add(shape, inv, dq, load, robot=None, twist=None):
-            if robot is None:
+            if isinstance(shape, TriangleMesh):
+                frame = (None, None, None, 0, np.zeros(3))
+            elif robot is None:
                 frame = (None, None, None, 0, shape.position)
             else:
                 index = int(shape.body)
                 center = robot.origins[index] + robot.rotations[index] @ shape.center
                 frame = (robot.arm, robot.origins, robot.rotations, index, center)
             surface = (inv, dq, initial, predicted, faces, w)
-            if shape.radius is None:
+            row_faces = faces
+            if isinstance(shape, TriangleMesh):
+                rows, used, row_faces = prepare_mesh(*frame, np.eye(3), shape, offset, *surface)
+            elif shape.radius is None:
                 rotation = shape.rotation
                 if robot is not None:
                     rotation = robot.rotations[index] @ rotation
-                rows, used = prepare_box(*frame, rotation, shape.half, offset, *surface)
+                if getattr(shape, "solid", None) is not None:
+                    rows, used, row_faces = prepare_mesh(
+                        *frame, rotation, shape.solid, offset, *surface
+                    )
+                else:
+                    rows, used = prepare_box(*frame, rotation, shape.half, offset, *surface)
             else:
                 rows, used = _prepare(*frame, shape.radius + offset, shape.radius, *surface)
             if twist is not None:
@@ -301,7 +314,7 @@ class _Contacts:
                 jac = rows.jac[:used] @ twist
                 rows = rows._replace(jac=jac, response=self.inverse @ jac.transpose(0, 2, 1))
                 dq = self.dq[: self.n]
-            self.rows.append((rows, used, dq, shape.friction, load))
+            self.rows.append((rows, used, row_faces, dq, shape.friction, load))
 
         c = self.c
         if c is not None:
@@ -332,7 +345,14 @@ class _Contacts:
                     w,
                 )
                 self.rows.append(
-                    (rows, used, self.nodes.motion[i], spec.friction, self.surface.node_impulses[i])
+                    (
+                        rows,
+                        used,
+                        faces,
+                        self.nodes.motion[i],
+                        spec.friction,
+                        self.surface.node_impulses[i],
+                    )
                 )
         self.surface.fixture_impulses.fill(0)
         for i, part, twist in self.parts:
@@ -350,29 +370,22 @@ class _Contacts:
             hi = np.maximum(initial, predicted).max(axis=0) + offset + 1e-12
             for i in self.scene.query(lo, hi):
                 shape = self.scene.shapes[i]
-                if isinstance(shape, Fixed):
-                    add(shape, np.zeros((6, 6)), np.zeros(6), loads[i])
+                add(shape, np.zeros((6, 6)), np.zeros(6), loads[i])
 
     def solve(self, x):
-        for rows, used, dq, friction, _ in self.rows:
-            _solve_rows(rows, used, self.faces, x, self.initial, dq, friction)
+        for rows, used, faces, dq, friction, _ in self.rows:
+            _solve_rows(rows, used, faces, x, self.initial, dq, friction)
 
     def publish(self, dt):
-        for _, _, _, _, load in self.rows:
+        for *_, load in self.rows:
             load.fill(0)
-        for rows, used, _, _, load in self.rows:
+        for rows, used, _, _, _, load in self.rows:
             load[:] -= rows.multiplier[:used].sum(axis=0) / dt
 
 
 def _features(model, offset):
     faces = model.faces if isinstance(model, Sheet) else model.surface[0]
-    edges = np.unique(np.sort(faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0)
-    ids, sizes = _self_contact.primitives(len(model.x), edges, faces)
-    # Interior tetrahedral vertices cannot make surface contact.
-    keep = np.ones(len(ids), bool)
-    keep[: len(model.x)] = False
-    keep[np.unique(faces)] = True
-    return ids[keep] + offset, sizes[keep]
+    return _self_contact.features(len(model.x), faces, offset)
 
 
 class _Pair:

@@ -162,7 +162,7 @@ sum the readings after every individual step.
   the world. Use `stitches=[Stitch("cover", i, "pad", j)]` from
   `robophysics.contact` for coincident vertices. Material order and seam
   order form part of the checkpoint model.
-- Pass `Sphere` or `LinkBox` probes in `spheres`. For URDF robots, set
+- Pass `Sphere`, `LinkBox` or `LinkMesh` probes in `spheres`. For URDF robots, set
   `exact_boxes=True` when loading box geometry and pass
   `**robot.world_options()` to the world. The standalone robot material
   helpers still require spherical probes.
@@ -194,6 +194,20 @@ local contact as the surfaces bend. Start interlocking shapes with a
 gap. Initial intersections can leave the normal undefined. Omit pairs that
 share stitched vertices. Unlisted pairs have no direct collision.
 
+### Mesh tools and supports
+
+Use a `TriangleMesh` in `StaticScene` for a two-sided support with arbitrary
+openings or concavities. Moving tools use `LinkMesh` and free objects use
+`Body.from_solid`. Each moving component must be closed and convex.
+Combine separate components to represent a concave assembly.
+
+For example, a tool made from two disjoint tips can straddle a soft block.
+The solver checks swept vertices against triangles and crossing edge pairs
+on each tip. Contact transfers a force to the mesh vertices and a reaction
+at the corresponding point on the tool, including the moment arm. A sheet
+needs clearance for half its thickness on either side. Start surfaces
+without interpenetration.
+
 ### Moving machinery and water
 
 A slide or hinge in `Machine(fixtures=[...])` can now press a soft
@@ -222,7 +236,7 @@ the last readings.
 | `material.pad.targets` | World positions in m for all vertices. Only pinned rows drive motion. Writable if there are pins |
 | `material.pad.position`, `material.pad.velocity` | Mesh vertices in m and velocities in m/s |
 | `material.pad.probe_impulses`, `material.pad.body_impulses` | Dry impulses on each robot probe or free body from the pad, in N s |
-| `material.pad.fixed_impulses` | Dry impulses from the pad on each fixed shape in scene order, in N s. Triangle mesh entries stay zero |
+| `material.pad.fixed_impulses` | Dry impulses from the pad on each fixed shape in scene order, in N s. Includes static triangle surfaces |
 | `material.pad.liquid_impulses` | Impulses on pad vertices from water, in N s |
 | `material.pad.reaction` | Net constraint impulse on each solid vertex, including pins |
 | `material.stitch_impulses` | Seam impulses on first endpoints in input order, in N s |
@@ -268,13 +282,12 @@ This path supports one scalar CPU world with a fixed particle count.
 A [bonded network](#bonded-materials) can share the scalar world with both.
 For one network and one soft solid, use [CudaMixed](cuda.md#particles-and-soft-solids-on-cuda)
 to run independent lanes on the GPU.
-Robot and free-body spheres and boxes can touch water and deformable
-surfaces in the same step. Convex mesh bodies and robot mesh probes can
-couple to water in worlds without deformable surfaces.
-Fixed primitives support deformable objects but do not form tank walls.
-Static triangle meshes participate in rigid contacts only. Distinct deformable meshes interact through explicit contact pairs,
-stitches, shared water or a rigid intermediary. Box contacts use linearized motion within a step. Reduce the
-step for rapid rotation or fast motion across an edge.
+Robot probes and free bodies can touch water and deformable surfaces in
+the same step. Fixed shapes support deformable objects but do not form
+tank walls. Distinct deformable meshes interact through explicit contact
+pairs, stitches, shared water or a rigid intermediary. Box and mesh contacts
+use linearized motion within a step. Reduce the step for rapid rotation or
+fast motion across an edge.
 
 Existing scenes that combine a static scene with deformable materials now
 include `fixed_impulses` in their state. Recreate checkpoints for those

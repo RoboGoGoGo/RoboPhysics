@@ -186,6 +186,10 @@ class BoxSurfaceTests(unittest.TestCase):
         )
 
     def test_compound_geometry_is_not_replaced_by_its_bounds(self):
-        solid = Solid.from_boxes([[0, 0, 0]], [[0.01] * 3])
-        with self.assertRaisesRegex(ValueError, "sphere or box bodies"):
-            World(dt=DT, bodies=[Body(0.1, ZERO, solid=solid)], materials={"pad": block()})
+        solid = Solid.from_boxes([[-0.04, 0, 0], [0.04, 0, 0]], [[0.01] * 3] * 2)
+        for x, touch in [(0, False), (0.04, True)]:
+            body = Body(0.1, [x, 0, 0.05], solid=solid)
+            body.velocity[2] = -0.1
+            w = World(dt=DT, gravity=ZERO, bodies=[body], materials={"pad": block()})
+            impulse = w.step()["material.pad.body_impulses"][0, 2]
+            self.assertEqual(impulse > 1e-12, touch)
