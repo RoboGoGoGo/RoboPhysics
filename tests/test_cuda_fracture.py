@@ -1,0 +1,150 @@
+import unittest
+from importlib.util import find_spec
+
+import numpy as np
+from test_fracture import DT, ZERO, specimen
+
+from robophysics.elastic import Elastic, SoftBody
+
+
+@unittest.skipUnless(find_spec("torch"), "requires CUDA extra")
+class CudaFracture(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import torch
+
+        if not torch.cuda.is_available():
+            raise unittest.SkipTest("no CUDA device")
+
+    def test_release_and_compression_share_graph(self):
+        from robophysics.cuda_elastic import CudaElastic
+
+        body = specimen().with_fracture(5)
+        body.v[:, 2] = np.sign(body.x[:, 2]) * 0.1
+        batch = CudaElastic(body, 35, DT, gravity=ZERO, precision="float64")
+        batch.capture()
+        batch.v[1] *= -1
+        batch.v[2] = 0
+        for _ in range(6):
+            body.step(DT, gravity=ZERO)
+            batch.step()
+            for expected, tensor in [
+                (body.x, batch.x),
+                (body.v, batch.v),
+                (body.fracture.traction, batch.fracture.traction),
+                (body.fracture.intact, batch.fracture.intact),
+            ]:
+                np.testing.assert_allclose(tensor[-1].cpu(), expected, atol=1e-9)
+        self.assertEqual(batch.fracture.intact[:3, 0].tolist(), [0.0, 1.0, 1.0])
+        self.assertEqual(batch.fracture.exposed().sum(1)[:3].tolist(), [8, 6, 6])
+
+    def test_recontact(self):
+        from robophysics.cuda_elastic import CudaElastic
+
+        body = specimen().with_fracture(5)
+        body.fracture.intact[:] = 0
+        sign = np.repeat([1.0, -1.0], 4)
+        body.x[:, 2] += 1e-5 * sign
+        body.v[:, 2] = -0.2 * sign
+        for precision in ("float64", "float32"):
+            batch = CudaElastic(body, 3, DT, gravity=ZERO, precision=precision)
+            batch.step()
+            x, v = batch.x[0].cpu().numpy(), batch.v[0].cpu().numpy()
+            self.assertGreaterEqual(x[:4, 2].min() - x[4:, 2].max(), -1e-9)
+            np.testing.assert_allclose(body.mass @ v, 0.0, atol=1e-8)
+            self.assertEqual(batch.fracture.intact[0, 0].item(), 0.0)
+
+    def test_multicell_pins_and_floor(self):
+        from robophysics.cuda_elastic import CudaElastic
+
+        body = SoftBody.block((0.02,) * 3, (2, 1, 1), Elastic(700, 16000, 45000)).with_fracture(1e7)
+        body.pinned[:] = body.x[:, 2] == 0.02
+        body.targets[body.pinned, 2] -= 0.00001
+        batch = CudaElastic(body, 2, DT, floor=0, precision="float64")
+        for _ in range(4):
+            body.step(DT, floor=0)
+            batch.step()
+            np.testing.assert_allclose(batch.v[0].cpu(), body.v, atol=1e-8)
+
+    def test_viscoelastic_damage_and_conflicting_pins_are_lane_local(self):
+        from robophysics.cuda_elastic import CudaElastic
+        from robophysics.elastic import Maxwell
+
+        ref = specimen()
+        b = SoftBody(
+            ref.rest, ref.cells, ref.material, branches=[Maxwell(0.01, 5000)]
+        ).with_fracture(5.0)
+        b.pinned[:] = True
+        b.targets[:, 2] *= 1.001
+        batch = CudaElastic(b, 3, DT, gravity=ZERO, precision="float64")
+        batch.capture()
+        batch.targets[1, 0, 2] = 0.0001
+        batch.targets[2] = batch.x[2]
+        b.step(DT, gravity=ZERO)
+        with self.assertRaises(FloatingPointError):
+            batch.step()
+        self.assertEqual(batch.invalid.tolist(), [False, True, False])
+        self.assertEqual(batch.fracture.intact[:, 0].tolist(), [0.0, 1.0, 1.0])
+        np.testing.assert_allclose(batch.fracture.traction[0].cpu(), b.fracture.traction, atol=1e-9)
+        np.testing.assert_allclose(batch.relaxed_strain[0].cpu(), b.relaxed_strain, atol=1e-12)
+        np.testing.assert_array_equal(batch.x[1].cpu(), b.rest)
+        np.testing.assert_array_equal(batch.relaxed_strain[1].cpu(), 0.0)
+
+    def test_tool_load_and_exposed_face(self):
+        from robophysics.contact import Sphere
+        from robophysics.cuda_mixed import CudaMixed
+        from robophysics.experiments import sliders
+        from robophysics.world import World
+
+        b = specimen().with_fracture(5.0)
+        b.v[:, 2] = np.sign(b.x[:, 2]) * 0.1
+        b.v[b.x[:, 2] < 0, 2] = -0.3
+        w = World(
+            arm=sliders([0], [[0, 0, 1]], [0.1], 0),
+            q=[0.025],
+            v=[-0.1],
+            spheres=[Sphere(1, (0.0, 0.0, 0.0), 0.005)],
+            materials={"pad": b},
+            dt=DT,
+            iterations=32,
+        )
+        batch = CudaMixed(w, 2)
+        batch.capture()
+        for _ in range(4):
+            state = w.step()
+            batch.step()
+            for key, tensor in [
+                ("arm.v", batch.v_joint),
+                ("material.pad.velocity", batch.v),
+                ("material.pad.probe_impulses", batch.probe_impulses),
+                ("material.pad.intact", batch.fracture.intact),
+                ("material.pad.traction", batch.fracture.traction),
+            ]:
+                np.testing.assert_allclose(tensor[0].cpu(), state[key], atol=1e-8, err_msg=key)
+        self.assertEqual(batch.fracture.intact[0, 0].item(), 0.0)
+        self.assertGreater(float(batch.probe_impulses[0, 0, 2]), 0.0)
+
+    def test_probe_inside_open_crack_hits_new_face(self):
+        from robophysics.contact import Sphere
+        from robophysics.cuda_mixed import CudaMixed
+        from robophysics.experiments import sliders
+        from robophysics.world import World
+
+        b = specimen().with_fracture(5)
+        b.fracture.intact[:] = 0
+        b.x[:4, 2] += 0.02
+        w = World(
+            arm=sliders([0], [[0, 0, 1]], [0.1], 0),
+            q=[0.005],
+            v=[-0.1],
+            spheres=[Sphere(1, (0.0, 0.0, 0.0), 0.005)],
+            materials={"pad": b},
+            dt=DT,
+            iterations=32,
+        )
+        batch = CudaMixed(w, 3)
+        batch.step()
+        state = w.step()
+        self.assertGreater(float(batch.probe_impulses[0, 0, 2]), 0.0)
+        np.testing.assert_allclose(batch.v[0].cpu(), state["material.pad.velocity"], atol=1e-9)
+        np.testing.assert_allclose(batch.v[0, :4].cpu(), 0.0, atol=1e-10)

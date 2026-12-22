@@ -4,116 +4,13 @@ from types import SimpleNamespace
 
 import numpy as np
 import torch
-import triton
-import triton.language as tl
 
 from ._batch_arm import Tree, mv, prepare_arm, skew
+from ._cuda_surface import Rows, project
 from .bonded import batch_probes
 from .cuda_elastic import CudaElastic
 from .elastic import SoftBody
 from .world import World
-
-
-@triton.jit
-def _project(
-    D,
-    Ids,
-    C,
-    W,
-    N,
-    Gap,
-    Inv,
-    Order,
-    Count,
-    Lam,
-    B,
-    R,
-    V,
-    Mu,
-    F,
-    iterations,
-    Dq,
-    J,
-    Response,
-    KnAxis,
-    Kt,
-    RobotRows,
-    JOINTS: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    # One thread per world. Sweep the candidate list in CPU order so rows
-    # sharing a particle or mesh vertex observe the preceding correction.
-    lane = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    count = tl.load(Count + lane, lane < B, 0)
-    width = tl.max(count, 0)
-    for step in range(iterations * width):
-        slot = step % width
-        live = slot < count
-        index = tl.load(Order + lane * R + slot, live, 0)
-        row = lane * R + index
-        dx = tl.load(D + lane * V * 3, lane < B, 0.0) * 0.0
-        dy = dx
-        dz = dx
-        for k in tl.static_range(4):
-            off = 3 * (lane * V + tl.load(Ids + 4 * index + k, live, 0))
-            coeff = tl.load(C + 4 * row + k, live, 0.0)
-            dx += coeff * tl.load(D + off, live, 0.0)
-            dy += coeff * tl.load(D + off + 1, live, 0.0)
-            dz += coeff * tl.load(D + off + 2, live, 0.0)
-        if JOINTS:
-            robot = live & (index < RobotRows)
-            base = (lane * RobotRows + index) * JOINTS * 3
-            for j in tl.static_range(JOINTS):
-                dq = tl.load(Dq + lane * JOINTS + j, robot, 0.0)
-                dx -= dq * tl.load(J + base + 3 * j, robot, 0.0)
-                dy -= dq * tl.load(J + base + 3 * j + 1, robot, 0.0)
-                dz -= dq * tl.load(J + base + 3 * j + 2, robot, 0.0)
-        nx = tl.load(N + 3 * row, live, 0.0)
-        ny = tl.load(N + 3 * row + 1, live, 0.0)
-        nz = tl.load(N + 3 * row + 2, live, 0.0)
-        lx = tl.load(Lam + 3 * row, live, 0.0)
-        ly = tl.load(Lam + 3 * row + 1, live, 0.0)
-        lz = tl.load(Lam + 3 * row + 2, live, 0.0)
-        old = nx * lx + ny * ly + nz * lz
-        vn = nx * dx + ny * dy + nz * dz
-        inv = tl.load(Inv + row, live, 1.0)
-        pn = tl.maximum(0.0, old - (tl.load(Gap + row, live, 0.0) + vn) / inv)
-        kt = 2 * inv
-        if JOINTS:
-            # The normal correction also changes slip on an articulated link.
-            loc = lane * RobotRows + index
-            dx += (pn - old) * tl.load(KnAxis + loc * 3, robot, 0.0)
-            dy += (pn - old) * tl.load(KnAxis + loc * 3 + 1, robot, 0.0)
-            dz += (pn - old) * tl.load(KnAxis + loc * 3 + 2, robot, 0.0)
-            vn = nx * dx + ny * dy + nz * dz
-            kt = tl.where(robot, tl.load(Kt + loc, robot, 1.0), kt)
-        inv_t = tl.where(kt > 1e-14, 1.0 / kt, 0.0)
-        tx = lx - nx * old - (dx - nx * vn) * inv_t
-        ty = ly - ny * old - (dy - ny * vn) * inv_t
-        tz = lz - nz * old - (dz - nz * vn) * inv_t
-        mu = tl.load(Mu + index // F, live, 0.0)
-        scale = tl.minimum(1.0, mu * pn / tl.maximum(1e-30, tl.sqrt(tx * tx + ty * ty + tz * tz)))
-        ax = nx * pn + tx * scale
-        ay = ny * pn + ty * scale
-        az = nz * pn + tz * scale
-        if JOINTS:
-            for j in tl.static_range(JOINTS):
-                ptr = Dq + lane * JOINTS + j
-                corr = (
-                    tl.load(Response + base + 3 * j, robot, 0.0) * (ax - lx)
-                    + tl.load(Response + base + 3 * j + 1, robot, 0.0) * (ay - ly)
-                    + tl.load(Response + base + 3 * j + 2, robot, 0.0) * (az - lz)
-                )
-                tl.store(ptr, tl.load(ptr, robot, 0.0) - corr, robot)
-        tl.store(Lam + 3 * row, ax, live)
-        tl.store(Lam + 3 * row + 1, ay, live)
-        tl.store(Lam + 3 * row + 2, az, live)
-        for k in tl.static_range(4):
-            off = 3 * (lane * V + tl.load(Ids + 4 * index + k, live, 0))
-            factor = tl.load(W + 4 * row + k, live, 0.0)
-            tl.store(D + off, tl.load(D + off, live, 0.0) + factor * (ax - lx), live)
-            tl.store(D + off + 1, tl.load(D + off + 1, live, 0.0) + factor * (ay - ly), live)
-            tl.store(D + off + 2, tl.load(D + off + 2, live, 0.0) + factor * (az - lz), live)
 
 
 def _dot(a, b):
@@ -203,7 +100,11 @@ class CudaMixed(CudaElastic):
         self.node_impulses = self._repeat(getattr(surface, "node_impulses", np.empty((0, 3))))
         self.outputs = [k for k in self.nodes if k != "material.force"]
         self._state.extend([self.nodes[k] for k in self.outputs] + [self.node_impulses])
-        self.faces = torch.tensor(body.surface[0], device=self.device, dtype=torch.long)
+        self.faces = (
+            self.fracture.faces
+            if self.fracture is not None
+            else torch.tensor(body.surface[0], device=self.device, dtype=torch.long)
+        )
         self.eye3 = self._tensor(np.eye(3))
         n_nodes = 0 if self.network is None else len(self.network.fixed)
         n = self.num_probes + n_nodes
@@ -226,7 +127,7 @@ class CudaMixed(CudaElastic):
             ),
             2,
         )
-        self.rows = torch.arange(n * len(self.faces), device=self.device, dtype=torch.int32)
+        self.mu = self.mu.repeat_interleave(len(self.faces))
         self.inv_mass = self._tensor(
             np.r_[
                 np.where(body.pinned, 0.0, 1 / body.mass),
@@ -263,7 +164,7 @@ class CudaMixed(CudaElastic):
         )
         prepare_arm(self.robot)
 
-    def _couple(self, x, v):
+    def _couple(self, x, v, fracture):
         probes = []
         if self.robot is not None:
             if self.limits is not None:
@@ -309,13 +210,34 @@ class CudaMixed(CudaElastic):
             (low <= torch.maximum(p, node_end) + radius)
             & (high >= torch.minimum(p, node_end) - radius)
         ).all(-1)
+        if fracture is not None:
+            hit &= fracture.exposed[:, None]
         bary = _closest(tri, p, self.eye3)
         delta = (bary[..., None] * tri).sum(-2) - p
         dist = torch.linalg.vector_norm(delta, dim=-1)
         self.invalid.logical_or_((hit & (dist < 1e-12)).flatten(1).any(1))
         normal = delta / dist.clamp_min(1e-12)[..., None]
         coeff = torch.cat((bary, -torch.ones_like(dist[..., None])), -1)
-        weighted = coeff * self.inv_mass
+        ids = self.indices.reshape(1, -1, 4).expand(self.worlds, -1, -1)
+        if fracture is None:
+            weighted = coeff * self.inv_mass
+        else:
+            # Keep the final column for the robot placeholder or particle.
+            corners = fracture.labels[:, self.faces]
+            ids = torch.cat(
+                (
+                    corners[:, None].expand(-1, hit.shape[1], -1, -1),
+                    ids.view(*hit.shape, 4)[..., 3:],
+                ),
+                -1,
+            ).flatten(1, 2)
+            weighted = torch.cat(
+                (
+                    coeff[..., :3] * fracture.inverse[:, self.faces][:, None],
+                    coeff[..., 3:] * self.inv_mass[..., 3:],
+                ),
+                -1,
+            )
         inverse = _dot(weighted, coeff)
         robot_args = (None, None, None, None, None, 0, 0)
         if count:
@@ -337,35 +259,26 @@ class CudaMixed(CudaElastic):
                 count * len(self.faces),
                 self.robot.n,
             )
-        active = (hit & (inverse > 1e-14)).flatten(1)
-        # Compact without a host read or a data-dependent allocation.
-        order = torch.where(active, self.rows, len(self.rows)).sort(1).values
-        active_count = active.sum(1, dtype=torch.int32)
+        groups = [
+            Rows(
+                ids,
+                coeff.flatten(1, 2),
+                weighted.flatten(1, 2),
+                normal.flatten(1, 2),
+                (dist - radius[..., 0]).flatten(1),
+                inverse.flatten(1),
+                hit.flatten(1),
+                self.mu,
+            )
+        ]
+        if fracture is not None:
+            groups.extend(fracture.rows)
         disp = torch.cat((x - self.x, motion), 1).contiguous()
-        lam = torch.zeros_like(normal, memory_format=torch.contiguous_format)
-        _project[(triton.cdiv(self.worlds, 32),)](
-            disp,
-            self.indices,
-            coeff.contiguous(),
-            weighted.contiguous(),
-            normal.contiguous(),
-            (dist - radius[..., 0]).contiguous(),
-            inverse.contiguous(),
-            order,
-            active_count,
-            lam,
-            self.worlds,
-            len(self.rows),
-            disp.shape[1],
-            self.mu,
-            len(self.faces),
-            self.iterations,
-            *robot_args,
-            BLOCK=32,
-            num_warps=1,
-        )
+        lam = project(disp, groups, self.iterations, robot_args)
         mesh = disp[:, : x.shape[1]]
-        impulses = -lam.sum(2) / self.dt
+        if fracture is not None:
+            mesh = fracture.expand(mesh)
+        impulses = -lam[:, : ids.shape[1]].reshape_as(normal).sum(2) / self.dt
         extra = []
         if count:
             extra = [self.q + dq, dq / self.dt, impulses[:, :count]]
