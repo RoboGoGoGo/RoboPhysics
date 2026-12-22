@@ -57,7 +57,7 @@ lists all extras, including `panda` for the compiled Panda model and
 | Starting point | Use it when you want to… |
 | --- | --- |
 | [TaskConfig and TaskBatch](tasks.md) | Load a JSON task, step a batch and read state, rewards and success flags. |
-| [World](world.md) | Control a custom machine by name and restore a checkpoint. |
+| [World](world.md) | Simulate robots and machines with [deformable surfaces and liquid](world.md#robots-deformable-materials-and-liquid). Restore the full scene from a checkpoint. |
 | [WorldBatch](world.md#batch-functional-worlds-on-cpu-or-cuda) | Apply different inputs to copies of a supported machine on CPU or CUDA. |
 | [Objects](objects.md) | Assemble a door, gripper, conveyor or powered mechanism from reusable parts. |
 | [Functional physics](functional.md) | Connect mechanical, electrical, thermal and hydraulic components. |

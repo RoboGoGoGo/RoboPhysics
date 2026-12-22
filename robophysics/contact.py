@@ -131,10 +131,23 @@ class _Rows(NamedTuple):
 
 
 @njit(cache=True)
+def _surface_jacobian(arm, origins, rotations, body, center, point):
+    if arm is not None:
+        return _jacobian(arm, origins, rotations, body, point)
+    # Free sphere coordinates are linear and angular world velocities.
+    J = np.eye(3, 6)
+    x, y, z = point - center
+    J[0, 4], J[0, 5] = z, -y
+    J[1, 3], J[1, 5] = -z, x
+    J[2, 3], J[2, 4] = y, -x
+    return J
+
+
+@njit(cache=True)
 def _prepare(
     arm, origins, rotations, body, center, radius, pad_radius, inv, dq, x, predicted, faces, w
 ):
-    J = _jacobian(arm, origins, rotations, body, center)
+    J = _surface_jacobian(arm, origins, rotations, body, center, center)
     target = center + J @ dq
     lo = np.minimum(center, target) - radius
     hi = np.maximum(center, target) + radius
@@ -179,7 +192,7 @@ def _prepare(
             )
         n = delta / distance
         point = center + pad_radius * n
-        J = _jacobian(arm, origins, rotations, body, point)
+        J = _surface_jacobian(arm, origins, rotations, body, center, point)
         response = inv @ J.T
         weighted = w[ids] * weights
         K = J @ response + np.eye(3) * (weights @ weighted)
@@ -480,6 +493,21 @@ class MaterialContacts(dict):
         self.stitch_impulses = stitch_impulses
 
 
+def _bind_stitches(materials, stitches):
+    seams = []
+    used = set()
+    for stitch in stitches:
+        if not isinstance(stitch, Stitch):
+            raise ValueError("Expected Stitch attachments")
+        bound = stitch._bind(materials)
+        key = frozenset((bound[:2], bound[2:4]))
+        if key in used:
+            raise ValueError("Duplicate stitch")
+        used.add(key)
+        seams.append(bound)
+    return seams
+
+
 def step_materials(
     arm,
     q,
@@ -571,17 +599,7 @@ def step_materials(
                 **opts,
             )
         )
-    seams = []
-    used = set()
-    for stitch in stitches:
-        if not isinstance(stitch, Stitch):
-            raise ValueError("Expected Stitch attachments")
-        bound = stitch._bind(materials)
-        key = frozenset((bound[:2], bound[2:4]))
-        if key in used:
-            raise ValueError("Duplicate stitch")
-        used.add(key)
-        seams.append(bound)
+    seams = _bind_stitches(materials, stitches)
     loads = integrate(stages, dt, arm.gravity, liquid, tank_origin, shared, iterations, seams)
     for model, work, fields in pending:
         for field in fields:

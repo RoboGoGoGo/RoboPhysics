@@ -22,7 +22,7 @@ _PALETTE = (
 class WorldCamera:
     """Render CPU frames for a World or one explicit WorldBatch lane.
 
-    Rigid collision primitives define the visible surfaces. IDs are stable
+    Draw rigid geometry, deformed surfaces and particle markers. IDs are stable
     across steps, resets and matching models. Background ID and depth are zero.
     """
 
@@ -112,6 +112,26 @@ class WorldCamera:
         if scene is not None:
             for i, part in enumerate(scene.shapes):
                 fixed(part, *assign(f"fixed.{i}"))
+        self._meshes = []
+        self._particles = None
+        continuum = model._continuum
+        if continuum is not None:
+            for name, surface in continuum.surfaces.items():
+                index, color = assign(f"material.{name}")
+                mesh = surface.model
+                faces = mesh.faces if hasattr(mesh, "faces") else mesh.surface[0]
+                self._meshes.append((slice(geo.count, geo.count + len(mesh.x)), mesh))
+                geo.add(index, mesh.x, faces, color)
+            water = continuum.liquid
+            if water is not None:
+                # One octahedron per particle, all sharing a single instance ID.
+                index, color = assign("liquid")
+                radius = 0.5 * np.cbrt(water.volume)
+                offsets = radius * np.vstack((np.eye(3), -np.eye(3)))
+                faces = np.array([[i, j, k] for i in (0, 3) for j in (1, 4) for k in (2, 5)])
+                indices = faces[None] + 6 * np.arange(len(water.x))[:, None, None]
+                self._particles = slice(geo.count, geo.count + 6 * len(water.x))
+                geo.add(index, np.tile(offsets, (len(water.x), 1)), indices.reshape(-1, 3), color)
         if paint or not self._ids:
             raise ValueError("Unknown color target or no renderable geometry")
         self._vertices, self._frames, self._faces, self._colors, self._labels = geo.pack()
@@ -164,4 +184,11 @@ class WorldCamera:
         """Return a Frame with RGB bytes, axial depth in metres and uint16 IDs."""
         offsets, rotations = self._poses(lane)
         p = offsets[self._frames] + np.einsum("nij,nj->ni", rotations[self._frames], self._vertices)
+        for vertices, mesh in self._meshes:
+            p[vertices] = mesh.x
+        if self._particles is not None:
+            continuum = self._model._continuum
+            p[self._particles].reshape(-1, 6, 3)[:] += (continuum.liquid.x + continuum.origin)[
+                :, None, :
+            ]
         return self.camera.render(p, self._faces, self._colors, self._labels, samples=self.samples)

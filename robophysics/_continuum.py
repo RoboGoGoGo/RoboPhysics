@@ -1,0 +1,236 @@
+"""CPU World bindings for deformable surfaces and a common particle grid."""
+
+from copy import deepcopy
+
+import numpy as np
+
+from ._wet_sheet import project_materials
+from .arm import _array
+from .contact import Sphere, _bind_stitches, _prepare, _solve_rows
+from .elastic import SoftBody, _edges
+from .liquid import Liquid
+from .sheet import Sheet
+
+
+class _Surface:
+    """One material's controls and dry contact readouts, independent of solver scratch."""
+
+    def __init__(self, model, probes, bodies):
+        self.model = model
+        self.force = np.zeros_like(model.x)
+        self.probe_impulses = np.zeros((probes, 3))
+        self.body_impulses = np.zeros((bodies, 3))
+
+
+class Continuum:
+    def __init__(self, world, materials, liquid, tank_origin, stitches):
+        if (
+            not isinstance(materials, dict)
+            or any(
+                not isinstance(k, str) or not k.isidentifier() or type(m) not in (Sheet, SoftBody)
+                for k, m in materials.items()
+            )
+            or len(set(map(id, materials.values()))) != len(materials)
+        ):
+            raise ValueError("Expected distinct named Sheet or SoftBody models")
+        if liquid is not None and type(liquid) is not Liquid:
+            raise ValueError("Expected a Liquid")
+        if liquid is None and tank_origin is not None:
+            raise ValueError("A tank origin requires a liquid")
+        if any(not isinstance(s, Sphere) for s in world._spheres):
+            raise ValueError("Material and liquid contact require spherical robot probes")
+        if materials and any(b.radius is None for b in world._bodies):
+            raise ValueError("Direct material contact requires spherical free bodies")
+        self.origin = np.zeros(3) if tank_origin is None else _array(tank_origin, (3,)).copy()
+        self.seams = _bind_stitches(materials, stitches)
+        self.stitch_impulses = np.zeros((len(self.seams), 3))
+        self.surfaces = {}
+        probes, bodies = len(world._spheres), len(world._bodies)
+        # Preserve order: vertex projections and stitch indices depend on it.
+        config = []
+
+        def register(prefix, obj, *fields):
+            for field in fields:
+                if np.size(getattr(obj, field)):
+                    world._fields[prefix + "." + field.lstrip("_")] = (obj, field)
+
+        if self.seams:
+            register("material", self, "stitch_impulses")
+        for name, original in materials.items():
+            model = deepcopy(original)
+            prefix = f"material.{name}"
+            surface = self.surfaces[name] = _Surface(model, probes, bodies)
+            register(prefix, surface, "force", "body_impulses", "probe_impulses")
+            register(prefix, model, "targets", "liquid_impulses")
+            world._fields[prefix + ".position"] = (model, "x")
+            world._fields[prefix + ".velocity"] = (model, "v")
+            world._actions.add(prefix + ".force")
+            if model.pinned.any():
+                world._actions.add(prefix + ".targets")
+            if isinstance(model, SoftBody):
+                if world.dt > model.max_dt:
+                    raise ValueError(f"Timestep above max_dt for {name}")
+                register(prefix, model, "reaction", "relaxed_strain", "dissipated")
+                rest = (model.rest, model.cells, model.branches)
+            else:
+                register(prefix, model, "_edge_force", "_hinge_force", "rest_angles")
+                rest = (
+                    model.faces,
+                    model.lengths,
+                    model.mass,
+                    model.warm_start,
+                    model._self_friction,
+                )
+            config.append((name, model.material, model.pinned, rest))
+
+        self.liquid = w = deepcopy(liquid)
+        tank = None
+        if w is not None:
+            w._validate()
+            if world.dt * w.sound_speed > 0.4 * w.dx or world.dt * w.viscosity > 0.08 * w.dx**2:
+                raise ValueError("Acoustic or viscous timestep limit exceeded")
+            w.boundary_impulses = np.zeros((probes, 3))
+            w.body_impulses = np.zeros((bodies, 6))
+            register("liquid", w, "gradient", "ratio", "boundary_impulses", "body_impulses")
+            world._fields["liquid.position"] = (w, "x")
+            world._fields["liquid.velocity"] = (w, "v")
+            # Exclude scratch buffers and uninitialized storage from model identity.
+            tank = (
+                len(w.x),
+                w.dx,
+                w.extent,
+                self.origin,
+                w.volume,
+                w.density,
+                w.sound_speed,
+                w.viscosity,
+                w.bed_drag,
+                w.mesh_margin,
+                w.tensile_limit,
+                w.residual_time,
+            )
+        self.config = (config, self.seams, tank)
+
+    def validate(self, state, *, geometry=False):
+        if self.liquid is not None:
+            x = state["liquid.position"]
+            ratio = state["liquid.ratio"]
+            if np.any((x < 0) | (x > self.liquid.extent)) or np.any((ratio <= 0.1) | (ratio >= 10)):
+                raise ValueError("Invalid liquid position or volume ratio")
+        for name, surface in self.surfaces.items():
+            m = surface.model
+            if isinstance(m, SoftBody):
+                if state[f"material.{name}.dissipated"] < 0:
+                    raise ValueError("Negative material dissipation")
+                if geometry:
+                    x = state[f"material.{name}.position"]
+                    try:
+                        m.material.stress(_edges(x[m.cells]) @ m.inverse)
+                    except FloatingPointError as exc:
+                        raise ValueError("Invalid material deformation") from exc
+
+    def stage(self, c, bodies, inertia, n, velocity, dt, gravity, iterations, floor, friction):
+        """Yield wet boundaries, then alternate surface projections with rigid passes."""
+        displacement = np.empty_like(velocity)
+        groups, stages = [], []
+        for surface in self.surfaces.values():
+            group = _Contacts(surface, c, bodies, inertia, n, displacement)
+            groups.append(group)
+            m = surface.model
+            opts = {"friction": friction} if isinstance(m, SoftBody) else {}
+            stages.append(
+                m._stages(
+                    dt,
+                    gravity=gravity,
+                    iterations=iterations,
+                    floor=floor,
+                    forces=surface.force,
+                    liquid=self.liquid,
+                    tank_origin=self.origin,
+                    _constraints=group,
+                    **opts,
+                )
+            )
+        if self.liquid is not None:
+            yield [next(s) for s in stages]
+        # The fluid solve may have accelerated both the robot and free bodies.
+        displacement[:] = velocity * dt
+        predicted = [next(s) for s in stages]
+        loads = np.zeros_like(self.stitch_impulses)
+        for _ in range(iterations):
+            before = velocity * dt
+            displacement[:] = before
+            project_materials(stages, predicted, self.seams, loads, dt)
+            velocity += (displacement - before) / dt
+            yield None
+        for stage, group in zip(stages, groups, strict=True):
+            if next(stage, False) is not False:
+                raise RuntimeError("Mismatched material iteration count")
+            group.publish(dt)
+        self.stitch_impulses[:] = loads / dt
+
+
+class _Contacts:
+    """Assemble point Jacobians against the same velocity used by rigid contacts."""
+
+    def __init__(self, surface, c, bodies, inertia, n, displacement):
+        self.surface = surface
+        self.c, self.bodies, self.inertia = c, bodies, inertia
+        self.n, self.dq = n, displacement
+        self.rows = []
+
+    def prepare(self, sheet, predicted, w):
+        self.prepare_surface(sheet.x, sheet.faces, predicted, w, sheet.material.thickness / 2)
+
+    def prepare_surface(self, initial, faces, predicted, w, offset=0.0):
+        self.initial, self.faces = initial, faces
+        c = self.c
+        if c is not None:
+            dq = self.dq[: len(c.dq)]
+            for i, s in enumerate(c.spheres):
+                center = c.origins[s.body] + c.rotations[s.body] @ s.center
+                rows, used = _prepare(
+                    c.arm,
+                    c.origins,
+                    c.rotations,
+                    int(s.body),
+                    center,
+                    s.radius + offset,
+                    s.radius,
+                    c.inv,
+                    dq,
+                    initial,
+                    predicted,
+                    faces,
+                    w,
+                )
+                self.rows.append((rows, used, dq, s.friction, self.surface.probe_impulses[i]))
+        for i, b in enumerate(self.bodies):
+            start = self.n + 6 * i
+            dq = self.dq[start : start + 6]
+            inv = np.eye(6) / b.mass
+            inv[3:, 3:] = self.inertia[i]
+            rows, used = _prepare(
+                None,
+                None,
+                None,
+                0,
+                b.position,
+                b.radius + offset,
+                b.radius,
+                inv,
+                dq,
+                initial,
+                predicted,
+                faces,
+                w,
+            )
+            self.rows.append((rows, used, dq, b.friction, self.surface.body_impulses[i]))
+
+    def solve(self, x):
+        for rows, used, dq, friction, _ in self.rows:
+            _solve_rows(rows, used, self.faces, x, self.initial, dq, friction)
+
+    def publish(self, dt):
+        for rows, used, _, _, load in self.rows:
+            load[:] = -rows.multiplier[:used].sum(axis=0) / dt

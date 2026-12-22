@@ -1078,6 +1078,13 @@ contact work grows quadratically with the number of free spheres in a world.
 
 ## Materials and fluids
 
+[Run a robot, a deformable pad and water in one World](docs/world.md#robots-deformable-materials-and-liquid).
+Pass named sheets or soft solids in `materials` and a particle grid in
+`liquid`. A single `world.step()` advances them together with the robot
+and rigid contacts. Read the impulses on the tool and the material
+separately, or restore the whole scene to compare another command.
+This integration runs on the CPU with spherical probes.
+
 The [elastic body study](docs/elastic-bodies.md) compares grip forces under
 sliding and bonded contact and checks beam bending and vibration against
 mesh resolution. Two models with the same initial stiffness needed 10.54 N

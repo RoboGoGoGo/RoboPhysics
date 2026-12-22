@@ -120,7 +120,11 @@ class JointDrive:
 
 
 class World:
-    """Own a copy of a machine, optional rigid bodies and an optional arm.
+    """Advance a machine, rigid bodies, an arm and deformable materials together.
+
+    Supply named Sheet and SoftBody objects in materials, optional Stitch
+    attachments in stitches, and one particle Liquid in liquid. A World
+    copies its inputs. The mesh and liquid paths run on the CPU.
 
     Observations use stable type.index.field names. Actions persist until
     changed. Use state_dict/restore for JSON-compatible exact continuation
@@ -143,6 +147,10 @@ class World:
         free_root=False,
         base_rotation=None,
         material=None,
+        materials=None,
+        stitches=(),
+        liquid=None,
+        tank_origin=None,
         cups=(),
         aliases=None,
         **options,
@@ -226,7 +234,13 @@ class World:
             validate(arm, options["constraints"])
         if options.keys() - allowed:
             raise ValueError(f"Unsupported world options: {options.keys() - allowed}")
-        if options and not (arm is not None or bodies or machine.fixtures):
+        if materials is None:
+            materials = {}
+        if not isinstance(materials, dict):
+            raise ValueError("Expected a mapping of named materials")
+        stitches = tuple(stitches)
+        continuum = bool(materials) or liquid is not None
+        if options and not (arm is not None or bodies or machine.fixtures or continuum):
             raise ValueError("Rigid options require a rigid system")
         if type(free_root) is not bool or (base_rotation is not None and not free_root):
             raise ValueError("A base rotation requires a free root")
@@ -318,6 +332,14 @@ class World:
                 self._extra[key] = np.zeros((len(bodies), 3))
                 self._actions.add(key)
         model = (_VERSION, self.dt, roots, self._config, self._machine.gears, arm, spheres, options)
+        self._continuum = None
+        if continuum or stitches or tank_origin is not None:
+            from ._continuum import Continuum
+
+            if material is not None:
+                raise ValueError("Choose bonded material or continuum materials")
+            self._continuum = Continuum(self, materials, liquid, tank_origin, stitches)
+            model = (*model, "continuum", self._continuum.config)
         self._network = None
         if material is not None:
             if (
@@ -367,7 +389,7 @@ class World:
         self._tick = 0
         self.contacts = ()
         self._initial = self.state_dict()
-        self._validate(self._initial["state"])
+        self._validate(self._initial["state"], geometry=True)
         self._machine._prepare(self.dt)
 
     def _register(self, obj):
@@ -526,10 +548,12 @@ class World:
         z, y, x = self._extra["arm.v"][3:6]
         return self._extra["arm.effort"] + mass[:, 3:6] @ np.array([-y * x, z * x, -z * y])
 
-    def _validate(self, state):
+    def _validate(self, state, *, geometry=False):
         if not isinstance(state, dict) or state.keys() != self._fields.keys() | self._extra.keys():
             raise ValueError("Unexpected state fields")
         values = {key: self._validated_field(key, value) for key, value in state.items()}
+        if self._continuum is not None:
+            self._continuum.validate(values, geometry=geometry)
         if self._network is not None:
             if (
                 np.any(values["material.rest_length"] <= 0)
@@ -596,7 +620,7 @@ class World:
             or not 0 <= checkpoint["tick"] < 2**53
         ):
             raise ValueError("Invalid checkpoint format, model or tick")
-        return self._validate(checkpoint["state"])
+        return self._validate(checkpoint["state"], geometry=True)
 
     def restore(self, checkpoint):
         """Validate the entire snapshot before replacing live simulation state."""
@@ -654,6 +678,12 @@ class World:
         try:
             self._apply(changes)
             opts = self._options.copy()
+            if self._continuum is not None:
+                opts.update(
+                    _continuum=self._continuum,
+                    liquid=self._continuum.liquid,
+                    tank_origin=self._continuum.origin,
+                )
             speed = opts.pop("speed_limits", None)
             if self._cups:
                 opts["suction"] = tuple(zip(self._cups, self._extra["arm.vacuum"], strict=True))

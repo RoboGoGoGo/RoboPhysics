@@ -114,6 +114,8 @@ class WorldBatch:
         self._fused = fused
         if not isinstance(world, World) or type(size) is not int or size < 1:
             raise ValueError("Expected World and positive batch size")
+        if world._continuum is not None:
+            raise ValueError("Sheets, soft solids and particle liquids require scalar World")
         if world._options.keys() - {
             "gravity",
             "floor",

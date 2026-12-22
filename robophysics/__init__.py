@@ -1,5 +1,7 @@
 """Robot dynamics, thin sheets and fluid simulation in SI units."""
 
+from .world import World as World
+
 
 def make(task, *, seed=0, terminate_on_success=False):
     """Build a ready-to-step environment from an example name, task dict or TaskConfig."""

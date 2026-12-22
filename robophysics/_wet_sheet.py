@@ -17,6 +17,20 @@ class Surface(NamedTuple):
     impulse: np.ndarray
 
 
+def project_materials(stages, predicted, seams, impulses, dt):
+    """One pass across all surface constraints and coincident vertices."""
+    for stage in stages:
+        next(stage)
+    for k, (a, i, b, j, compliance) in enumerate(seams):
+        x, w = predicted[a]
+        y, u = predicted[b]
+        alpha = compliance / dt**2
+        delta = (y[j] - x[i] - alpha * impulses[k]) / (w[i] + u[j] + alpha)
+        x[i] += w[i] * delta
+        y[j] -= u[j] * delta
+        impulses[k] += delta
+
+
 def integrate(stages, dt, gravity, liquid, tank_origin, constraints, iterations, seams=()):
     """One fluid transfer, followed by interleaved constraint projections."""
     if liquid is not None:
@@ -33,16 +47,7 @@ def integrate(stages, dt, gravity, liquid, tank_origin, constraints, iterations,
         # Prepare all manifolds from the same pre-contact robot state.
         predicted = [next(stage) for stage in stages]
         for _ in range(iterations):
-            for stage in stages:
-                next(stage)
-            for k, (a, i, b, j, compliance) in enumerate(seams):
-                x, w = predicted[a]
-                y, u = predicted[b]
-                alpha = compliance / dt**2
-                delta = (y[j] - x[i] - alpha * impulses[k]) / (w[i] + u[j] + alpha)
-                x[i] += w[i] * delta
-                y[j] -= u[j] * delta
-                impulses[k] += delta
+            project_materials(stages, predicted, seams, impulses, dt)
         bounds = constraints.bounds
         dq = constraints.dq
         if not np.isfinite(dq).all() or (

@@ -439,11 +439,12 @@ def _solve(
     twist_response,
     twist_k,
     impulses,
+    spin,
+    dry,
+    stops,
+    final,
 ):
     """Projected Gauss-Seidel with a circular Coulomb bound per contact."""
-    spin = np.zeros(len(J))
-    dry = np.zeros(len(dry_cap))
-    stops = np.zeros(len(dry_cap))
     local = np.empty(J.shape[2]) if len(columns) else v
     for _ in range(iterations):
         for i in range(len(J)):
@@ -501,7 +502,7 @@ def _solve(
                 for k in range(len(dry)):
                     v[k] += joint_inv[k, j] * (new - stops[j])
             stops[j] = new
-    if _unresolved(v, lower, upper, stops):
+    if final and _unresolved(v, lower, upper, stops):
         _resolve(v, lower, upper, joint_inv, stops)
     return impulses, spin
 
@@ -592,6 +593,7 @@ def step_scene(
     suction=(),
     constraints=(),
     continuous=False,
+    _continuum=None,
 ):
     """Advance all free bodies and articulated joints in one coupled constraint solve.
 
@@ -625,6 +627,7 @@ def step_scene(
         suction,
         constraints,
         continuous,
+        _continuum,
     )
 
 
@@ -647,6 +650,7 @@ def step_bodies(
     fixture_contacts=False,
     surfaces=None,
     continuous=False,
+    _continuum=None,
 ):
     """Advance free bodies and return dry impacts.
 
@@ -677,6 +681,7 @@ def step_bodies(
         fixture_contacts=fixture_contacts,
         surfaces=surfaces,
         continuous=continuous,
+        _continuum=_continuum,
     )
     return contacts
 
@@ -718,6 +723,7 @@ def _integrate(
     suction=(),
     constraints=(),
     continuous=False,
+    _continuum=None,
 ):
     manifold = partial(_collision.manifold, continuous=continuous)
     sphere_plane = partial(_collision.sphere_plane, continuous=continuous)
@@ -737,7 +743,9 @@ def _integrate(
         isinstance(f, Fixture) for f in fixtures
     ):
         raise ValueError("Expected distinct fixtures")
-    if (not count and c is None and not fixtures) or len({id(b) for b in bodies}) != count:
+    if (not count and c is None and not fixtures and _continuum is None) or len(
+        {id(b) for b in bodies}
+    ) != count:
         raise ValueError("Expected an arm or distinct free bodies")
     forces = np.zeros((count, 3)) if forces is None else _array(forces, (count, 3))
     torques = np.zeros((count, 3)) if torques is None else _array(torques, (count, 3))
@@ -800,7 +808,13 @@ def _integrate(
         initial_spin.append(inv_I @ momenta[-1])
         velocity[start + 3 : start + 6] = initial_spin[-1]
         inertia.append(inv_I)
+    stages = None
+    if _continuum is not None and _continuum.surfaces:
+        stages = _continuum.stage(
+            c, bodies, inertia, n, velocity, dt, gravity, iterations, floor, floor_friction
+        )
     if liquid is not None:
+        membrane = next(stages) if stages is not None else None
         origin = _array(tank_origin, (3,))
         solids = _Solids(
             np.array([b.position for b in bodies]).reshape(count, 3) - origin,
@@ -816,9 +830,9 @@ def _integrate(
             _hulls(bodies, liquid.mesh_margin),
         )
         if c is None:
-            reaction = liquid._advance(dt, gravity, (), joint_inv[:0, :0], solids)
+            reaction = liquid._advance(dt, gravity, (), joint_inv[:0, :0], solids, membrane)
         else:
-            reaction = c.liquid_impulses(liquid, dt, origin, solids)
+            reaction = c.liquid_impulses(liquid, dt, origin, solids, membrane)
             velocity[:robot_n] = c.dq / dt
     # Each row couples the articulated tree to at most two free bodies.
     # Keep direct velocity access for small scenes where the widths coincide.
@@ -1334,7 +1348,7 @@ def _integrate(
             ):
                 add(None, point, normal, gap, bodies[i].friction, j, i)
 
-    jac = np.array([row[5] for row in rows], dtype=float).reshape(-1, 3, row_width)
+    jac = np.array([row[5] for row in rows], dtype=float).reshape(len(rows), 3, row_width)
     response = np.empty((len(rows), row_width, 3))
     jt = jac.transpose(0, 2, 1)
     if c is not None and c.blocks and not fixtures:
@@ -1400,7 +1414,7 @@ def _integrate(
             directions[i] -= directions[j] * (bilateral[j] @ directions[i])
         k = row @ directions[i]
         directions[i] /= k if k > 1e-14 else np.inf
-    impulses, spin = _solve(
+    solver = (
         velocity,
         columns,
         jac,
@@ -1420,14 +1434,26 @@ def _integrate(
         upper,
         cap,
         transition,
-        iterations,
+        iterations if stages is None else 1,
         twist,
         twist_response,
         np.einsum("ij,ij->i", twist, twist_response),
         _warm_start(previous_contacts, rows, velocity, response, columns)
         if previous_contacts
         else np.zeros((len(rows), 3)),
+        np.zeros(len(rows)),
+        np.zeros(len(cap)),
+        np.zeros(len(cap)),
     )
+    if stages is None:
+        impulses, spin = _solve(*solver, True)
+    else:
+        # Keep contact, spin, dry friction and stop multipliers across passes.
+        for i in range(iterations):
+            next(stages)
+            impulses, spin = _solve(*solver, i == iterations - 1)
+        if next(stages, False) is not False:
+            raise RuntimeError("Mismatched material passes")
     axial = lever * spin
     rolling = {}
     for idx, pair in resistance.items():

@@ -47,8 +47,127 @@ For a robot supply an `Arm`, optional initial joint vectors and the same
 Rigid options include floor, floor friction, iterations and static scene.
 Body-only worlds accept a gravity vector. Arm worlds use model gravity and
 accept joint limits, friction loss, slip speed, compliant pads and link
-pairs. The full sheet, mesh deformation and particle fluid solvers retain
-their own stepping APIs. Use `Tank` for lumped water systems here.
+pairs. For deformable meshes or particle flow, use the following options.
+
+## Robots, deformable materials and liquid
+
+A robot can push on a compliant pad that in turn displaces water. To
+measure the impulse reaching the water, put the robot, pad and particles
+in the same CPU `World`. Each physics step transfers momentum on one
+shared grid. The solver then alternates material and rigid contact passes
+using the same robot and body velocities. Motor commands, joint limits,
+machine components and contacts all advance on the world clock.
+
+In this example the slide starts with its probe touching the pad. We
+turn off gravity and compare two efforts from the same checkpoint. The
+probe never touches the liquid directly. The pad receives a water impulse
+at each vertex, so the negative sum gives the impulse on the water.
+
+```python
+import numpy as np
+
+from robophysics import World
+from robophysics.contact import Sphere
+from robophysics.elastic import Elastic, SoftBody
+from robophysics.experiments import sliders
+from robophysics.liquid import Liquid
+
+arm = sliders([0], [[0, 0, 1]], [0.1], gravity=0)
+pad = SoftBody.block(
+    (0.04, 0.04, 0.02),
+    (2, 2, 2),
+    Elastic(900, 7500, 18000),
+    origin=(0.04, 0.04, 0.06),
+    split="alternating",
+)
+points = np.indices((8, 8, 4)).reshape(3, -1).T
+water = Liquid(0.005 * (points + 0.5) + 0.04, 0.005**3, (12, 12, 12), 0.01)
+world = World(
+    dt=0.0001,
+    arm=arm,
+    q=[0.09],
+    spheres=[Sphere(1, (0.06, 0.06, 0), 0.01)],
+    materials={"pad": pad},
+    liquid=water,
+    iterations=12,
+)
+initial = world.state_dict()
+for effort in (0.0, -2.0):
+    world.restore(initial)
+    impulse = 0.0
+    for _ in range(40):
+        state = world.step({"arm.effort": [effort]})
+        impulse -= state["material.pad.liquid_impulses"][:, 2].sum()
+    print(effort, "N at the slide,", round(impulse * 1000, 4), "mN s to water along z")
+```
+
+Over 4 ms the downward push delivered about −0.044 mN s along z in this
+configuration. The unloaded run gave zero to the displayed precision.
+This short comparison checks the direction of transfer. Test smaller
+steps and finer grids before using the magnitude for design.
+
+### Building a scene
+
+- Supply `materials={"pad": solid, "cover": sheet}` with distinct
+  [SoftBody and Sheet](deformable-materials.md) objects. Names must be
+  Python identifiers. Set pins and initial velocities before constructing
+  the world. Use `stitches=[Stitch("cover", i, "pad", j)]` from
+  `robophysics.contact` for coincident vertices. Material order and seam
+  order form part of the checkpoint model.
+- For a URDF, pass `**robot.world_options()` with spherical contact probes.
+  Free spheres in `bodies` exchange normal and friction impulses with the
+  material triangles. The floor applies to all deformable surfaces. For
+  a solid, `floor_friction` sets its floor friction.
+- Pass one [Liquid](fluids.md) with optional `tank_origin=(x, y, z)` in
+  world meters. Particle positions use tank coordinates. Mesh vertices,
+  robot and rigid body positions use world coordinates. A liquid can run
+  alone or with any subset of the other systems. Use `Tank` for a lumped
+  hydraulic inventory. A particle grid and a hydraulic circuit do not
+  exchange fluid automatically.
+
+### Applying loads and reading the result
+
+The following fields appear when the corresponding geometry is present.
+All impulses refer to the final physics step. To accumulate them across a
+control interval, use a loop as above. Calling `step(steps=n)` returns only
+the last readings.
+
+| Key | Quantity |
+| --- | --- |
+| `material.pad.force` | Persistent external force in N per vertex, shape (vertices, 3) |
+| `material.pad.targets` | World positions in m for all vertices. Only pinned rows drive motion. Writable if there are pins |
+| `material.pad.position`, `material.pad.velocity` | Mesh vertices in m and velocities in m/s |
+| `material.pad.probe_impulses`, `material.pad.body_impulses` | Dry impulses on each robot probe or free sphere from the pad, in N s |
+| `material.pad.liquid_impulses` | Impulses on pad vertices from water, in N s |
+| `material.pad.reaction` | Net constraint impulse on each solid vertex, including pins |
+| `material.stitch_impulses` | Seam impulses on first endpoints in input order, in N s |
+| `liquid.position`, `liquid.velocity`, `liquid.ratio` | Particle coordinates, velocities and current volume divided by reference volume |
+| `liquid.boundary_impulses` | Direct water impulse on each robot probe, in N s |
+| `liquid.body_impulses` | Direct water impulse on each body, linear in N s followed by angular in N m s |
+
+`world.contacts` still lists rigid impacts. `WorldCamera` assigns one
+instance per named mesh (for example `material.pad`) and one for
+`liquid`. It draws the deformed triangles and octahedral particle markers.
+Checkpoints preserve the liquid velocity gradients, material relaxation,
+plastic rest angles, warm starts and controls. A rejected step rolls back
+the entire call, including earlier steps in the same call.
+
+### Limits
+
+Choose a fixed step within each solid's `max_dt` and the liquid's
+[stability bounds](fluids.md). Large deformations, rapid motion or
+compression can still reject a step. The solver checks volume and speed
+as the flow evolves. It does not change the time step automatically.
+
+This path supports one scalar CPU world with a fixed particle count.
+`WorldBatch` rejects these scenes. The separate `material=` option for
+bonded grains cannot be combined with `materials=` or `liquid=`.
+Robot probes must be spherical. Free boxes and meshes can couple to water
+when there are no deformable surfaces. With deformable surfaces, free
+bodies must be spherical. Distinct meshes interact through stitches,
+shared water or a rigid intermediary. There is no direct collision between
+two deformable meshes. Fixtures and static scene geometry participate in
+rigid contacts only.
 
 ## Position and velocity drives
 
@@ -160,6 +279,7 @@ A numerical failure rolls back the whole call, including controls and time.
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
 | Compliant contact and suction | Yes | Yes, including patch spin |
 | Joint slip regularization | Yes | Yes |
+| Named deformable meshes, stitches and particle liquid | Yes, with the limits above | No |
 
 Unsupported configurations raise an error during batch construction.
 CUDA graph capture records a fixed step without advancing time. It is
