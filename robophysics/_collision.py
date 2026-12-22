@@ -6,6 +6,21 @@ from ._backend import njit
 from ._math import _dot, _transpose
 
 
+def flight_time(xp, dt, gap, normal, mu, first, second):
+    """Pre-impact travel for a smooth or central sphere collision."""
+    relative = first[..., :3]
+    spinning = (first[..., 3:] != 0).any(-1)
+    if second is not None:
+        relative = relative - second[..., :3]
+        spinning = spinning | (second[..., 3:] != 0).any(-1)
+    closing = (relative * normal).sum(-1)
+    tangent = relative - closing[..., None] * normal
+    central = ~spinning & ((tangent * tangent).sum(-1) < 1e-24)
+    smooth = bool(mu == 0) if np.isscalar(mu) else mu == 0
+    valid = (gap > 1e-7) & (closing < 0) & (central | smooth)
+    return xp.clip(xp.where(valid, gap, 0.0) / xp.where(valid, -closing, 1.0), 0.0, dt)
+
+
 def distance(body, center):
     """Signed distance to this body and inward normal at a probe center."""
     delta = body.position - center

@@ -428,6 +428,15 @@ straight-line path against fixed spheres, oriented boxes and triangle
 faces, edges and vertices. It returns the earliest fraction in [0,1],
 shape index and outward normal, or None. Set `continuous=True` on World, step_scene or step_bodies to use the
 impact tangent plane for speculative sphere contacts against translating
-primitives. The flag also works with CPU and CUDA WorldBatch. This avoids false stops on glancing misses. A step still solves
-one set of impulses. Rotating geometry, mesh pairs in WorldBatch and subsequent impacts
+primitives. The flag also works with CPU and CUDA WorldBatch. This avoids
+false stops on glancing misses.
+
+For an isolated rigid sphere hitting the floor, a fixed box or sphere, or
+another free sphere, the solver splits travel at the impact time. It advances
+to contact with the incoming velocity and uses the solved velocity for the
+remaining time. The contact point is reported at impact. This applies to
+frictionless hits and head-on hits without spin, using the step's velocity
+after external forces. Sliding friction, rolling resistance, compliance,
+continuum coupling and simultaneous contacts retain the speculative solve.
+A step still solves one set of impulses. Rotating geometry, mesh pairs in WorldBatch and subsequent impacts
 within a step have no continuous collision guarantee.

@@ -10,6 +10,7 @@ from ._batch_solids import components, facets, prepare_box, triangle_distance
 from ._batch_solids import pairs as solid_pairs
 from ._batch_sweep import sweep, triangle
 from ._capsule import contact as capsule_contact
+from ._collision import flight_time
 from .arm import _array
 from .bonded import batch_probes
 from .contact import LinkBox, Sphere
@@ -437,6 +438,8 @@ class Contacts:
         rows = []
         used = {}
         self.twists = {}
+        continuous = self.world._options.get("continuous", False)
+        touches, flights = {}, []
         for a, b, point, n, gap in self._pairs(x, tree, velocity):
             jac = self.batch._zero[:, None, None] + self.jac_template
             for site, sign in ((a, 1), (b, -1)):
@@ -514,6 +517,27 @@ class Contacts:
                     bounce,
                     target,
                 )
+            if continuous:
+                names = [name for name in (a.name, other) if name.startswith("body.")]
+                for name in names:
+                    touches[name] = touches.get(name, self.batch._zero) + active
+                if (
+                    a.name.startswith("body.")
+                    and a.radius is not None
+                    and (
+                        b is None
+                        or (other.startswith("fixed.") and not b.parts)
+                        or (other.startswith("body.") and b.radius is not None)
+                    )
+                    and not layer
+                    and not (pair and pair.resistance)
+                ):
+                    offsets = [self.base + 6 * int(name.split(".")[1]) for name in names]
+                    speeds = [velocity[:, j : j + 6] for j in offsets]
+                    time = flight_time(
+                        xp, self.dt, gap, n, mu, speeds[0], speeds[1] if len(speeds) == 2 else None
+                    )
+                    flights.append((len(rows), names, a, time, speeds))
             inv_n = 1 / xp.where(active, kn + softness, 1.0)
             inv_t = xp.where(kt >= 1e-14, 1 / xp.where(kt >= 1e-14, kt, 1.0), 0.0)
             if self.lever and pad:
@@ -537,7 +561,25 @@ class Contacts:
             record = self.records[len(rows) - 1]
             record.point[:] = point
             record.normal[:] = n
-        return rows
+        # Count active contacts per lane before replacing a speculative
+        # velocity target. Keep simultaneous constraints in the joint solve.
+        travel = {}
+        for i, names, sphere, time, speeds in flights:
+            jac, response, n, active, target, *rest = rows[i]
+            isolated = active & (time > 0)
+            for name in names:
+                isolated = isolated & (touches[name] == 1)
+            target = xp.where(isolated, xp.clip(target, 0.0, None), target)
+            rows[i] = (jac, response, n, active, target, *rest)
+            t = xp.where(isolated, time, 0.0)[:, None]
+            record = self.records[i]
+            point = sphere.center + t * speeds[0][:, :3] - sphere.radius * n
+            record.point[:] = xp.where(isolated[:, None], point, record.point)
+            for name, speed in zip(names, speeds, strict=True):
+                # Snapshot before the fused solver overwrites velocity.
+                old_t, old_x = travel.get(name, (0, 0))
+                travel[name] = old_t + t, old_x + t * speed[:, :3]
+        return rows, travel
 
     def _bilateral(self, tree, q):
         def anchor(i, offset):
@@ -752,7 +794,7 @@ class Contacts:
             velocity[:, start + 3 : start + 6] = mv(
                 inv_I, x[b, "angular_momentum"] + self.dt * torque
             )
-        rows = self._constraints(x, tree, velocity, inverse)
+        rows, travel = self._constraints(x, tree, velocity, inverse)
         bilateral = self._bilateral(tree, x[None, "arm.q"]) if self.closures else ()
         velocity = self._solve(velocity, inverse, rows, bounds, bilateral)
         for idx, (i, pair) in self.resistance.items():
@@ -791,6 +833,9 @@ class Contacts:
             spin = velocity[:, start + 3 : start + 6]
             y[b, "velocity"] = v
             y[b, "position"] = x[b, "position"] + self.dt * v
+            if f"body.{i}" in travel:
+                time, incoming = travel[f"body.{i}"]
+                y[b, "position"] += incoming - time * v
             half, inertia = self.shapes[i]
             if half is not None:
                 frame = x[b, "rotation"]

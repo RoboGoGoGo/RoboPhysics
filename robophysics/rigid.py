@@ -854,6 +854,8 @@ def _integrate(
     sparse = width > row_width
     rows = []
     resistance = {}
+    flights = {}
+    touches = np.zeros(count, dtype=int) if continuous else None
 
     def add(
         index,
@@ -991,6 +993,39 @@ def _integrate(
                 approach = -(normal @ relative)
                 if approach > pair.threshold:
                     target = max(target, pair.restitution * approach)
+        if continuous and receiver is not None:
+            touches[receiver] += 1
+            if other is not None:
+                touches[other] += 1
+            # For an isolated smooth sphere collision the sweep plane gives
+            # the exact flight time. Tangential impulses need moving lever
+            # arms, so retain speculative contact when there is sliding.
+            if (
+                gap > 1e-7
+                and not softness
+                and not adhesion
+                and stages is None
+                and liquid is None
+                and index is None
+                and fixture is None
+                and bodies[receiver].radius is not None
+                and (other is None or bodies[other].radius is not None)
+                and (fixed is None or isinstance(scene.shapes[fixed], Fixed))
+                and len(rows) not in resistance
+            ):
+                a = n + 6 * receiver
+                b = None if other is None else n + 6 * other
+                time = _collision.flight_time(
+                    np,
+                    dt,
+                    gap,
+                    normal,
+                    mu,
+                    velocity[a : a + 6],
+                    None if b is None else velocity[b : b + 6],
+                )
+                if time > 0:
+                    flights[len(rows)] = float(time)
         rows.append(
             (
                 index,
@@ -1399,6 +1434,18 @@ def _integrate(
     kt = np.trace(K, axis1=1, axis2=2) - kn
     kt[kt < 1e-14] = np.inf
     targets = np.array([row[3] for row in rows])
+    free_flight = {}
+    for i, time in flights.items():
+        receiver, other = rows[i][7:9]
+        if touches[receiver] != 1 or (other is not None and touches[other] != 1):
+            continue
+        targets[i] = max(0.0, targets[i])
+        for j in (receiver, other):
+            if j is not None:
+                start = n + 6 * j
+                free_flight[j] = time, velocity[start : start + 3].copy()
+        body = bodies[receiver]
+        rows[i][1][:] = body.position + time * free_flight[receiver][1] - body.radius * normals[i]
     mu = np.array([row[4] for row in rows])
     if c is None or c.bounds is None:
         lower, upper = np.full(robot_n, -np.inf), np.full(robot_n, np.inf)
@@ -1503,6 +1550,9 @@ def _integrate(
         body.angular_momentum[:], body.rotation[:] = attitudes[i]
         body.velocity[:] = velocity[start : start + 3]
         body.position += dt * body.velocity
+        if i in free_flight:
+            time, incoming = free_flight[i]
+            body.position += time * (incoming - body.velocity)
     impacts = [
         Impact(
             row[0],
