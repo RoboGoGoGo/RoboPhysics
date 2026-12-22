@@ -92,8 +92,10 @@ class _Hulls(NamedTuple):
 
 def _hulls(bodies, margin):
     """Pack immutable mesh data once per solve, leaving primitives with empty ranges."""
-    meshes = [b.solid for b in bodies if b.solid is not None]
-    parts = np.cumsum([0] + [len(b.solid.bounds) if b.solid is not None else 0 for b in bodies])
+    meshes = [b.solid for b in bodies if getattr(b, "solid", None) is not None]
+    parts = np.cumsum(
+        [0] + [len(b.solid.bounds) if getattr(b, "solid", None) is not None else 0 for b in bodies]
+    )
     if not meshes:
         return _Hulls(parts, np.empty((0, 2, 3)), np.zeros(1, np.int64), np.empty((0, 4)))
     sizes = np.concatenate([np.diff(s.offsets) for s in meshes])
@@ -143,6 +145,7 @@ class _Solids(NamedTuple):
     velocity: np.ndarray
     impulses: np.ndarray
     hulls: _Hulls
+    mobility: np.ndarray
 
 
 @njit(cache=True)
@@ -182,6 +185,27 @@ def _solid_contact(node, point, solids):
         moment = _cross(r, normal)
         speed = _dot(node, normal) - _dot(v, normal) - _dot(v[3:], moment)
         if speed >= 0.0:
+            continue
+        # A contact on a joint-constrained shape changes every connected
+        # part's twist. Use the same mobility for the normal effective mass.
+        first = len(solids.centers) - len(solids.mobility) // 6
+        if b >= first:
+            column = 6 * (b - first)
+            direction = (normal[0], normal[1], normal[2], moment[0], moment[1], moment[2])
+            inv = 1.0 / node[3]
+            for a in range(6):
+                for d in range(6):
+                    inv += direction[a] * solids.mobility[column + a, column + d] * direction[d]
+            impulse = speed / inv
+            for a in range(len(solids.mobility)):
+                for d in range(6):
+                    solids.velocity[first + a // 6, a % 6] += (
+                        solids.mobility[a, column + d] * direction[d] * impulse
+                    )
+            for d in range(6):
+                solids.impulses[b, d] += direction[d] * impulse
+            for k in range(3):
+                node[k] -= normal[k] * impulse / node[3]
             continue
         spin = _mv(solids.inv_inertia[b], moment)
         inverse = 1.0 / node[3] + solids.inv_mass[b] + _dot(moment, spin)

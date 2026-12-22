@@ -1085,9 +1085,9 @@ and rigid contacts. Read the impulses on the tool and the material
 separately, or restore the whole scene to compare another command.
 On CPU, [press a soft block against a table](docs/world.md#pressing-a-pad-on-a-table)
 with a flat robot tool and read the forces on both surfaces. Sheets and
-soft solids support contact with spheres and oriented boxes. Free boxes can
-also touch water in the same step. Robot probes must be spherical in
-worlds with particle liquid.
+soft solids support contact with spheres and oriented boxes. [Moving machinery and robot tools](docs/world.md#moving-machinery-and-water)
+can transfer forces to water. Use explicit [material pairs](docs/world.md#contact-between-deformable-objects)
+for sliding and impact between two deformable surfaces.
 
 The [elastic body study](docs/elastic-bodies.md) compares grip forces under
 sliding and bonded contact and checks beam bending and vibration against

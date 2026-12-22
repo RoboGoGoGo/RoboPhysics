@@ -192,6 +192,21 @@ to the clearance. Two solids use a numerical clearance of 1e-10 m. Exact
 initial intersections can leave the normal undefined. Omit pairs that
 share stitched vertices. Unlisted pairs have no direct collision.
 
+### Moving machinery and water
+
+A slide or hinge in `Machine(fixtures=[...])` can now press a soft
+block or move a paddle through water. The solver maps contact at each
+point to the fixture axis, including the moment about a hinge. A gear
+can carry the response to another fixture. Both spheres and boxes
+participate, including all parts of a compound fixture.
+
+For a robot, supply `LinkBox` or `LinkMesh` in `spheres` to use the
+tool geometry on the particle grid. Mesh contact uses convex components
+and the liquid's mesh margin. A grid node inside a tool transfers a
+normal impulse and updates the velocities of all connected parts before
+the next node. Features smaller than the grid spacing can miss contact.
+Check a finer grid before interpreting force measurements.
+
 ### Applying loads and reading the result
 
 The following fields appear when the corresponding geometry is present.
@@ -211,6 +226,8 @@ the last readings.
 | `material.stitch_impulses` | Seam impulses on first endpoints in input order, in N s |
 | `liquid.position`, `liquid.velocity`, `liquid.ratio` | Particle coordinates, velocities and current volume divided by reference volume |
 | `liquid.boundary_impulses` | Direct water impulse on each robot probe, in N s |
+| `liquid.boundary_moments` | Angular impulses about robot probe centers in N m s, present for nonspherical tools or fixtures |
+| `liquid.fixture_impulses`, `material.pad.fixture_impulses` | Linear impulses in N s on each fixture summed over its parts |
 | `liquid.body_impulses` | Direct water impulse on each body, linear in N s followed by angular in N m s |
 
 `world.contacts` still lists rigid impacts. `WorldCamera` assigns one
@@ -230,12 +247,11 @@ as the flow evolves. It does not change the time step automatically.
 This path supports one scalar CPU world with a fixed particle count.
 `WorldBatch` rejects these scenes. The separate `material=` option for
 bonded grains cannot be combined with `materials=` or `liquid=`.
-When a particle liquid is present, robot probes must be spherical. Free
-boxes can touch water and deformable surfaces in the same step. Free
-mesh bodies can couple to water only in worlds without deformable surfaces.
+Robot and free-body spheres and boxes can touch water and deformable
+surfaces in the same step. Convex mesh bodies and robot mesh probes can
+couple to water in worlds without deformable surfaces.
 Fixed primitives support deformable objects but do not form tank walls.
-Static triangle meshes and moving machine fixtures participate in rigid
-contacts only. Distinct deformable meshes interact through explicit contact pairs,
+Static triangle meshes participate in rigid contacts only. Distinct deformable meshes interact through explicit contact pairs,
 stitches, shared water or a rigid intermediary. Box contacts use linearized motion within a step. Reduce the
 step for rapid rotation or fast motion across an edge.
 

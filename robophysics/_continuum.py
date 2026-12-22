@@ -41,8 +41,6 @@ class Continuum:
             raise ValueError("Expected a Liquid")
         if liquid is None and tank_origin is not None:
             raise ValueError("A tank origin requires a liquid")
-        if liquid is not None and any(not isinstance(s, Sphere) for s in world._spheres):
-            raise ValueError("Liquid contact requires spherical robot probes")
         if materials and any(not isinstance(s, (Sphere, LinkBox)) for s in world._spheres):
             raise ValueError("Material contact requires sphere or box probes")
         if materials and any(b.solid is not None for b in world._bodies):
@@ -51,6 +49,7 @@ class Continuum:
         if scene is not None and not isinstance(scene, StaticScene):
             raise ValueError("Expected a StaticScene")
         self.scene = scene
+        fixtures = len(world._machine.fixtures)
         fixed = 0 if scene is None else len(scene.shapes)
         self.origin = np.zeros(3) if tank_origin is None else _array(tank_origin, (3,)).copy()
         self.seams = _bind_stitches(materials, stitches)
@@ -71,7 +70,16 @@ class Continuum:
             model = deepcopy(original)
             prefix = f"material.{name}"
             surface = self.surfaces[name] = _Surface(model, probes, bodies, fixed)
-            register(prefix, surface, "force", "body_impulses", "probe_impulses", "fixed_impulses")
+            surface.fixture_impulses = np.zeros((fixtures, 3))
+            register(
+                prefix,
+                surface,
+                "fixture_impulses",
+                "force",
+                "body_impulses",
+                "probe_impulses",
+                "fixed_impulses",
+            )
             register(prefix, model, "targets", "liquid_impulses")
             world._fields[prefix + ".position"] = (model, "x")
             world._fields[prefix + ".velocity"] = (model, "v")
@@ -127,6 +135,10 @@ class Continuum:
             w._validate()
             if world.dt * w.sound_speed > 0.4 * w.dx or world.dt * w.viscosity > 0.08 * w.dx**2:
                 raise ValueError("Acoustic or viscous timestep limit exceeded")
+            w.boundary_moments = np.zeros((probes, 3))
+            w.fixture_impulses = np.zeros((fixtures, 3))
+            if fixtures or any(s.radius is None for s in world._spheres):
+                register("liquid", w, "boundary_moments", "fixture_impulses")
             w.boundary_impulses = np.zeros((probes, 3))
             w.body_impulses = np.zeros((bodies, 6))
             register("liquid", w, "gradient", "ratio", "boundary_impulses", "body_impulses")
@@ -148,6 +160,8 @@ class Continuum:
                 w.residual_time,
             )
         self.config = (config, self.seams, tank)
+        if fixtures:
+            self.config += ("fixture_impulses",)
         if fixed and materials:
             # Older worlds with a static scene had no support reactions.
             self.config += ("fixed_impulses",)
@@ -170,12 +184,28 @@ class Continuum:
                     except FloatingPointError as exc:
                         raise ValueError("Invalid material deformation") from exc
 
-    def stage(self, c, bodies, inertia, n, velocity, dt, gravity, iterations, floor, friction):
+    def stage(
+        self,
+        c,
+        bodies,
+        inertia,
+        n,
+        velocity,
+        dt,
+        gravity,
+        iterations,
+        floor,
+        friction,
+        parts,
+        inverse,
+    ):
         """Yield wet boundaries, then alternate surface projections with rigid passes."""
         displacement = np.empty_like(velocity)
         groups, stages = [], []
         for surface in self.surfaces.values():
-            group = _Contacts(surface, c, bodies, inertia, n, displacement, self.scene)
+            group = _Contacts(
+                surface, c, bodies, inertia, n, displacement, self.scene, parts, inverse
+            )
             groups.append(group)
             m = surface.model
             opts = {"friction": friction} if isinstance(m, SoftBody) else {}
@@ -220,7 +250,8 @@ class Continuum:
 class _Contacts:
     """Assemble point Jacobians against the same velocity used by rigid contacts."""
 
-    def __init__(self, surface, c, bodies, inertia, n, displacement, scene):
+    def __init__(self, surface, c, bodies, inertia, n, displacement, scene, parts, inverse):
+        self.parts, self.inverse = parts, inverse
         self.scene = scene
         self.surface = surface
         self.c, self.bodies, self.inertia = c, bodies, inertia
@@ -233,7 +264,7 @@ class _Contacts:
     def prepare_surface(self, initial, faces, predicted, w, offset=0.0):
         self.initial, self.faces = initial, faces
 
-        def add(shape, inv, dq, load, robot=None):
+        def add(shape, inv, dq, load, robot=None, twist=None):
             if robot is None:
                 frame = (None, None, None, 0, shape.position)
             else:
@@ -248,6 +279,11 @@ class _Contacts:
                 rows, used = prepare_box(*frame, rotation, shape.half, offset, *surface)
             else:
                 rows, used = _prepare(*frame, shape.radius + offset, shape.radius, *surface)
+            if twist is not None:
+                # Map both sides of the point constraint back to joint space.
+                jac = rows.jac[:used] @ twist
+                rows = rows._replace(jac=jac, response=self.inverse @ jac.transpose(0, 2, 1))
+                dq = self.dq[: self.n]
             self.rows.append((rows, used, dq, shape.friction, load))
 
         c = self.c
@@ -259,6 +295,15 @@ class _Contacts:
             inv = np.eye(6) / b.mass
             inv[3:, 3:] = self.inertia[i]
             add(b, inv, self.dq[start : start + 6], self.surface.body_impulses[i])
+        self.surface.fixture_impulses.fill(0)
+        for i, part, twist in self.parts:
+            add(
+                part,
+                twist @ self.inverse @ twist.T,
+                twist @ self.dq[: self.n],
+                self.surface.fixture_impulses[i],
+                twist=twist,
+            )
         if self.scene is not None:
             loads = self.surface.fixed_impulses
             loads.fill(0)
@@ -274,8 +319,10 @@ class _Contacts:
             _solve_rows(rows, used, self.faces, x, self.initial, dq, friction)
 
     def publish(self, dt):
+        for _, _, _, _, load in self.rows:
+            load.fill(0)
         for rows, used, _, _, load in self.rows:
-            load[:] = -rows.multiplier[:used].sum(axis=0) / dt
+            load[:] -= rows.multiplier[:used].sum(axis=0) / dt
 
 
 def _features(model, offset):

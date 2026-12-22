@@ -7,6 +7,7 @@ from itertools import product
 import numpy as np
 
 from . import _collision
+from ._articulated import fixture_parts, robot_parts, wet_parts
 from ._backend import njit
 from ._bounds import _resolve, _unresolved
 from ._collision import distance as shape_distance
@@ -17,7 +18,6 @@ from .arm import _array
 from .contact import _jacobian, _prepare_step
 from .fixture import Fixture, _transmissions
 from .link_geometry import LinkMesh
-from .liquid import _hulls, _Solids
 from .mechanisms import equations
 from .mesh import surface_contacts
 from .scene import Fixed, StaticScene
@@ -808,29 +808,38 @@ def _integrate(
         initial_spin.append(inv_I @ momenta[-1])
         velocity[start + 3 : start + 6] = initial_spin[-1]
         inertia.append(inv_I)
+    parts = list(fixture_parts(fixtures, n)) if liquid is not None or _continuum is not None else []
     stages = None
     if _continuum is not None and _continuum.surfaces:
         stages = _continuum.stage(
-            c, bodies, inertia, n, velocity, dt, gravity, iterations, floor, floor_friction
+            c,
+            bodies,
+            inertia,
+            n,
+            velocity,
+            dt,
+            gravity,
+            iterations,
+            floor,
+            floor_friction,
+            parts,
+            joint_inv,
         )
     if liquid is not None:
         membrane = next(stages) if stages is not None else None
         origin = _array(tank_origin, (3,))
-        solids = _Solids(
-            np.array([b.position for b in bodies]).reshape(count, 3) - origin,
-            np.array([b.rotation for b in bodies]).reshape(count, 3, 3),
-            np.array([b.half if b.radius is None else np.zeros(3) for b in bodies]).reshape(
-                count, 3
-            ),
-            np.array([0.0 if b.radius is None else b.radius for b in bodies], dtype=float),
-            np.array([1.0 / b.mass for b in bodies]),
-            np.array(inertia).reshape(count, 3, 3),
-            velocity[n:].reshape(count, 6),
-            np.zeros((count, 6)),
-            _hulls(bodies, liquid.mesh_margin),
+        articulated = bool(parts) or any(s.radius is None for s in spheres)
+        linked = [*robot_parts(c, n), *parts] if articulated else []
+        solids, response_grid = wet_parts(
+            bodies, inertia, velocity, joint_inv, linked, origin, liquid.mesh_margin
         )
-        if c is None:
+        if c is None or articulated:
             reaction = liquid._advance(dt, gravity, (), joint_inv[:0, :0], solids, membrane)
+            if articulated:
+                velocity[n:] = solids.velocity[:count].ravel()
+                loads = solids.impulses[count:]
+                velocity[:n] += response_grid @ loads.ravel()
+                reaction = loads[: len(spheres), :3]
         else:
             reaction = c.liquid_impulses(liquid, dt, origin, solids, membrane)
             velocity[:robot_n] = c.dq / dt
@@ -1020,8 +1029,6 @@ def _integrate(
         )
         for i, s in enumerate(spheres):
             if s.radius is None:
-                if liquid is not None:
-                    raise ValueError("Liquid coupling requires spherical robot probes")
                 R = c.rotations[s.body]
                 if isinstance(s, LinkMesh):
                     boxes[i] = s.posed(c.origins[s.body], R)
@@ -1477,7 +1484,12 @@ def _integrate(
         for i, body in enumerate(bodies)
     ]
     if liquid is not None:
-        liquid._commit(reaction, solids.impulses)
+        liquid._commit(reaction, solids.impulses[:count])
+        if articulated:
+            liquid.boundary_moments = loads[: len(spheres), 3:].copy()
+            liquid.fixture_impulses = np.zeros((len(fixtures), 3))
+            for (index, _, _), load in zip(parts, loads[len(spheres) :], strict=True):
+                liquid.fixture_impulses[index] += load[:3]
     for i, f in enumerate(fixtures, robot_n):
         f.v = float(velocity[i])
         f.q = float(np.clip(f.q + dt * f.v, *f.limits))
