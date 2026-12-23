@@ -1080,6 +1080,8 @@ before constructing the task. Task batches capture the graph automatically.
 | Checkpoints | `world.state_dict()` and `world.restore()` | One model-bound checkpoint per lane, selective reset |
 
 For large rigid, elastic or liquid batches, use the [specialized CUDA solvers](docs/cuda.md).
+For locally interacting spheres, [set a pair budget](docs/cuda.md#sparse-sphere-contacts)
+to avoid allocating every possible pair on the GPU.
 For example, `CudaBoxes` advances one free box per world against a plane and
 prescribed probes. Dense [WorldBatch](docs/world.md#batch-functional-worlds-on-cpu-or-cuda)
 contact work grows quadratically with the number of free spheres in a world.

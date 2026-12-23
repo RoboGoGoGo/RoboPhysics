@@ -150,8 +150,8 @@ print(batch.x[0, -1].cpu())
   accepts spherical `Body` instances. A Triton solver handles pair impulses,
   friction, spin and floor collisions. Each row of `impulse` covers floor
   contacts in body order, then pairs in lexicographic order acting on the
-  higher index. Set `force` and `torque` in world coordinates. Pair storage
-  scales quadratically. Use small groups and refine fast impacts.
+  higher index. Set `force` and `torque` in world coordinates. The default
+  stores every pair. Set `pair_capacity` to use the spatial grid described below.
 - `CudaElastic` shares the CPU tetrahedral laws, pin targets, nodal
   `forces`, floor friction and reaction impulses. Connectivity and material
   are common to all worlds. For bodies with [Maxwell branches](deformable-materials.md#stress-relaxation-and-material-loss),
@@ -323,3 +323,38 @@ Run `python -m benchmarks.validation --groups mixed-cuda` to exercise
 fragment recontact alongside intact lanes. The test compares corresponding
 corners across a cut, checks momentum, and records peak allocated device
 memory and throughput. The crack path still depends on the mesh.
+
+
+## Sparse sphere contacts
+
+For a large scene with local interactions, set a per-world sphere pair
+budget. This example places 2,048 spheres in 1,024 pairs.
+
+```python
+from robophysics.cuda_spheres import CudaSpheres
+from robophysics.rigid import Body
+
+bodies = [Body(0.1, [0.5 * (i // 2) + 0.0625 * (i % 2), 0, 0],
+               radius=0.03125) for i in range(2048)]
+batch = CudaSpheres(bodies, 2, 0.001, gravity=[0, 0, 0], pair_capacity=1024)
+batch.velocity[:, ::2, 0] = 1
+batch.step()
+print(batch.candidate_count, batch.pair_indices[0, 0], batch.impulse[0, 0])
+```
+
+Each tick sorts sphere centers into a grid on the GPU. Cell width includes
+the largest diameter and twice the maximum predicted travel in that world.
+The solver checks pairs from the same or neighboring cells and orders
+active pairs by body index. High speeds or a large radius can increase
+candidate counts for the entire world. Fast impacts still use speculative
+contacts. Subdivide the timestep for trajectories that need finer resolution.
+
+`candidate_count` includes nearby pairs rejected by the narrow phase.
+Exceeding `pair_capacity` latches the affected lane in `invalid` and preserves
+its prior state. Increase capacity or reduce the step size before retrying.
+A finite floor adds a separate slot per body. In grid mode each impulse has
+a corresponding `pair_indices` entry. Body indices start at 1, index 0
+denotes the floor, and [0, 0] marks unused slots. Read the indices each
+tick because the active set can change. The grid reduces storage to a
+linear function of body count and capacity. Impulse updates within each
+world still run sequentially.

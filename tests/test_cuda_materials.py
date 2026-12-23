@@ -196,3 +196,58 @@ class CudaMaterials(unittest.TestCase):
         vel = group.velocity[0].cpu().numpy()
         np.testing.assert_allclose(vel[:, 0], 0.75, atol=1e-6)
         np.testing.assert_allclose([0.3, 0.1] @ vel, [0.3, 0.06, 0], atol=1e-6)
+
+    @unittest.skipUnless(find_spec("triton"), "requires Triton")
+    def test_sparse_spheres(self):
+        import torch
+
+        from robophysics.cuda_spheres import CudaSpheres
+        from robophysics.rigid import Body
+
+        bodies = [Body(0.2, [0, 0, 0.02 + 0.04 * i], radius=0.02) for i in range(5)]
+        bodies[3].velocity[0] = 0.03
+        for precision in ("float32", "float64"):
+            config = {"floor": 0, "iterations": 16, "precision": precision}
+            dense = CudaSpheres(bodies, 3, 0.001, **config)
+            sparse = CudaSpheres(bodies, 3, 0.001, pair_capacity=10, **config)
+            for group in (dense, sparse):
+                group.position[1, 1, 0] = -0.12
+                group.velocity[1, 1, 0] = 115
+                group.position[2, :, 2] *= 10
+                group.capture()
+            for _ in range(4):
+                dense.step()
+                sparse.step()
+                for field in ("position", "velocity", "angular_momentum", "rotation"):
+                    torch.testing.assert_close(
+                        getattr(sparse, field), getattr(dense, field), rtol=0, atol=0
+                    )
+                mapped = torch.zeros_like(dense.impulse)
+                for lane, pairs in enumerate(sparse.pair_indices.tolist()):
+                    for slot, (i, j) in enumerate(pairs):
+                        if j:
+                            mapped[lane, i * (11 - i) // 2 + j - i - 1] = sparse.impulse[lane, slot]
+                torch.testing.assert_close(mapped, dense.impulse, rtol=0, atol=0)
+
+    @unittest.skipUnless(find_spec("triton"), "requires Triton")
+    def test_sparse_capacity_and_scale(self):
+        from robophysics.cuda_spheres import CudaSpheres
+        from robophysics.rigid import Body
+
+        bodies = [Body(0.1, [i * 0.25, 0, 0], radius=0.03125) for i in range(2048)]
+        group = CudaSpheres(bodies, 2, 0.001, pair_capacity=1024, iterations=4, gravity=[0, 0, 0])
+        group.capture()
+        group.position[0, :50, 0] *= 0.001
+        group.position[1, 1::2, 0] = group.position[1, ::2, 0] + 0.0625
+        group.velocity[1, ::2, 0] = 1
+        before = group.position[0].clone()
+        with self.assertRaises(FloatingPointError):
+            group.step()
+        self.assertEqual(group.invalid.tolist(), [True, False])
+        self.assertEqual(group.candidate_count.tolist(), [1225, 1024])
+        self.assertTrue((group.position[0] == before).all())
+        np.testing.assert_allclose(group.velocity[1, :, 0].cpu(), 0.5, atol=1e-6)
+        self.assertEqual(group.pair_indices[1, 0].tolist(), [1, 2])
+        group.reset(group.invalid)
+        group.step()
+        self.assertEqual(group.candidate_count[0].item(), 0)

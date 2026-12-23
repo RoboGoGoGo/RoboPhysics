@@ -20,6 +20,7 @@ def _pairs(
     Imp,
     A,
     B,
+    Counts,
     n,
     iterations,
     COUNT: tl.constexpr,
@@ -31,14 +32,22 @@ def _pairs(
     if WIDE:
         lane = lane.to(tl.int64)
     live = lane < n
+    if CONTACTS:
+        limit = CONTACTS
+    else:
+        limit = tl.max(tl.load(Counts + lane, live, 0), 0)
     for _ in range(iterations):
-        for k in range(CONTACTS):
+        for k in range(limit):
             idx = k * n + lane
             row = idx * 13
             kn = tl.load(Rows + row + 9, live, 0.0)
             active = live & (kn > 0)
-            i = lane * COUNT + tl.load(A + k)
-            j = lane * COUNT + tl.load(B + k)
+            if CONTACTS:
+                i = lane * COUNT + tl.load(A + k)
+                j = lane * COUNT + tl.load(B + k)
+            else:
+                i = lane * COUNT + tl.load(A + idx, live, 0)
+                j = lane * COUNT + tl.load(B + idx, live, 0)
             mi = tl.load(Im + i, active, 0.0)
             mj = tl.load(Im + j, active, 0.0)
             ii = tl.load(Ii + i, active, 0.0)
@@ -93,12 +102,14 @@ class CudaSpheres(Batch):
         floor=-np.inf,
         floor_friction=0.5,
         iterations=32,
+        pair_capacity=None,
         precision="float32",
         device="cuda",
     ):
         bodies = tuple(bodies)
         if (
-            not bodies
+            (pair_capacity is not None and (type(pair_capacity) is not int or pair_capacity < 1))
+            or not bodies
             or any(b.radius is None for b in bodies)
             or len(set(map(id, bodies))) != len(bodies)
             or not floor < np.inf
@@ -123,15 +134,31 @@ class CudaSpheres(Batch):
         self._r = self._tensor(radii)
         mu = self._tensor([floor_friction] + [b.friction for b in bodies])
         n = len(bodies)
-        self._i, self._j = torch.triu_indices(n + 1, n + 1, offset=1, device=device)
-        # Round the contact distance once. A spurious positive gap
-        # becomes a velocity error proportional to 1/dt at first touch.
-        a, b = np.triu_indices(n + 1, k=1)
-        self._distance = self._tensor(radii[a] + radii[b])
-        self._mu = torch.sqrt(mu[self._i] * mu[self._j])
+        self._grid = None
+        if pair_capacity is None:
+            self._i, self._j = torch.triu_indices(n + 1, n + 1, offset=1, device=device)
+            # Round the contact distance once. A spurious positive gap
+            # becomes a velocity error proportional to 1/dt at first touch.
+            a, b = np.triu_indices(n + 1, k=1)
+            self._distance = self._tensor(radii[a] + radii[b])
+            self._mu = torch.sqrt(mu[self._i] * mu[self._j])
+            slots = len(self._i)
+        else:
+            from ._sphere_grid import SphereGrid
+
+            self._grid = SphereGrid(n, pair_capacity, float(radii.max()), self.device)
+            self._r64 = torch.as_tensor(radii, device=self.device)
+            self._friction = mu
+            self._lanes = torch.arange(worlds, device=self.device)[:, None]
+            slots = pair_capacity + (n if np.isfinite(floor) else 0)
+            self.candidate_count = torch.zeros(worlds, dtype=torch.long, device=self.device)
+            self._diagnostics.append(self.candidate_count)
+            self.pair_indices = torch.zeros(
+                (worlds, slots, 2), dtype=torch.long, device=self.device
+            )
         self._up = self._tensor([0.0, 0.0, 1.0])
         self._zero = torch.zeros_like(self.velocity[:, :1])
-        self.impulse = self.position.new_zeros((worlds, len(self._i), 3))
+        self.impulse = self.position.new_zeros((worlds, slots, 3))
         self._state = [
             self.position,
             self.velocity,
@@ -140,11 +167,12 @@ class CudaSpheres(Batch):
             self.impulse,
         ]
 
+        if self._grid is not None:
+            self._state.append(self.pair_indices)
         self._remember(self.force, self.torque)
 
     def _advance(self):
         dt = self.dt
-        i, j = self._i, self._j
         pos = torch.cat((self._zero, self.position), 1)
         v = torch.cat(
             (
@@ -156,22 +184,60 @@ class CudaSpheres(Batch):
         w = torch.cat(
             (self._zero, (self.angular_momentum + dt * self.torque) * self._ii[:, 1:, None]), 1
         )
-        delta = pos[:, j] - pos[:, i]
+        if self._grid is None:
+            i, j = self._i, self._j
+            lanes = slice(None)
+            distance, mu = self._distance, self._mu
+            valid = True
+            counts = i
+            contacts = len(i)
+        else:
+            grid = self._grid
+            i, j, total = grid.pairs(self.position, v[:, 1:], dt)
+            self.candidate_count.copy_(total)
+            valid = grid.slots < total[:, None]
+            if np.isfinite(self.floor):
+                plane_ids = (grid.indices + 1).expand(self.worlds, -1)
+                i = torch.cat((torch.zeros_like(plane_ids), i), 1)
+                j = torch.cat((plane_ids, j), 1)
+                valid = torch.cat((plane_ids > 0, valid), 1)
+            lanes = self._lanes
+            distance = (self._r64[i] + self._r64[j]).to(self.dtype)
+            mu = torch.sqrt(self._friction[i] * self._friction[j])
+            contacts = 0
+        delta = pos[lanes, j] - pos[lanes, i]
         length = torch.linalg.vector_norm(delta, dim=2)
         plane = i == 0
-        bad = ((length < 1e-14) & ~plane).any(1)
-        normal = torch.where(plane[:, None], self._up, delta / length.clamp_min(1e-14)[:, :, None])
-        gap = torch.where(plane, pos[:, j, 2] - self.floor, length) - self._distance
-        speed = ((v[:, j] - v[:, i]) * normal).sum(-1)
-        active = (gap <= 1e-7) | (gap + dt * speed <= 0)
+        bad = ((length < 1e-14) & ~plane & valid).any(1)
+        normal = torch.where(
+            plane[..., None], self._up, delta / length.clamp_min(1e-14)[:, :, None]
+        )
+        gap = torch.where(plane, pos[lanes, j, 2] - self.floor, length) - distance
+        speed = ((v[lanes, j] - v[lanes, i]) * normal).sum(-1)
+        active = ((gap <= 1e-7) | (gap + dt * speed <= 0)) & valid
         offset = torch.where(plane, 0.0, 0.5 * gap)
         ri = (self._r[i] + offset)[:, :, None] * normal
         rj = -(self._r[j] + offset)[:, :, None] * normal
-        kn = self._im[:, i] + self._im[:, j]
-        kt = 2 * (kn + self._ii[:, i] * ri.square().sum(-1) + self._ii[:, j] * rj.square().sum(-1))
+        kn = self._im[lanes, i] + self._im[lanes, j]
+        kt = 2 * (
+            kn + self._ii[lanes, i] * ri.square().sum(-1) + self._ii[lanes, j] * rj.square().sum(-1)
+        )
         target = torch.where(gap > 0, -gap, 0.2 * (-gap - 1e-7).clamp_min(0)) / dt
-        params = torch.stack((kn * active, kt, target, self._mu.expand_as(kn)), 2)
-        rows = torch.cat((ri, rj, normal, params), 2).transpose(0, 1).contiguous()
+        params = torch.stack((kn * active, kt, target, mu.expand_as(kn)), 2)
+        rows = torch.cat((ri, rj, normal, params), 2)
+        extra = ()
+        if self._grid is not None:
+            bad |= total > grid.capacity
+            # Restore the dense solver's pair order and skip inactive slots.
+            count = v.shape[1]
+            keys, order = torch.where(active, i * count + j, count**2).sort(1)
+            keys = torch.where(keys < count**2, keys, 0)
+            pairs = torch.stack((keys // count, keys % count), -1)
+            extra = (pairs,)
+            i, j = pairs.permute(2, 1, 0).contiguous()
+            counts = active.sum(1)
+            rows = rows[lanes, order]
+        rows = rows.transpose(0, 1).contiguous()
         impulse = rows.new_zeros((*rows.shape[:2], 3))
         _pairs[(triton.cdiv(self.worlds, 128),)](
             v,
@@ -182,10 +248,11 @@ class CudaSpheres(Batch):
             impulse,
             i,
             j,
+            counts,
             self.worlds,
             self.iterations,
             COUNT=v.shape[1],
-            CONTACTS=len(i),
+            CONTACTS=contacts,
             WIDE=rows.numel() + 13 * 128 >= 2**31,
             BLOCK=128,
         )
@@ -210,5 +277,11 @@ class CudaSpheres(Batch):
         z = torch.nn.functional.normalize(torch.linalg.cross(x, R[:, :, 1]), dim=-1)
         rot = torch.stack((x, torch.linalg.cross(z, x), z), -1)
         self._publish(
-            bad, self.position + dt * v, v, w / self._ii[:, 1:, None], rot, impulse.transpose(0, 1)
+            bad,
+            self.position + dt * v,
+            v,
+            w / self._ii[:, 1:, None],
+            rot,
+            impulse.transpose(0, 1),
+            *extra,
         )
