@@ -354,6 +354,16 @@ Peak velocity difference was below 9 × 10⁻¹⁶ m/s and peak residual was
 5.69 µm/s or less. These are single-tick accuracy and solver work checks.
 They do not measure throughput.
 
+The rollout case changes grip forces on every tick in the same 32-world
+layout. Each world uses warm starts and 32 fixed passes. After graph capture
+and warm-up, the median of three synchronized 64-tick runs on an RTX A6000
+was 10.59 ms per batch step. Timing includes applying the controls and
+recording joint positions and velocities on the GPU. It excludes resets,
+graph creation and the scalar comparison. All three replays produced
+identical traces. For the first world, the peak difference from the scalar
+trace was 6.94 × 10⁻¹⁸ m in jaw position and 1.45 × 10⁻¹⁵ m/s or less in
+jaw velocity.
+
 ## Read a report
 
 Use `--all` when the data, optional packages and GPU are available in one

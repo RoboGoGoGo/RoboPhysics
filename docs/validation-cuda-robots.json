@@ -28,7 +28,7 @@
       "torch": "2.7.1+cu126",
       "triton": "3.3.1"
     },
-    "source_sha256": "ec38ab5874e5e8341701cc35c509ab2506ccd1d37660a39b0d28f586a7b52b07"
+    "source_sha256": "ff96c6b0a44d2b162d7d4b34f7ca208ea3fdb705d8fd77a06e152104a2c44af1"
   },
   "cases": [
     {
@@ -71,7 +71,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 16.68346
+      "elapsed_s": 18.274809
     },
     {
       "group": "cuda",
@@ -340,7 +340,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 4.187484
+      "elapsed_s": 4.653739
     },
     {
       "group": "cuda",
@@ -397,7 +397,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 2.456719
+      "elapsed_s": 1.588622
     },
     {
       "group": "cuda",
@@ -453,11 +453,45 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 2.316731
+      "elapsed_s": 2.419742
+    },
+    {
+      "group": "cuda",
+      "name": "cuda_gripper_rollout",
+      "details": {
+        "worlds": 32,
+        "grippers": 32,
+        "ticks": 64,
+        "passes": 32,
+        "device": "NVIDIA RTX A6000",
+        "median_batch_step_ms": 10.593778813927202
+      },
+      "status": "pass",
+      "metrics": {
+        "replay_difference": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "position_m": {
+          "peak": 6.938893903907228e-18,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "velocity_m_s": {
+          "peak": 1.4406878467987383e-15,
+          "limit": 1e-10,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 11.151045
     }
   ],
   "counts": {
-    "pass": 4,
+    "pass": 5,
     "warning": 0,
     "fail": 0
   },

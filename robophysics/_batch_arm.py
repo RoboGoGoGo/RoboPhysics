@@ -35,7 +35,7 @@ def rotation(xp, identity, axis, angle):
     )
 
 
-def _inverse(solver, mass):
+def _inverse(solver, mass, identity=None):
     """Unrolled Gauss-Jordan elimination for small positive definite matrices.
 
     No device-to-host status read during CUDA graph capture. Invalid pivots
@@ -44,17 +44,17 @@ def _inverse(solver, mass):
     batch = solver.batch
     xp = batch._xp
     n = mass.shape[-1]
-    ident = solver.identity_arm
+    ident = solver.identity_arm if identity is None else identity
     rows = mass
-    result = ident + batch._zero[:, None, None]
+    result = ident + batch._zero.reshape((batch.size,) + (1,) * (mass.ndim - 1))
     for j in range(n):
-        pivot = rows[:, j, j]
-        batch._bad |= pivot <= 0
-        divisor = xp.where(pivot > 0, pivot, 1.0)[:, None, None]
-        factors = rows[:, :, j : j + 1] - ident[:, j : j + 1]
-        result = result - factors * (result[:, j : j + 1, :] / divisor)
+        pivot = rows[..., j, j]
+        batch._bad |= (pivot <= 0).reshape(batch.size, -1).any(-1)
+        divisor = xp.where(pivot > 0, pivot, 1.0)[..., None, None]
+        factors = rows[..., :, j : j + 1] - ident[:, j : j + 1]
+        result = result - factors * (result[..., j : j + 1, :] / divisor)
         if j + 1 < n:
-            rows = rows - factors * (rows[:, j : j + 1, :] / divisor)
+            rows = rows - factors * (rows[..., j : j + 1, :] / divisor)
     return result
 
 

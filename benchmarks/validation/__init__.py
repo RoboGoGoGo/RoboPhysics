@@ -52,7 +52,13 @@ GROUPS = {
     "hardware": (hardware.pendulum, hardware.rubber_coupon),
     "mujoco": (engines.mujoco_arm, engines.mujoco_rolling),
     "pybullet": (engines.pybullet_arm, engines.pybullet_rolling),
-    "cuda": (systems.cuda_flow, systems.cuda_station, dense.cuda_history, dense.cuda_grippers),
+    "cuda": (
+        systems.cuda_flow,
+        systems.cuda_station,
+        dense.cuda_history,
+        dense.cuda_grippers,
+        dense.cuda_gripper_rollout,
+    ),
 }
 
 

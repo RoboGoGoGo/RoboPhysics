@@ -173,3 +173,46 @@ def test_hinge_contact_and_unbounded_free_motion(cuda):
         batch.step(actions)
         compare(batch, ref)
     assert abs(float(batch.observe()["arm.v"][0, 0])) > 0.01
+
+
+def test_level_tree_mixed_links(cuda):
+    from robophysics.arm import Arm
+    from robophysics.contact import Sphere
+
+    # Two hinge/slider chains, a welded tip and a separate hinge. Joint
+    # indices cross between trees and do not follow the parent order.
+    rng = np.random.default_rng(392)
+    arm = Arm(
+        parent=np.array([0, 0, 0, 1, 2, 3, 0]),
+        joint=np.array([-1, 2, 4, 0, 1, -1, 3]),
+        offset=rng.uniform(-0.2, 0.2, (7, 3)),
+        rotation=np.tile(np.eye(3), (7, 1, 1)),
+        axis=np.eye(3)[[0, 1, 2, 1, 0]],
+        com=rng.uniform(-0.06, 0.06, (7, 3)),
+        inertia=np.tile(np.diag([0.001, 0.002, 0.002]), (7, 1, 1)),
+        mass=np.r_[0.0, rng.uniform(0.1, 0.7, 6)],
+        armature=np.full(5, 0.002),
+        damping=np.full(5, 0.03),
+        gravity=np.array([0.0, 0.0, -9.81]),
+        slide=np.array([True, False, False, False, True]),
+    )
+    world = World(
+        dt=0.001,
+        arm=arm,
+        spheres=[Sphere(i, (0.02, 0.04, 0), 0.015) for i in (4, 5, 6)],
+        q=rng.uniform(-0.3, 0.3, 5),
+        v=rng.uniform(-1, 1, 5),
+        speed_limits=np.full(5, 5.0),
+        floor=-1.0,
+        frictionloss=np.full(5, 0.01),
+        iterations=4,
+    )
+    dynamics = {"link_density": rng.uniform(0.8, 1.2, (3, 6))}
+    ref = WorldBatch(world, 3, **dynamics)
+    gpu = WorldBatch(world, 3, device="cuda", contact_capacity=3, **dynamics)
+    gpu.capture()
+    for _ in range(3):
+        action = {"arm.effort": rng.uniform(-0.1, 0.1, (3, 5))}
+        ref.step(action)
+        gpu.step(action)
+        compare(gpu, ref)

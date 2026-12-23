@@ -237,3 +237,50 @@ def cuda_grippers(check):
     check.error("residual_m_s", report.contact_error.cpu().numpy(), 1e-5)
     check.error("work_difference", updates - work, 0)
     check.error("update_ratio", updates / full, 0.5)
+
+
+def cuda_gripper_rollout(check):
+    """Replay time-varying grip commands and compare one lane to the CPU."""
+    from time import perf_counter
+
+    import torch
+
+    from robophysics.world_batch import WorldBatch
+
+    count, lanes, ticks = (8, 4, 8) if check.quick else (32, 32, 64)
+    scene = grippers(count)
+    scene["iterations"] = 32
+    w = World(**scene, warm_start=True)
+    batch = WorldBatch(w, lanes, device="cuda", contact_capacity=2 * count)
+    force = np.random.default_rng(318).uniform(2.5, 3.5, (ticks, lanes, count, 1))
+    effort = (force * [1.0, -1.0]).reshape(ticks, lanes, -1)
+    inputs = {"arm.effort": torch.as_tensor(effort, device=batch.device)}
+    batch.capture()
+    batch.step({"arm.effort": inputs["arm.effort"][0]})
+    durations = []
+    repeated = []
+    for trial in range(3):
+        batch.reset()
+        torch.cuda.synchronize()
+        start = perf_counter()
+        trace = batch.rollout(inputs, fields=["arm.q", "arm.v"])
+        torch.cuda.synchronize()
+        durations.append(1000 * (perf_counter() - start) / ticks)
+        if trial == 0:
+            initial = trace
+        else:
+            repeated.extend(float((trace[k] - initial[k]).abs().max()) for k in trace)
+    check.details.update(
+        worlds=lanes,
+        grippers=count,
+        ticks=ticks,
+        passes=scene["iterations"],
+        device=torch.cuda.get_device_name(),
+        median_batch_step_ms=float(np.median(durations)),
+    )
+    check.error("replay_difference", repeated, 0)
+    # A rollout includes its initial state. Compare only post-step samples.
+    reference = [w.step({"arm.effort": cmd[0]}) for cmd in effort]
+    for key, metric in [("arm.q", "position_m"), ("arm.v", "velocity_m_s")]:
+        actual = initial[key][1:, 0].cpu().numpy()
+        check.error(metric, actual - np.stack([r[key] for r in reference]), 1e-10)

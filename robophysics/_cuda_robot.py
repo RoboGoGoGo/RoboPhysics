@@ -6,6 +6,7 @@ import torch
 from ._batch_arm import dot, mv, skew
 from ._batch_contact import Contact
 from ._cuda_islands import partition, solve
+from ._cuda_tree import TreePlan
 from .contact import Sphere
 
 
@@ -45,6 +46,9 @@ class RobotContacts:
                 "contact_capacity requires an unconstrained robot tree with rigid spheres, default contact laws and at most 1024 velocity coordinates"
             )
         count, roots, joints = _roots(s.arm)
+        self.tree = None if w._free_root else TreePlan(s, joints)
+        self.dry = batch._array(s.dry * s.dt)
+        self.slip = batch._array(s.slip.copy())
         nb = len(w._bodies)
         probes = w._spheres
         fixed = w._options["scene"].shapes if s.fixed else ()
@@ -106,23 +110,29 @@ class RobotContacts:
             self.angular[i, :, start + 3 : start + 6] = s.identity
 
     def _geometry(self, s, tree, x, velocity):
-        probes, _, bodies = s._sites(x, tree)
-        centers = torch.stack(
-            [p.center for p in (*bodies, *probes)]
-            + [p.center.expand_as(s.zero3) for p in s.fixed]
-            + [s.zero3],
-            1,
-        )
+        bodies = s.world._bodies
+        centers = [x[b, "position"] for b in bodies]
         linear = self.linear.expand(len(velocity), -1, -1, -1).clone()
         angular = self.angular.expand_as(linear).clone()
-        if probes:
-            links = [
-                tree.jacobian(p.body, site.center, s.n)
-                for p, site in zip(s.world._spheres, probes, strict=True)
-            ]
-            region = slice(len(bodies), len(bodies) + len(probes))
-            linear[:, region, :, : s.n] = torch.stack([lin for lin, _ in links], 1)
-            angular[:, region, :, : s.n] = torch.stack([a for _, a in links], 1)
+        if s.probes:
+            if self.tree is not None:
+                points, lin, ang = self.tree.probes
+            else:
+                probes, _, _ = s._sites(x, tree)
+                points = torch.stack([p.center for p in probes], 1)
+                links = [
+                    tree.jacobian(p.body, site.center, s.n)
+                    for p, site in zip(s.world._spheres, probes, strict=True)
+                ]
+                lin = torch.stack([a for a, _ in links], 1)
+                ang = torch.stack([b for _, b in links], 1)
+            region = slice(len(bodies), len(bodies) + len(s.probes))
+            linear[:, region, :, : s.n] = lin
+            angular[:, region, :, : s.n] = ang
+            centers.extend(points.unbind(1))
+        centers.extend(p.center.expand_as(s.zero3) for p in s.fixed)
+        centers.append(s.zero3)
+        centers = torch.stack(centers, 1)
         # Angular motion at the point is tangential. Center velocities
         # therefore suffice for the normal approach test on spheres.
         speeds = mv(linear, velocity[:, None])
@@ -158,7 +168,7 @@ class RobotContacts:
         jac = jacobian(self.a) - jacobian(self.b)
         return ids, jac, normal[lane, ids], gap[lane, ids], potential[lane, ids]
 
-    def advance(self, s, tree, x, velocity, inverse, bounds):
+    def advance(self, s, tree, x, velocity, inverse):
         ids, jac, normal, gap, possible = self._geometry(s, tree, x, velocity)
         # One matrix product per lane avoids broadcasting a full inverse
         # inertia matrix into every candidate slot.
@@ -217,15 +227,19 @@ class RobotContacts:
             if s.budget is not None:
                 s.budget.warm_starts = match.sum(1)
         limits = velocity.new_empty((0,))
-        if bounds:
+        if s.limits is not None or s.speed is not None or s.dry.any():
             limits = velocity.new_empty((s.n, len(velocity), 4))
-            limits[..., 0], limits[..., 1] = -torch.inf, torch.inf
-            limits[..., 2:] = 0.0
-            for j, lo, hi, cap in bounds:
-                if lo is not None:
-                    limits[j, :, 0], limits[j, :, 1] = lo, hi
-                limits[j, :, 2] = cap
-                limits[j, :, 3] = float(s.slip[j])
+            if s.limits is None:
+                limits[..., 0], limits[..., 1] = -torch.inf, torch.inf
+            else:
+                limits[..., :2] = (
+                    s.position_bounds[:, None] - x[None, "arm.q"].T[..., None]
+                ) / s.dt
+            if s.speed is not None:
+                limits[..., 0] = torch.maximum(limits[..., 0], -s.speed_bound[:, None])
+                limits[..., 1] = torch.minimum(limits[..., 1], s.speed_bound[:, None])
+            limits[..., 2] = self.dry[:, None]
+            limits[..., 3] = self.slip[:, None]
         impulses = impulses.transpose(0, 1).contiguous()
         velocity = solve(
             s,

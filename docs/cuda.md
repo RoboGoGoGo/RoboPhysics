@@ -117,6 +117,11 @@ the lane and required count. Increase the capacity when contacts can grow
 during an episode. Pair geometry and contact records still use storage
 proportional to the number of possible pairs.
 
+For fixed-base trees, the GPU evaluates links at the same depth in
+parallel, from parent to child. It assembles the mass matrix and bias
+from the link Jacobians, then inverts independent blocks of equal size
+together. Free-root models retain the existing base integration.
+
 Each tick groups joints by their first movable ancestor. Active contacts
 join those groups and free bodies into islands separately for each lane.
 Grippers sharing a payload stay in the same island. A fixed floor never

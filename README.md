@@ -909,7 +909,8 @@ For robots with sphere collision geometry, set
 to detect contacts and solve independent groups on the GPU. In the
 [32-world comparison](docs/validation-cuda-robots.json), each world used
 64 solver rows for 2,544 possible pairs and matched the scalar solver's
-contact update count.
+contact update count. The [64-tick replay check](docs/validation.md#cuda)
+also compares changing grip commands against the scalar solver.
 
 The rigid solver handles spheres, boxes, convex solids and compound bodies.
 It applies contact impulses for impact and Coulomb friction. Grasping

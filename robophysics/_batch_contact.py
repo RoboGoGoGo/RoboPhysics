@@ -821,13 +821,17 @@ class Contacts:
         xp = self.xp
         z = self.batch._zero
         n = self.n
-        tree = Tree(self, x) if n else None
+        plan = self.packed.tree if self.packed is not None else None
+        tree = Tree(self, x) if n and plan is None else None
         inverse = z[:, None, None] + self.inverse_template
         velocity = z[:, None] + self.velocity_template
         bounds = []
         if n:
-            inverse[:, :n, :n] = tree.inverse
-            velocity[:, :n] = tree.velocity
+            if plan is not None:
+                inverse[:, :n, :n], velocity[:, :n] = plan.advance(self, x)
+            else:
+                inverse[:, :n, :n] = tree.inverse
+                velocity[:, :n] = tree.velocity
             if self.network is not None:
                 state = {k: x[None, k] for k in self.world._extra if k.startswith("material.")}
                 reaction, fields = self.network.advance(
@@ -841,7 +845,7 @@ class Contacts:
                 velocity[:, :n] += self.dt * mv(tree.inverse, reaction)
                 for k, value in fields.items():
                     y[None, k] = value
-            for j in range(n):
+            for j in range(n if self.packed is None else 0):
                 lo = hi = None
                 if self.limits is not None:
                     lo = (float(self.limits[j, 0]) - x[None, "arm.q"][:, j]) / self.dt
@@ -880,7 +884,7 @@ class Contacts:
             project_constraints(xp, inverse[:, :n, :n], velocity[:, :n], bilateral)
         if self.packed is not None:
             travel = {}
-            velocity = self.packed.advance(self, tree, x, velocity, inverse, bounds)
+            velocity = self.packed.advance(self, tree, x, velocity, inverse)
         else:
             rows, travel, eligible = self._constraints(x, tree, velocity, inverse)
             initial = None
