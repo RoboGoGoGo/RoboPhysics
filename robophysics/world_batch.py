@@ -1,10 +1,11 @@
 """Independent vectorized functional worlds on NumPy or CUDA tensors."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 
 import numpy as np
 
-from ._batch_contact import Contact, Contacts
+from ._batch_contact import Contact, ContactBudget, Contacts
 from .fixture import Fixture, _gear_groups
 from .functional import (
     Burner,
@@ -77,6 +78,14 @@ def _heat_matrix(nodes, links, dt):
     if np.any(system.diagonal() > 1e4 * rates):
         raise ValueError("Use scalar World for stiff thermal links")
     return np.linalg.inv(system), rates, bath
+
+
+@dataclass(frozen=True)
+class BatchDiagnostics:
+    """Shared pass count and per-world projected contact errors in m/s."""
+
+    solver_iterations: int
+    contact_error: object
 
 
 class BatchFailure(FloatingPointError):
@@ -520,6 +529,29 @@ class WorldBatch:
         """Optionally append a list of per-lane contact events for each physics tick."""
         return self._step(actions, steps, contact_log, None)
 
+    def step_adaptive(self, actions=None, *, max_contact_error, max_iterations):
+        """Advance one fixed tick, increasing contact passes until every lane converges."""
+        from .diagnostics import limits
+
+        contact = self._contact
+        limits(None, None, None, max_contact_error)
+        if (
+            contact is None
+            or max_contact_error is None
+            or type(max_iterations) is not int
+            or max_iterations < contact.iterations
+        ):
+            raise ValueError(
+                "Expected a rigid batch, contact error limit and sufficient iterations"
+            )
+        budget = ContactBudget(max_contact_error, max_iterations, contact.iterations)
+        contact.budget = budget
+        try:
+            state = self.step(actions)
+            return state, BatchDiagnostics(budget.iterations, self._copy(budget.error))
+        finally:
+            contact.budget = None
+
     def _step(self, actions, steps, contact_log, totals):
         if contact_log is not None and type(contact_log) is not list:
             raise ValueError("Expected a list for contact_log")
@@ -584,7 +616,9 @@ class WorldBatch:
                     if trace is not None and (tick - 1) % stride == 0:
                         for slot, value in inputs.items():
                             self._state[slot][:] = value[(tick - 1) // stride]
-                    if self._graph is None:
+                    if self._graph is None or (
+                        self._contact is not None and self._contact.budget is not None
+                    ):
                         self._advance()
                     else:
                         self._graph.replay()
@@ -613,6 +647,14 @@ class WorldBatch:
                 bad = np.flatnonzero(self._host(self._bad))
                 detail = []
                 if self._contact is not None:
+                    budget = self._contact.budget
+                    if budget is not None:
+                        for lane in bad[:10]:
+                            error = float(self._host(budget.error[lane]))
+                            if not np.isfinite(error) or error > budget.tolerance:
+                                detail.append(
+                                    f"lane {lane} contact_error {error:.6g} m/s after {budget.iterations} passes"
+                                )
                     for kind, values in self._contact.residuals.items():
                         for lane in bad[:10]:
                             errors = self._host(values[lane])

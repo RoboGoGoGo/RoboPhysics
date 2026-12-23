@@ -530,6 +530,28 @@ to initialize different charges, joint positions or water levels. Export
 copies data to the host. Keep it outside the high-frequency stepping loop.
 A numerical failure rolls back the whole call, including controls and time.
 
+For a rigid batch, `step_adaptive` advances one tick with a shared
+contact iteration budget. It returns the state and a report with the
+pass count and a vector of projected normal errors in m/s.
+
+```python
+from robophysics.rigid import Body
+
+stack = [Body(0.2, [0, 0, 0.025 + i * 0.05], radius=0.025) for i in range(4)]
+world = World(dt=0.002, bodies=stack, floor=0, iterations=2)
+batch = WorldBatch(world, 16)
+state, report = batch.step_adaptive(max_contact_error=1e-4, max_iterations=128)
+print(report.solver_iterations, report.contact_error.max())
+```
+
+Pass counts double from the configured minimum until every lane meets
+the tolerance or the budget runs out. Each round retains existing impulses.
+The timestep stays fixed. A failed check raises `BatchFailure`, whose
+`lanes` identifies the offending worlds. The batch restores all states,
+controls, contacts and ticks. CUDA keeps the error vector on device and
+synchronizes between rounds to decide whether to continue. Adaptive calls
+bypass a captured graph. Subsequent fixed steps can still replay it.
+
 | Feature | World | WorldBatch |
 | --- | --- | --- |
 | Slides, hinges, friction, latches, gears and lead screws | Yes | Yes |
@@ -541,6 +563,9 @@ A numerical failure rolls back the whole call, including controls and time.
 | Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres, oriented boxes and triangle surfaces |
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
 | Compliant contact and suction | Yes | Yes, including patch spin |
+| Adaptive contact passes | Per island for independent free bodies | One shared pass count with per-lane errors |
+| Adaptive timestep subdivision | Yes | No |
+| Persistent rigid contact cache | Optional | No |
 | Joint slip regularization | Yes | Yes |
 | Named deformable meshes, stitches and particle liquid | Yes, with the limits above | No |
 

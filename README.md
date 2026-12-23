@@ -1041,6 +1041,8 @@ Use `World` for one scene, `WorldBatch` to branch that world into many
 lanes, and `TaskConfig.build` when you already have a JSON task with actions,
 observations and a goal. A batch shares the topology and timestep. Each lane
 can have its own [mass, inertia and friction](docs/cuda.md#vary-physics-within-a-batch), dynamic state and controls.
+For rigid scenes, [adaptive batch steps](docs/world.md#batch-functional-worlds-on-cpu-or-cuda)
+check contact errors in every world and increase the pass count as needed on CPU or CUDA.
 
 ```python
 import numpy as np

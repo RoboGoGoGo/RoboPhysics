@@ -163,27 +163,44 @@ def solve(s, velocity, inverse, rows, bounds):
             twist[i] = torch.cat((axis, direction, k[:, None]), 1)
     else:
         twist = spin = z
-    _pgs[(len(z),)](
-        velocity,
-        jac,
-        response,
-        data,
-        impulses,
-        inverse,
-        limits,
-        stops,
-        twist,
-        spin,
-        len(z),
-        len(rows),
-        s.iterations,
-        s.batch._stop_passes,
-        s.width,
-        triton.next_power_of_2(s.width),
-        len(bounds),
-        bool(s.twists),
-        num_warps=1,
-    )
+    passes = s.iterations
+    while passes:
+        _pgs[(len(z),)](
+            velocity,
+            jac,
+            response,
+            data,
+            impulses,
+            inverse,
+            limits,
+            stops,
+            twist,
+            spin,
+            len(z),
+            len(rows),
+            passes,
+            s.batch._stop_passes,
+            s.width,
+            triton.next_power_of_2(s.width),
+            len(bounds),
+            bool(s.twists),
+            num_warps=1,
+        )
+        if s.budget is None:
+            break
+        # Reduce all rows together, reusing the packed kernel inputs.
+        errors = s.correction(
+            velocity,
+            jac,
+            data[..., :3],
+            data[..., 3] > 0,
+            data[..., 4],
+            data[..., 5],
+            data[..., 8],
+            data[..., 9],
+            impulses,
+        )
+        passes = s.more_passes(errors.amax(0))
     s.batch._bad |= ~torch.isfinite(impulses).all((0, 2))
     for record, impulse in zip(s.records, impulses, strict=True):
         record.impulse[:] = impulse

@@ -50,6 +50,14 @@ class _Site:
     neighbors: tuple = ()
 
 
+@dataclass
+class ContactBudget:
+    tolerance: float
+    maximum: int
+    iterations: int
+    error: object = None
+
+
 class Contacts:
     def __init__(self, batch, gravity):
         self.batch = batch
@@ -65,6 +73,7 @@ class Contacts:
         self.jac_template = batch._array(np.zeros((3, self.width)))
         self.inverse_template = batch._array(np.zeros((self.width, self.width)))
         self.velocity_template = batch._array(np.zeros(self.width))
+        self.budget = None
         self.iterations = opts.get("iterations", 32 if self.n else 64)
         self.floor = float(opts.get("floor", -np.inf))
         self.floor_mu = float(opts.get("floor_friction", 0.5))
@@ -615,6 +624,34 @@ class Contacts:
                 for i in range(3):
                     yield ja[:, i] - jb[:, i], (b[:, i] - a[:, i]) * (c.stabilization / self.dt)
 
+    def correction(self, velocity, jac, normal, active, target, inv_n, softness, adhesion, impulse):
+        """Projected error for one row or the stacked CUDA row arrays."""
+        load = dot(normal, impulse)
+        residual = target - dot(normal, mv(jac, velocity)) - softness * load
+        correction = self.xp.maximum(-(load + adhesion) / inv_n, residual)
+        return self.xp.where(active, abs(correction), 0.0)
+
+    def _normal_error(self, velocity, rows, impulses):
+        """Per-lane projected normal correction in m/s, as in rigid._normal_error."""
+        xp = self.xp
+        peak = self.batch._zero
+        for row, p in zip(rows, impulses, strict=True):
+            jac, _, normal, active, target, inv_n, _, _, softness, adhesion = row
+            error = self.correction(
+                velocity, jac, normal, active, target, inv_n, softness, adhesion, p
+            )
+            peak = xp.maximum(peak, error)
+        return peak
+
+    def more_passes(self, error):
+        budget = self.budget
+        budget.error = error
+        if budget.iterations >= budget.maximum or not (budget.error > budget.tolerance).any():
+            return 0
+        extra = min(budget.iterations, budget.maximum - budget.iterations)
+        budget.iterations += extra
+        return extra
+
     def _solve(self, velocity, inverse, rows, bounds, bilateral):
         xp = self.xp
         z = self.batch._zero
@@ -637,7 +674,9 @@ class Contacts:
         # A row inactive in every CPU lane cannot change during this solve.
         # Keep its record and zero impulse. CUDA capture needs a fixed schedule.
         schedule = [(i, row) for i, row in enumerate(rows) if xp is not np or row[3].any()]
-        for _ in range(self.iterations if schedule or bounds else 0):
+        budget = self.budget
+        maximum = self.iterations if budget is None else budget.maximum
+        for iteration in range(maximum if schedule or bounds else 0):
             for i, (
                 jac,
                 response,
@@ -698,6 +737,9 @@ class Contacts:
                     updated = (xp.maximum(lo, xp.minimum(hi, free)) - free) / k
                     velocity = velocity + response * (updated - stops[i])[:, None]
                     stops[i] = updated
+            if budget is not None and iteration + 1 == budget.iterations:
+                if not self.more_passes(self._normal_error(velocity, rows, impulses)):
+                    break
         if (
             bounds
             and xp is np
@@ -805,6 +847,12 @@ class Contacts:
             project_constraints(xp, inverse[:, :n, :n], velocity[:, :n], bilateral)
         rows, travel = self._constraints(x, tree, velocity, inverse)
         velocity = self._solve(velocity, inverse, rows, bounds, bilateral)
+        if self.budget is not None:
+            # Joint stop projection may modify velocity after the final check.
+            budget = self.budget
+            if budget.error is None or bounds:
+                budget.error = self._normal_error(velocity, rows, [r.impulse for r in self.records])
+            self.batch._bad |= ~xp.isfinite(budget.error) | (budget.error > budget.tolerance)
         for idx, (i, pair) in self.resistance.items():
             record = self.records[idx]
             start = self.base + 6 * i + 3
