@@ -57,6 +57,7 @@ class ContactBudget:
     maximum: int
     iterations: int
     error: object = None
+    warm_starts: object = None
 
 
 class Contacts:
@@ -189,6 +190,11 @@ class Contacts:
                 raise ValueError("Expected a StaticScene")
             self.fixed = [self._shape(p, f"fixed.{i}") for i, p in enumerate(scene.shapes)]
         self.records = []
+        self.history = None
+        if w._warm_start:
+            from ._batch_history import History
+
+            self.history = History(self)
         self.max_impacts = opts.get("max_impacts")
         if self.max_impacts is not None:
             from ._batch_impacts import prepare
@@ -456,6 +462,7 @@ class Contacts:
         self.twists = {}
         continuous = self.world._options.get("continuous", False)
         touches, flights = {}, []
+        eligible = []
         for a, b, point, n, gap in self._pairs(x, tree, velocity):
             jac = self.batch._zero[:, None, None] + self.jac_template
             for site, sign in ((a, 1), (b, -1)):
@@ -543,6 +550,12 @@ class Contacts:
                 and other.startswith("body.")
             ):
                 active = active | ((kn >= 1e-14) & (gap <= self.support_gap))
+            if self.history is not None:
+                eligible.append(
+                    (active & (adhesion == 0) & (abs(target) < 0.1) & (abs(closing) < 0.1))
+                    if not layer and not (pair and pair.resistance)
+                    else active & False
+                )
             if continuous:
                 names = [name for name in (a.name, other) if name.startswith("body.")]
                 for name in names:
@@ -597,6 +610,8 @@ class Contacts:
                 isolated = isolated & (touches[name] == 1)
             target = xp.where(isolated, xp.clip(target, 0.0, None), target)
             rows[i] = (jac, response, n, active, target, *rest)
+            if self.history is not None:
+                eligible[i] = eligible[i] & ~(time > 0)
             t = xp.where(isolated, time, 0.0)[:, None]
             record = self.records[i]
             point = sphere.center + t * speeds[0][:, :3] - sphere.radius * n
@@ -605,7 +620,7 @@ class Contacts:
                 # Snapshot before the fused solver overwrites velocity.
                 old_t, old_x = travel.get(name, (0, 0))
                 travel[name] = old_t + t, old_x + t * speed[:, :3]
-        return rows, travel
+        return rows, travel, eligible
 
     def _bilateral(self, tree, q):
         def anchor(i, offset):
@@ -658,7 +673,7 @@ class Contacts:
         budget.iterations += extra
         return extra
 
-    def _solve(self, velocity, inverse, rows, bounds, bilateral):
+    def _solve(self, velocity, inverse, rows, bounds, bilateral, initial=None):
         xp = self.xp
         z = self.batch._zero
         if (
@@ -672,8 +687,8 @@ class Contacts:
         ):
             from ._cuda_contact import solve
 
-            return solve(self, velocity.contiguous(), inverse.contiguous(), rows, bounds)
-        impulses = [self.zero3] * len(rows)
+            return solve(self, velocity.contiguous(), inverse.contiguous(), rows, bounds, initial)
+        impulses = [self.zero3] * len(rows) if initial is None else list(initial)
         spin = [z] * len(rows)
         dry = [z] * len(bounds)
         stops = [z] * len(bounds)
@@ -855,8 +870,13 @@ class Contacts:
         bilateral = tuple(self._bilateral(tree, x[None, "arm.q"])) if self.closures else ()
         if bilateral:
             project_constraints(xp, inverse[:, :n, :n], velocity[:, :n], bilateral)
-        rows, travel = self._constraints(x, tree, velocity, inverse)
-        velocity = self._solve(velocity, inverse, rows, bounds, bilateral)
+        rows, travel, eligible = self._constraints(x, tree, velocity, inverse)
+        initial = None
+        if self.history is not None:
+            velocity, initial = self.history.begin(self, rows, velocity, eligible)
+        velocity = self._solve(velocity, inverse, rows, bounds, bilateral, initial)
+        if self.history is not None:
+            self.history.finish(self)
         if self.budget is not None:
             # Joint stop projection may modify velocity after the final check.
             budget = self.budget

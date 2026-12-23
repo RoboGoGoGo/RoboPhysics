@@ -1,0 +1,409 @@
+{
+  "format": "robophysics.validation/1",
+  "quick": false,
+  "strict": false,
+  "groups": [
+    "cuda"
+  ],
+  "not_run": [
+    "core",
+    "reliability",
+    "dense",
+    "manipulation",
+    "manipulation-cuda",
+    "mixed",
+    "mixed-cuda",
+    "measurements",
+    "hardware",
+    "mujoco",
+    "pybullet"
+  ],
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "packages": {
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "mujoco": "3.3.7",
+      "torch": "2.7.1+cu126",
+      "triton": "3.3.1"
+    },
+    "source_sha256": "2cc8846513f3795fec1e8b6a2b99654634e42e7482b0e26ab88b577e06fb6ac1"
+  },
+  "cases": [
+    {
+      "group": "cuda",
+      "name": "cuda_flow",
+      "details": {
+        "device": "NVIDIA RTX A6000",
+        "seed": 107,
+        "steps": 100,
+        "grid": [
+          16,
+          12,
+          8
+        ]
+      },
+      "status": "pass",
+      "metrics": {
+        "float32_density_kg_m3": {
+          "peak": 3.1850817456824387e-06,
+          "limit": 2e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "float32_velocity_m_s": {
+          "peak": 1.3352335728636193e-06,
+          "limit": 2e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "float64_density_kg_m3": {
+          "peak": 1.2212453270876722e-14,
+          "limit": 2e-11,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "float64_velocity_m_s": {
+          "peak": 3.576566126595182e-15,
+          "limit": 2e-11,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 12.034484
+    },
+    {
+      "group": "cuda",
+      "name": "cuda_station",
+      "details": {
+        "device": "NVIDIA RTX A6000",
+        "worlds": 512,
+        "dt_s": 0.002,
+        "model": "61bdf87ee6966edd2c740fcc6ece864b2b80f482b101edb260dfb0ecedb3ac1e",
+        "sample_interval_steps": 10,
+        "steps": 600,
+        "peak_transferred_m3": 7.259189992893135e-05
+      },
+      "status": "pass",
+      "metrics": {
+        "fixture.0.q": {
+          "peak": 7.771561172376096e-16,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture.0.v": {
+          "peak": 6.650235917504688e-14,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture.0.effort": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture.1.q": {
+          "peak": 6.938893903907228e-18,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture.1.v": {
+          "peak": 3.469446951953614e-17,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture.1.effort": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture.2.q": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture.2.v": {
+          "peak": 2.1316282072803006e-14,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "fixture.2.effort": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "valve.0.opening": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "valve.0.flow": {
+          "peak": 9.994988777600744e-20,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "tank.0.volume": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "tank.0.temperature": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "tank.0.pressure": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "tank.0.spilled": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "tank.1.volume": {
+          "peak": 5.421010862427522e-20,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "tank.1.temperature": {
+          "peak": 2.8421709430404007e-13,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "tank.1.pressure": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "tank.1.spilled": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "pump.0.pressure": {
+          "peak": 7.275957614183426e-12,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "pump.0.power": {
+          "peak": 1.6653345369377348e-15,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "pump.0.torque": {
+          "peak": 2.905661822261152e-17,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "trigger.0.active": {
+          "peak": 0.0,
+          "limit": 0.0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "spring.0.rest": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "battery.0.charge": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "battery.0.current": {
+          "peak": 4.440892098500626e-16,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "battery.0.terminal_voltage": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "battery.0.heat_w": {
+          "peak": 1.1102230246251565e-16,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "switch.0.current": {
+          "peak": 8.881784197001252e-16,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "switch.0.voltage": {
+          "peak": 8.881784197001252e-16,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "switch.0.heat_w": {
+          "peak": 2.220446049250313e-16,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "switch.0.closed": {
+          "peak": 0.0,
+          "limit": 0.0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "motor.0.current": {
+          "peak": 8.881784197001252e-16,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "motor.0.voltage": {
+          "peak": 8.881784197001252e-16,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "motor.0.heat_w": {
+          "peak": 4.440892098500626e-15,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "motor.0.effort": {
+          "peak": 5.551115123125783e-17,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "thermalmass.0.temperature": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "thermalmass.0.power": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "conductor.0.watts": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "arm.q": {
+          "peak": 1.0477729794899915e-15,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "arm.v": {
+          "peak": 3.6415315207705135e-14,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "arm.effort": {
+          "peak": 0.0,
+          "limit": 1e-08,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 3.674313
+    },
+    {
+      "group": "cuda",
+      "name": "cuda_history",
+      "details": {
+        "worlds": 1024,
+        "ticks": 64,
+        "device": "NVIDIA RTX A6000",
+        "cold_mean_passes": 64.0,
+        "warm_mean_passes": 4.9375
+      },
+      "status": "pass",
+      "metrics": {
+        "cold_residual_m_s": {
+          "peak": 3.817535206588905e-06,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "cold_overlap_m": {
+          "peak": 1.3817318189265904e-07,
+          "limit": 1e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "cold_support_Ns": {
+          "peak": 1.2315070492263658e-06,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "warm_residual_m_s": {
+          "peak": 4.674234398491988e-06,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "warm_overlap_m": {
+          "peak": 2.6333324128907654e-08,
+          "limit": 1e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "warm_support_Ns": {
+          "peak": 1.393218873602109e-12,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "iteration_ratio": {
+          "peak": 0.0771484375,
+          "limit": 0.5,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 1.630209
+    }
+  ],
+  "counts": {
+    "pass": 3,
+    "warning": 0,
+    "fail": 0
+  },
+  "accepted": true
+}

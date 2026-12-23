@@ -327,6 +327,15 @@ compares every reported field across CPU and CUDA graph execution every ten
 steps for 600 steps at 2 ms. It checks that liquid actually transfers.
 Agreement tests implementation consistency for these workloads.
 
+The [CUDA contact history run](validation-cuda-history.json) uses 1,024
+four-sphere stacks for 64 ticks with independent mass scales from 0.8 to
+1.2 per sphere. The fused solver averaged 64 passes starting from zero and
+4.94 with history. Peak normal error rose from 3.82 to 4.67 µm/s, below
+the 100 µm/s limit. Peak overlap fell from 0.138 to 0.0264 µm. The test
+also checks integrated floor impulse against each stack's weight and
+requires at least a 50% reduction in passes. These counts measure solver
+work and exclude the cost of matching points.
+
 ## Read a report
 
 Use `--all` when the data, optional packages and GPU are available in one

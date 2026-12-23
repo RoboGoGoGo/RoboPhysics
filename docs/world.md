@@ -382,7 +382,7 @@ and moving fixtures retain a joint solve.
 solve in each substep. `contact_row_updates` counts all individual contact
 row visits, including contacts that produce zero impulse.
 
-For repeated rigid contacts, construct the scalar world with
+For repeated rigid contacts, construct the world with
 `warm_start=True`. Each substep matches nearby contact points on the same
 pair and projects the saved impulses onto the current friction cone. The
 solver skips compliant, adhesive and rolling resistance contacts, resolved
@@ -395,8 +395,8 @@ Checkpoints include the cache only when enabled. Reset, an external link
 impulse or a different substep duration clears the history. Failed attempts
 leave it intact. When editing a checkpoint to teleport bodies, clear
 `checkpoint["warm_start"]["contacts"]` before restoring. Warm starts
-require iterative rigid contact in a scalar world. Event integration,
-coupled materials and `WorldBatch` do not support this option.
+require iterative rigid contacts. Event integration and coupled materials
+do not support this option.
 
 The optional travel limit in meters compares endpoints of each substep
 for particles, deformable vertices, sphere centers and box corners.
@@ -552,6 +552,14 @@ controls, contacts and ticks. CUDA keeps the error vector on device and
 synchronizes between rounds to decide whether to continue. Adaptive calls
 bypass a captured graph. Subsequent fixed steps can still replay it.
 
+To reuse loads across ticks, pass `warm_start=True` when building the
+source `World`. Each CPU or CUDA lane keeps its own cache. The adaptive
+report's `warm_starts` vector counts matched points per lane. Selective
+reset restores only the chosen lanes to their initial caches. An imported
+scalar checkpoint with a shorter substep duration starts cold in the
+fixed-timestep batch. Matching costs time and memory, particularly for
+large contact patches. Measure runtime on your scene.
+
 | Feature | World | WorldBatch |
 | --- | --- | --- |
 | Slides, hinges, friction, latches, gears and lead screws | Yes | Yes |
@@ -566,7 +574,7 @@ bypass a captured graph. Subsequent fixed steps can still replay it.
 | Adaptive contact passes | Per island for independent free bodies | One shared pass count with per-lane errors |
 | [Chronological sphere impacts](rigid-manipulation.md#repeated-sphere-impacts-within-a-tick) | Yes | CPU and CUDA, including graph replay |
 | Adaptive timestep subdivision | Yes | No |
-| Persistent rigid contact cache | Optional | No |
+| Persistent rigid contact cache | Optional | Per lane, including CUDA graph replay |
 | Joint slip regularization | Yes | Yes |
 | Named deformable meshes, stitches and particle liquid | Yes, with the limits above | No |
 

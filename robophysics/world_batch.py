@@ -86,6 +86,7 @@ class BatchDiagnostics:
 
     solver_iterations: int
     contact_error: object
+    warm_starts: object = None
 
 
 class BatchFailure(FloatingPointError):
@@ -123,8 +124,8 @@ class WorldBatch:
         self._fused = fused
         if not isinstance(world, World) or type(size) is not int or size < 1:
             raise ValueError("Expected World and positive batch size")
-        if world._warm_start:
-            raise ValueError("Persistent contact warm starts require scalar World")
+        if world._warm_start and not (world._bodies or world._arm is not None):
+            raise ValueError("Batch contact history requires bodies or a robot")
         if world._continuum is not None:
             raise ValueError("Sheets, soft solids and particle liquids require scalar World")
         if world._options.keys() - {
@@ -387,7 +388,7 @@ class WorldBatch:
     def state_dict(self):
         """Return one portable World checkpoint per lane, in input order."""
         fields = {k: self._host(self._state[slot]).tolist() for k, slot in self._keys.items()}
-        return [
+        snapshots = [
             {
                 "format": _VERSION,
                 "model": self.lane_ids[i],
@@ -396,6 +397,10 @@ class WorldBatch:
             }
             for i, tick in enumerate(self._ticks)
         ]
+
+        if self._world._warm_start:
+            self._contact.history.encode(snapshots)
+        return snapshots
 
     def restore(self, snapshots):
         if not isinstance(snapshots, (list, tuple)) or len(snapshots) != self.size:
@@ -411,6 +416,8 @@ class WorldBatch:
             slot: self._array(np.array([state[k] for state in checked]))
             for k, slot in self._keys.items()
         }
+        if self._world._warm_start:
+            changes[None, "_contact_history"] = self._contact.history.decode(snapshots)
         for slot, value in changes.items():
             self._state[slot][:] = value
         self._ticks[:] = [s["tick"] for s in snapshots]
@@ -429,6 +436,9 @@ class WorldBatch:
             ):
                 raise ValueError("Expected valid world indices")
             selection = index.astype(np.int64)
+        if self._world._warm_start:
+            history = self._contact.history
+            history.values[selection] = history.initial[0]
         self._ticks[selection] = self._initial["tick"]
         for k, slot in self._keys.items():
             value = self._initial["state"][k]
@@ -555,7 +565,9 @@ class WorldBatch:
         contact.budget = budget
         try:
             state = self.step(actions)
-            return state, BatchDiagnostics(budget.iterations, self._copy(budget.error))
+            return state, BatchDiagnostics(
+                budget.iterations, self._copy(budget.error), budget.warm_starts
+            )
         finally:
             contact.budget = None
 

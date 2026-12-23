@@ -85,3 +85,40 @@ def islands(check):
     check.error("residual_m_s", report.contact_error, 1e-4)
     check.error("overlap_m", report.max_penetration, 1e-5)
     check.error("support_impulse_Ns", support - len(blocks) * 0.2 * 9.81 * world.dt, 1e-4)
+
+
+def cuda_history(check):
+    """Compare warm and cold passes across independently varied sphere stacks."""
+    import torch
+
+    from robophysics.world_batch import WorldBatch
+
+    lanes, ticks = (32, 8) if check.quick else (1024, 64)
+    scale = np.random.default_rng(127).uniform(0.8, 1.2, (lanes, 4))
+    balls = [Body(0.2, [0, 0, 0.025 + 0.05 * i], radius=0.025) for i in range(4)]
+    check.details.update(worlds=lanes, ticks=ticks, device=torch.cuda.get_device_name())
+    for prefix in ("cold", "warm"):
+        w = World(dt=0.002, bodies=balls, iterations=4, floor=0, warm_start=prefix == "warm")
+        b = WorldBatch(w, lanes, device="cuda", fused=True, body_density=scale)
+        passes = 0
+        residuals, positions, supports = [], [], []
+        for _ in range(ticks):
+            state, report = b.step_adaptive(max_contact_error=1e-4, max_iterations=256)
+            passes += report.solver_iterations
+            residuals.append(report.contact_error)
+            positions.append(torch.stack([state[f"body.{i}.position"][:, 2] for i in range(4)], 1))
+            supports.append(sum(r.impulse[:, 2] for r in b.contacts if r.other == "floor"))
+        check.details[prefix + "_mean_passes"] = passes / ticks
+        centers = torch.stack(positions).cpu().numpy()
+        gaps = np.concatenate((centers[:, :, :1] - 0.025, np.diff(centers, axis=2) - 0.05), axis=2)
+        impulse = torch.stack(supports).sum(0).cpu().numpy()
+        check.error(prefix + "_residual_m_s", torch.stack(residuals).cpu().numpy(), 1e-4)
+        check.error(prefix + "_overlap_m", np.minimum(gaps, 0), 1e-5)
+        check.error(
+            prefix + "_support_Ns", impulse - scale.sum(1) * 0.2 * 9.81 * w.dt * ticks, 1e-4
+        )
+    check.error(
+        "iteration_ratio",
+        check.details["warm_mean_passes"] / check.details["cold_mean_passes"],
+        0.5,
+    )

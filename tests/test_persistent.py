@@ -87,8 +87,8 @@ class PersistentTests(unittest.TestCase):
         w.step()
         self.assertTrue(w.contacts)
         self.assertEqual(w.state_dict()["warm_start"]["contacts"], [])
-        with self.assertRaises(ValueError):
-            WorldBatch(w, 2)
+        batch = WorldBatch(w, 2)
+        self.assertEqual(batch.state_dict(), [w.state_dict()] * 2)
         with self.assertRaises(ValueError):
             World(dt=0.002, bodies=[ball], max_impacts=2, warm_start=True)
 

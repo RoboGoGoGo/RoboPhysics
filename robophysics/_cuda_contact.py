@@ -139,7 +139,7 @@ def _pgs(
     tl.store(V + lane * W + col, velocity, col < W)
 
 
-def solve(s, velocity, inverse, rows, bounds):
+def solve(s, velocity, inverse, rows, bounds, initial=None):
     z = s.batch._zero
 
     def field(x):
@@ -150,7 +150,11 @@ def solve(s, velocity, inverse, rows, bounds):
     data = torch.stack(
         [torch.stack([*n.unbind(-1), *map(field, params)], -1) for _, _, n, *params in rows]
     )
-    impulses = torch.zeros_like(data[:, :, :3], memory_format=torch.contiguous_format)
+    impulses = (
+        torch.zeros_like(data[:, :, :3], memory_format=torch.contiguous_format)
+        if initial is None
+        else initial.contiguous()
+    )
     if bounds:
         limits = torch.stack([torch.stack((lo, hi), -1) for _, lo, hi, _ in bounds])
         stops = z.new_zeros((len(bounds), len(z)))
