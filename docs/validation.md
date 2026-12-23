@@ -91,6 +91,13 @@ After 220 ms, the seven remaining blocks in each disturbed tower were
 within 0.075 mm of their expected heights. The untouched towers stayed
 within 0.013 mm. The quick run uses eight towers.
 
+The island check places a four-block tower beside 31 individual blocks
+on the same floor. The tower needed 128 passes to meet the 0.1 mm/s
+normal error limit. Applying 128 passes to every contact took 17,920 row
+updates. Stopping each group independently took 3,040 updates and kept
+peak overlap below 0.18 µm. This comparison measures solver work, excluding
+collision detection and scheduling time.
+
 The hopper check runs 128 grains for 0.5 s with the slide closed and again
 with the slide opening at 0.28 m/s. In the recorded run all grains stayed
 above the outlet when closed and all passed through when opened. Peak

@@ -7,6 +7,7 @@
   ],
   "not_run": [
     "core",
+    "reliability",
     "manipulation",
     "manipulation-cuda",
     "mixed",
@@ -26,7 +27,7 @@
       "scipy": "1.15.3",
       "mujoco": "3.17.0"
     },
-    "source_sha256": "b185881a468ffc2740014cc8af7b03e7e6e3e26c041cdf6cb8eb0abf45a7e59a"
+    "source_sha256": "fa544199df674f52651ece90e351e6ba375d83328d59c18eb38f06a38f0821b5"
   },
   "cases": [
     {
@@ -41,31 +42,31 @@
       "status": "pass",
       "metrics": {
         "momentum_Ns": {
-          "peak": 2.1316282072803006e-14,
+          "peak": 1.5987211554602254e-14,
           "limit": 1e-09,
           "diagnostic": false,
           "status": "pass"
         },
         "center_travel_m": {
-          "peak": 1.5959455978986625e-16,
+          "peak": 2.7755575615628914e-16,
           "limit": 1e-10,
           "diagnostic": false,
           "status": "pass"
         },
         "remaining_stack_m": {
-          "peak": 7.464335828952229e-05,
+          "peak": 0.0017112796987219792,
           "limit": 0.002,
           "diagnostic": false,
           "status": "pass"
         },
         "untouched_stack_m": {
-          "peak": 1.2353245569418636e-05,
+          "peak": 1.0677136822456745e-05,
           "limit": 0.001,
           "diagnostic": false,
           "status": "pass"
         }
       },
-      "elapsed_s": 8.897016
+      "elapsed_s": 9.130089
     },
     {
       "group": "dense",
@@ -115,11 +116,56 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.291716
+      "elapsed_s": 0.330974
+    },
+    {
+      "group": "dense",
+      "name": "islands",
+      "details": {
+        "islands": 32,
+        "blocks": 35,
+        "passes": 128,
+        "row_updates": 3040,
+        "uniform_row_updates": 17920
+      },
+      "status": "pass",
+      "metrics": {
+        "island_count_error": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "update_ratio": {
+          "peak": 0.16964285714285715,
+          "limit": 0.5,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "residual_m_s": {
+          "peak": 9.389492614140863e-05,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "overlap_m": {
+          "peak": 1.7202227547280513e-07,
+          "limit": 1e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "support_impulse_Ns": {
+          "peak": 8.128815957214597e-05,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 1.949464
     }
   ],
   "counts": {
-    "pass": 2,
+    "pass": 3,
     "warning": 0,
     "fail": 0
   },

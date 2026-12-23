@@ -369,6 +369,19 @@ the limit, the world retries the tick with shorter substeps. Without
 require fixed contact iteration counts. The event solver has no iterative
 contact residual.
 
+With an adaptive iteration budget, worlds of three or more free rigid
+bodies group contacts into islands. Two bodies belong to the same island
+if a chain of contacts links them. Sharing a fixed surface leaves them
+independent. Each island stops at its own residual threshold. The CPU
+solver uses parallel Numba workers when there are at least as many islands
+as workers and at least 4,096 possible row updates. Articulated systems
+and moving fixtures retain a joint solve.
+
+`contact_islands` reports the largest number of groups found in a substep
+(zero when grouping did not run). `solver_iterations` adds the longest
+solve in each substep. `contact_row_updates` counts all individual contact
+row visits, including contacts that produce zero impulse.
+
 For repeated rigid contacts, construct the scalar world with
 `warm_start=True`. Each substep matches nearby contact points on the same
 pair and projects the saved impulses onto the current friction cone. The

@@ -91,3 +91,39 @@ class PersistentTests(unittest.TestCase):
             WorldBatch(w, 2)
         with self.assertRaises(ValueError):
             World(dt=0.002, bodies=[ball], max_impacts=2, warm_start=True)
+
+    def test_islands_match_independent_worlds(self):
+        # Interleave the body indices. Consecutive slots belong to different islands.
+        blocks = [
+            Body(0.2, [0, 0, 0.025 + 0.05 * i], half_extents=[0.04, 0.04, 0.025]) for i in range(4)
+        ]
+        balls = [Body(1, [0, 1 + i, 0.1], radius=0.1) for i in range(4)]
+
+        def scene(bodies):
+            return World(dt=0.002, bodies=bodies, floor=0, iterations=4, warm_start=True)
+
+        together = scene([b for pair in zip(blocks, balls, strict=True) for b in pair])
+        stack_world = scene(blocks)
+        ball_world = scene(balls)
+        options = {"max_contact_error": 1e-4, "max_iterations": 512, "max_substeps": 1}
+        for _ in range(4):
+            combined, _ = together.step_adaptive(**options)
+            report = together.diagnostics()
+            self.assertEqual(report.contact_islands, 5)
+            for offset, world in enumerate((stack_world, ball_world)):
+                reference, _ = world.step_adaptive(**options)
+                for i in range(4):
+                    for field in ("position", "rotation", "velocity", "angular_momentum"):
+                        np.testing.assert_array_equal(
+                            combined[f"body.{2 * i + offset}.{field}"],
+                            reference[f"body.{i}.{field}"],
+                        )
+            self.assertEqual(
+                report.contact_row_updates,
+                sum(w.diagnostics().contact_row_updates for w in (stack_world, ball_world)),
+            )
+            self.assertEqual(report.solver_iterations, stack_world.diagnostics().solver_iterations)
+        saved = together.state_dict()
+        with self.assertRaises(FloatingPointError):
+            together.step_adaptive(max_contact_error=1e-12, max_iterations=4, max_substeps=1)
+        self.assertEqual(together.state_dict(), saved)

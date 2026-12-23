@@ -23,6 +23,8 @@ class _SolverStats:
     residual: float = 0.0
     history: tuple | None = None
     warm_starts: int = 0
+    contact_islands: int = 0
+    contact_row_updates: int = 0
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,8 @@ class Diagnostics:
     stable: bool | None
     violations: tuple[str, ...]
     warm_starts: int = 0
+    contact_islands: int = 0
+    contact_row_updates: int = 0
 
 
 def _tree(world, state):
@@ -241,4 +245,6 @@ def measure(world, state, before, substeps, stats, bounds):
         stable=stable,
         violations=failures,
         warm_starts=0 if stats is None else stats.warm_starts,
+        contact_islands=0 if stats is None else stats.contact_islands,
+        contact_row_updates=0 if stats is None else stats.contact_row_updates,
     )

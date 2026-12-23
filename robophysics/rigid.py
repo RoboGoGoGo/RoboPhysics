@@ -8,7 +8,7 @@ import numpy as np
 
 from . import _collision
 from ._articulated import fixture_parts, robot_parts, wet_parts
-from ._backend import njit
+from ._backend import get_num_threads, njit, prange
 from ._bounds import _resolve, _unresolved
 from ._collision import distance as shape_distance
 from ._collision import overlapping_pairs
@@ -417,11 +417,12 @@ def _warm_start(previous, rows, velocity, response, columns, eligible=None):
 
 
 @njit(cache=True)
-def _normal_error(v, columns, jac, normals, target, softness, kn, adhesion, impulses):
+def _normal_error(v, columns, jac, normals, target, softness, kn, adhesion, impulses, order=None):
     """Largest remaining projected normal correction, in velocity units."""
     local = np.empty(jac.shape[2]) if len(columns) else v
     peak = 0.0
-    for i in range(len(jac)):
+    for row in range(len(jac) if order is None else len(order)):
+        i = row if order is None else order[row]
         if len(columns):
             for k in range(len(local)):
                 local[k] = v[columns[i, k]]
@@ -461,11 +462,13 @@ def _solve(
     dry,
     stops,
     final,
+    order=None,
 ):
     """Projected Gauss-Seidel with a circular Coulomb bound per contact."""
     local = np.empty(J.shape[2]) if len(columns) else v
     for _ in range(iterations):
-        for i in range(len(J)):
+        for row in range(len(J) if order is None else len(order)):
+            i = row if order is None else order[row]
             if len(columns):
                 for k in range(len(local)):
                     local[k] = v[columns[i, k]]
@@ -522,6 +525,130 @@ def _solve(
     if final and _unresolved(v, lower, upper, stops):
         _resolve(v, lower, upper, joint_inv, stops)
     return impulses, spin
+
+
+@njit(cache=True)
+def _partition(count, first, second):
+    """Group rows by connected dynamic bodies, preserving order within each group."""
+    parent = np.arange(count)
+    size = np.ones(count, dtype=np.int64)
+    for i in range(len(first)):
+        a, b = first[i], second[i]
+        if b < 0:
+            continue
+        while a != parent[a]:
+            a = parent[a]
+        while b != parent[b]:
+            b = parent[b]
+        if a != b:
+            if size[a] < size[b]:
+                a, b = b, a
+            parent[b] = a
+            size[a] += size[b]
+    groups = np.full(count, -1, dtype=np.int64)
+    offsets = np.zeros(count + 1, dtype=np.int64)
+    ids = np.empty(len(first), dtype=np.int64)
+    total = 0
+    for i in range(len(first)):
+        root = first[i]
+        while root != parent[root]:
+            root = parent[root]
+        if groups[root] < 0:
+            groups[root] = total
+            total += 1
+        ids[i] = groups[root]
+        offsets[ids[i] + 1] += 1
+    offsets = np.cumsum(offsets[: total + 1])
+    cursor = offsets.copy()
+    order = np.empty(len(first), dtype=np.int64)
+    for i in range(len(first)):
+        order[cursor[ids[i]]] = i
+        cursor[ids[i]] += 1
+    return ids, offsets, order
+
+
+@njit(cache=True)
+def _one_island(data, order, iterations, budget, tolerance):
+    v, columns, jac, response, normals, targets, mu, kn, adhesion, softness, kt, impulses = data
+    empty = np.empty(0)
+    matrix = np.empty((0, 0))
+    used = 0
+    extra = iterations
+    while True:
+        _solve(
+            v,
+            columns,
+            jac,
+            response,
+            normals,
+            targets,
+            mu,
+            kn,
+            adhesion,
+            softness,
+            kt,
+            matrix,
+            empty,
+            empty,
+            empty,
+            empty,
+            extra,
+            matrix,
+            matrix,
+            empty,
+            impulses,
+            empty,
+            empty,
+            empty,
+            False,
+            order,
+        )
+        used += extra
+        error = _normal_error(
+            v, columns, jac, normals, targets, softness, kn, adhesion, impulses, order
+        )
+        if used >= budget or error <= tolerance:
+            return used, error
+        extra = min(used, budget - used)
+
+
+@njit(cache=True, parallel=True)
+def _parallel_islands(data, order, offsets, iterations, budget, tolerance, used, errors):
+    for i in prange(len(used)):
+        rows = order[offsets[i] : offsets[i + 1]]
+        used[i], errors[i] = _one_island(data, rows, iterations, budget, tolerance)
+
+
+def _islands(stats, first, second, solver, impulses, iterations):
+    """Only free rigid bodies can be separated using body pairs alone."""
+    v, columns, *rows = solver[:11]
+    ids, offsets, order = _partition(len(v) // 6, first, second)
+    groups = len(offsets) - 1
+    stats.contact_islands = max(stats.contact_islands, groups)
+    if groups < 2:
+        return False
+
+    # A floor/static contact has a zero second Jacobian block. Scattering
+    # even an unchanged velocity to another island would race its updates.
+    padded = np.pad(v, (0, groups * 6))
+    single = second < 0
+    columns[single, 6:] = len(v) + ids[single, None] * 6 + np.arange(6)
+    data = (padded, columns, *rows, impulses)
+    used = np.empty(groups, dtype=np.int64)
+    errors = np.empty(groups)
+    args = iterations, stats.budget, stats.tolerance
+    workers = get_num_threads()
+    if 1 < workers <= groups and len(order) * stats.budget >= 4096:
+        _parallel_islands(data, order, offsets, *args, used, errors)
+    else:
+        for i in range(groups):
+            selected = order[offsets[i] : offsets[i + 1]]
+            used[i], errors[i] = _one_island(data, selected, *args)
+    v[:] = padded[: len(v)]
+    stats.iterations += int(used.max())
+    stats.residual = max(stats.residual, float(errors.max()))
+    stats.contact_row_updates += int(used @ np.diff(offsets))
+    return True
 
 
 def step(
@@ -1486,6 +1613,7 @@ def _integrate(
         # scattering a zero update never overwrites an active body's velocity.
         first = np.array([r[7] if r[7] is not None else 0 for r in rows], dtype=np.int64)
         second = np.array([r[8] if r[8] is not None else -1 for r in rows], dtype=np.int64)
+        partners = second
         second = np.where(second < 0, (first + 1) % count, second)
         columns = np.empty((len(rows), row_width), dtype=np.int64)
         columns[:, :n] = np.arange(n)
@@ -1589,7 +1717,18 @@ def _integrate(
         np.zeros(len(cap)),
         np.zeros(len(cap)),
     )
-    if stages is None:
+    split = (
+        solver_stats is not None
+        and solver_stats.budget is not None
+        and sparse
+        and not n
+        and stages is None
+        and rows
+        and _islands(solver_stats, first, partners, solver, initial, iterations)
+    )
+    if split:
+        impulses, spin = initial, multipliers[4]
+    elif stages is None:
         impulses, spin = _solve(*solver, iterations, *multipliers, True)
     else:
         # Keep contact, spin, dry friction and stop multipliers across passes.
@@ -1598,7 +1737,7 @@ def _integrate(
             impulses, spin = _solve(*solver, 1, *multipliers, i == iterations - 1)
         if next(stages, False) is not False:
             raise RuntimeError("Mismatched material passes")
-    if solver_stats is not None:
+    if solver_stats is not None and not split:
         used = iterations
         budget = solver_stats.budget or iterations
         while True:
@@ -1616,6 +1755,7 @@ def _integrate(
             impulses, spin = _solve(*solver, extra, *multipliers, True)
             used += extra
         solver_stats.iterations += used
+        solver_stats.contact_row_updates += used * len(rows)
         solver_stats.residual = max(solver_stats.residual, error)
     axial = lever * spin
     rolling = {}
