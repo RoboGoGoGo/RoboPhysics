@@ -866,7 +866,8 @@ speed times the restitution coefficient on the first predicted contact
 step. This can reverse velocity up to one step early. Refine the timestep
 for precise impact times. For free spheres that rebound several times
 in a tick, use [chronological impacts](docs/rigid-manipulation.md#repeated-sphere-impacts-within-a-tick)
-by passing `max_impacts` to `World`. Compliant layers and suction under load keep
+by passing `max_impacts` to `World`. CPU and CUDA batches also retain the
+timestamp of each impact. Compliant layers and suction under load keep
 their own response without an added bounce.
 
 ![Two simulated Panda grippers follow the same path. The 12 N grip lifts the red block onto the blue target while the 0.5 N grip leaves it on the orange square.](docs/grip.gif)

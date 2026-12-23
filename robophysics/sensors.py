@@ -238,7 +238,7 @@ def contact_events(env, *, probe_names=None, lane=None):
             if name is not None:
                 labels[f"probe.{i}"] = str(name)
     events = []
-    for a, b, point, normal, impulse, spin, roll in _wrench_impacts(env):
+    for index, (a, b, point, normal, impulse, spin, roll) in enumerate(_wrench_impacts(env)):
         if batch:
             if not np.isscalar(spin):
                 spin = env._host(spin[lane])
@@ -249,8 +249,13 @@ def contact_events(env, *, probe_names=None, lane=None):
                 continue
             point, normal = env._host(point[lane]), env._host(normal[lane])
         event_time = time
-        if not batch and "max_impacts" in model._options:
-            event_time = time - model.dt + model.contacts[len(events)].time_offset
+        if "max_impacts" in model._options:
+            offset = (
+                float(env._host(env._contact.records[index].time_offset[lane]))
+                if batch
+                else model.contacts[index].time_offset
+            )
+            event_time = time - model.dt + offset
         events.append(
             {
                 "time_s": event_time,

@@ -564,6 +564,7 @@ bypass a captured graph. Subsequent fixed steps can still replay it.
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
 | Compliant contact and suction | Yes | Yes, including patch spin |
 | Adaptive contact passes | Per island for independent free bodies | One shared pass count with per-lane errors |
+| [Chronological sphere impacts](rigid-manipulation.md#repeated-sphere-impacts-within-a-tick) | Yes | CPU and CUDA, including graph replay |
 | Adaptive timestep subdivision | Yes | No |
 | Persistent rigid contact cache | Optional | No |
 | Joint slip regularization | Yes | Yes |

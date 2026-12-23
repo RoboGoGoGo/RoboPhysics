@@ -34,6 +34,7 @@ class Contact:
     impulse: object
     spin_impulse: object = None
     rolling_impulse: object = None
+    time_offset: object = None
 
 
 @dataclass
@@ -188,6 +189,11 @@ class Contacts:
                 raise ValueError("Expected a StaticScene")
             self.fixed = [self._shape(p, f"fixed.{i}") for i, p in enumerate(scene.shapes)]
         self.records = []
+        self.max_impacts = opts.get("max_impacts")
+        if self.max_impacts is not None:
+            from ._batch_impacts import prepare
+
+            prepare(self)
 
     def _shape(self, p, name):
         array = self.batch._array
@@ -785,6 +791,10 @@ class Contacts:
         return velocity
 
     def advance(self, x, y, groups):
+        if self.max_impacts is not None:
+            from ._batch_impacts import advance
+
+            return advance(self, x, y)
         xp = self.xp
         z = self.batch._zero
         n = self.n

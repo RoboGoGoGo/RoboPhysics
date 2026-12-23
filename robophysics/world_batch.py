@@ -138,6 +138,7 @@ class WorldBatch:
             "constraints",
             "surfaces",
             "continuous",
+            "max_impacts",
             "pad_compliance",
             "frictionloss",
             "slip_speed",
@@ -279,6 +280,7 @@ class WorldBatch:
                 self._copy(r.impulse),
                 None if r.spin_impulse is None else self._copy(r.spin_impulse),
                 None if r.rolling_impulse is None else self._copy(r.rolling_impulse),
+                None if r.time_offset is None else self._copy(r.time_offset),
             )
             for r in self._contact.records
         )
@@ -288,6 +290,8 @@ class WorldBatch:
             self._has_contacts = False
         if self._contact is not None:
             for record in self._contact.records:
+                if record.time_offset is not None:
+                    record.time_offset[selection] = 0.0
                 if record.spin_impulse is not None:
                     record.spin_impulse[selection] = 0.0
                 if record.rolling_impulse is not None:
@@ -497,6 +501,8 @@ class WorldBatch:
             else:
                 for r, old in zip(self._contact.records, previous, strict=True):
                     r.point[:], r.normal[:], r.impulse[:] = old.point, old.normal, old.impulse
+                    if old.time_offset is not None:
+                        r.time_offset[:] = old.time_offset
                     if old.spin_impulse is not None:
                         r.spin_impulse[:] = old.spin_impulse
                     if old.rolling_impulse is not None:
@@ -537,6 +543,7 @@ class WorldBatch:
         limits(None, None, None, max_contact_error)
         if (
             contact is None
+            or contact.max_impacts is not None
             or max_contact_error is None
             or type(max_iterations) is not int
             or max_iterations < contact.iterations
@@ -609,6 +616,8 @@ class WorldBatch:
                     self._state[slot][:] = value
             self._bad[:] = False
             if self._contact is not None:
+                if self._contact.max_impacts is not None:
+                    self._contact.overflow[:] = False
                 for residual in self._contact.residuals.values():
                     residual[:] = 0
             with np.errstate(over="raise", invalid="raise", divide="raise"):
@@ -640,7 +649,13 @@ class WorldBatch:
                             events = contact_events(self, lane=lane)
                             time = float((self._ticks[lane] + tick) * self.dt)
                             for event in events:
-                                event["time_s"] = time
+                                if (
+                                    self._contact is not None
+                                    and self._contact.max_impacts is not None
+                                ):
+                                    event["time_s"] += tick * self.dt
+                                else:
+                                    event["time_s"] = time
                             frame.append(events)
                         pending.append(frame)
             if self._bad.any():
@@ -654,6 +669,13 @@ class WorldBatch:
                             if not np.isfinite(error) or error > budget.tolerance:
                                 detail.append(
                                     f"lane {lane} contact_error {error:.6g} m/s after {budget.iterations} passes"
+                                )
+                    if self._contact.max_impacts is not None:
+                        overflow = self._host(self._contact.overflow)
+                        for lane in bad[:10]:
+                            if overflow[lane]:
+                                detail.append(
+                                    f"lane {lane} exceeded max_impacts={self._contact.max_impacts}"
                                 )
                     for kind, values in self._contact.residuals.items():
                         for lane in bad[:10]:

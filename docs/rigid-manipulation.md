@@ -433,7 +433,7 @@ falling and stationary stacks.
 
 ### Repeated sphere impacts within a tick
 
-Set `max_impacts` on a scalar `World` or `rigid.step_bodies` to resolve
+Set `max_impacts` on a `World` or `rigid.step_bodies` to resolve
 successive sphere collisions in time order. For example, a ball traveling
 20 m/s crosses this channel twice in one 50 ms tick.
 
@@ -463,13 +463,33 @@ This approximation can depend on pair order in a simultaneous collision.
 
 The event solver supports initially separated or touching free spheres,
 a floor and fixed boxes or spheres. It excludes compliance, rolling
-resistance, meshes, robots, moving fixtures, coupled materials and
-`WorldBatch`. Use the iterative solver for persistent resting stacks.
+resistance, meshes, robots, moving fixtures and coupled materials.
+Use the iterative solver for persistent resting stacks.
 The budget applies per substep. Exceeding it raises `FloatingPointError`
-and rolls back the call. `step_adaptive()` can retry with shorter intervals.
+and rolls back the call. Scalar `World.step_adaptive()` can retry with shorter intervals.
 It retains all events in the accepted tick and checks the distance traveled
 through rebounds against `max_travel`. Each `Impact.time_offset` is measured
 in seconds from the tick start.
+
+Pass this same world to `WorldBatch` to follow independent sequences on
+CPU or CUDA. For example, after the channel example above, the second
+tick has impacts at 0.0625 and 0.0875 s.
+
+```python
+from robophysics.world_batch import WorldBatch
+
+batch = WorldBatch(world, 16, device="cpu")
+batch.step()
+print([event["time_s"] for event in contact_events(batch, lane=0)])
+```
+
+CUDA graph replay uses a fixed number of sweeps. Each lane independently
+selects its earliest impact at every sweep. A lane exceeding the budget
+raises `BatchFailure` and rolls back the whole batch. Batched event steps
+have no iterative contact residual or automatic timestep subdivision.
+Storage scales with the number of possible pairs times `max_impacts` per
+world. For large sphere populations with sparse contacts, the
+[CUDA sphere grid](cuda.md#sparse-sphere-contacts) uses speculative contacts.
 
 ### Continuous sphere queries
 
