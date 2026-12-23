@@ -576,7 +576,7 @@ large contact patches. Measure runtime on your scene.
 | Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres, oriented boxes and triangle surfaces |
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
 | Compliant contact and suction | Yes | Yes, including patch spin |
-| Adaptive contact passes | Per island for independent robot and body contacts | One shared pass count with per-lane errors |
+| Adaptive contact passes | Per island for independent robot and body contacts | Shared by default, per island with [CUDA robot contacts](cuda.md#parallel-robot-contacts-on-cuda) |
 | [Chronological sphere impacts](rigid-manipulation.md#repeated-sphere-impacts-within-a-tick) | Yes | CPU and CUDA, including graph replay |
 | Adaptive timestep subdivision | Yes | No |
 | Persistent rigid contact cache | Optional | Per lane, including CUDA graph replay |

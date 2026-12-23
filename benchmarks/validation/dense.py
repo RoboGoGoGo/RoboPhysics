@@ -191,3 +191,49 @@ def gripper_islands(check):
     check.error("residual_m_s", report.contact_error, 1e-5)
     check.error("overlap_m", report.max_penetration, 1e-6)
     check.error("update_ratio", report.contact_row_updates / full, 0.5)
+
+
+def cuda_grippers(check):
+    """Compare a full CUDA batch to independent scalar robot scenes."""
+    import torch
+
+    from robophysics.world_batch import WorldBatch
+
+    count, lanes = (8, 4) if check.quick else (32, 32)
+    scene = grippers(count)
+    w = World(**scene)
+    batch = WorldBatch(w, lanes, device="cuda", contact_capacity=2 * count)
+    force = np.random.default_rng(169).uniform(2.5, 3.5, (lanes, count, 1))
+    effort = (force * [1.0, -1.0]).reshape(lanes, -1)
+    options = {"max_contact_error": 1e-5, "max_iterations": 512}
+    state, report = batch.step_adaptive({"arm.effort": effort}, **options)
+    actual = torch.cat([state["arm.v"], *[state[f"body.{i}.velocity"] for i in range(count)]], 1)
+    reference = []
+    work = []
+    for cmd in effort:
+        w.reset()
+        ref, _ = w.step_adaptive({"arm.effort": cmd}, max_substeps=1, **options)
+        reference.append(
+            np.concatenate([ref["arm.v"], *[ref[f"body.{i}.velocity"] for i in range(count)]])
+        )
+        work.append(w.diagnostics().contact_row_updates)
+    updates = report.contact_row_updates.cpu().numpy()
+    full = 2 * count * report.solver_iterations
+    check.details.update(
+        device=torch.cuda.get_device_name(),
+        worlds=lanes,
+        grippers=count,
+        joints=2 * count,
+        velocity_coordinates=8 * count,
+        possible_pairs=2 * count**2 + count * (count - 1) // 2,
+        contact_capacity=2 * count,
+        passes=report.solver_iterations,
+        mean_row_updates=float(updates.mean()),
+        uniform_row_updates=full,
+    )
+    check.error("contact_count_error", report.contact_count.cpu().numpy() - 2 * count, 0)
+    check.error("island_count_error", report.contact_islands.cpu().numpy() - count, 0)
+    check.error("velocity_m_s", actual.cpu().numpy() - reference, 1e-12)
+    check.error("residual_m_s", report.contact_error.cpu().numpy(), 1e-5)
+    check.error("work_difference", updates - work, 0)
+    check.error("update_ratio", updates / full, 0.5)

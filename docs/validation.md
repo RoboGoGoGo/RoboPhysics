@@ -344,6 +344,16 @@ also checks integrated floor impulse against each stack's weight and
 requires at least a 50% reduction in passes. These counts measure solver
 work and exclude the cost of matching points.
 
+The [parallel gripper run](validation-cuda-robots.json) compares 32 CUDA
+worlds against separate scalar worlds. Each world contains 32 grippers
+with 64 sliding joints and 32 free payloads. Jaw efforts vary from 2.5 to
+3.5 N. The GPU checks 2,544 possible pairs per world and builds 64 contact
+rows. Each world takes 312 row updates, the same as its scalar reference.
+Applying the maximum 32 passes to all 64 rows would take 2,048 updates.
+Peak velocity difference was below 9 × 10⁻¹⁶ m/s and peak residual was
+5.69 µm/s or less. These are single-tick accuracy and solver work checks.
+They do not measure throughput.
+
 ## Read a report
 
 Use `--all` when the data, optional packages and GPU are available in one

@@ -86,6 +86,59 @@ and extra machine components. The
 default precision is float64. Use `precision="float32"` after checking
 the effect of rounding near contact and fracture thresholds.
 
+## Parallel robot contacts on CUDA
+
+For multiple articulated robots using spherical collision geometry in one
+world, set `contact_capacity` when constructing `WorldBatch`. This selects a
+Triton solver that can run independent groups in the same world concurrently.
+The example uses the gripper scene from the repository's validation suite.
+
+```python
+import numpy as np
+from benchmarks.validation.dense import grippers
+from robophysics import World
+from robophysics.world_batch import WorldBatch
+
+world = World(**grippers(32), warm_start=True)
+batch = WorldBatch(world, 32, device="cuda", contact_capacity=64)
+state, report = batch.step_adaptive(
+    {"arm.effort": np.tile([3., -3.], 32)},
+    max_contact_error=1e-5,
+    max_iterations=512,
+)
+print(report.contact_islands, report.contact_count, report.contact_row_updates)
+```
+
+The GPU tests sphere distances and predicted normal travel for all configured
+pairs. Only candidates that can touch need a solver row. `contact_capacity`
+reserves that many rows per lane, including floor contacts. If a lane needs
+more space, the batch rolls back the entire call and `BatchFailure` reports
+the lane and required count. Increase the capacity when contacts can grow
+during an episode. Pair geometry and contact records still use storage
+proportional to the number of possible pairs.
+
+Each tick groups joints by their first movable ancestor. Active contacts
+join those groups and free bodies into islands separately for each lane.
+Grippers sharing a payload stay in the same island. A fixed floor never
+joins two otherwise separate robots. If the grouping pass cannot confirm
+that all active pairs are connected, the solver processes that lane as a
+single island. Joint limits, speed limits, dry friction, per-lane dynamics
+and persistent contact loads are supported.
+
+In adaptive steps, each island stops at its own error threshold. The report
+gives per-lane counts of islands with contacts, active rows and total row
+updates. `solver_iterations` is the largest pass count across all groups
+and lanes. Fixed steps support CUDA graph replay. See the
+[32-gripper validation](validation.md#cuda) for the comparison with scalar
+worlds.
+
+This option requires an articulated tree with at most 1,024 velocity
+coordinates including six per free body. It supports rigid spherical
+probes, free and fixed spheres, an optional floor and default contact laws.
+Omit `contact_capacity` for other shapes, custom surface laws, continuous
+casts, compliant pads, suction, bilateral constraints, moving fixtures or
+coupled materials.
+
 ## Batched rigid contact on CUDA
 
 Install the CUDA extra for `robophysics.cuda_rigid.CudaBoxes`. Each world

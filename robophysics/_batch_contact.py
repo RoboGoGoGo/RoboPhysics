@@ -58,6 +58,9 @@ class ContactBudget:
     iterations: int
     error: object = None
     warm_starts: object = None
+    contact_islands: object = None
+    contact_count: object = None
+    contact_row_updates: object = None
 
 
 class Contacts:
@@ -190,6 +193,11 @@ class Contacts:
                 raise ValueError("Expected a StaticScene")
             self.fixed = [self._shape(p, f"fixed.{i}") for i, p in enumerate(scene.shapes)]
         self.records = []
+        self.packed = None
+        if batch._contact_capacity is not None:
+            from ._cuda_robot import RobotContacts
+
+            self.packed = RobotContacts(self, batch._contact_capacity)
         self.history = None
         if w._warm_start:
             from ._batch_history import History
@@ -870,17 +878,21 @@ class Contacts:
         bilateral = tuple(self._bilateral(tree, x[None, "arm.q"])) if self.closures else ()
         if bilateral:
             project_constraints(xp, inverse[:, :n, :n], velocity[:, :n], bilateral)
-        rows, travel, eligible = self._constraints(x, tree, velocity, inverse)
-        initial = None
-        if self.history is not None:
-            velocity, initial = self.history.begin(self, rows, velocity, eligible)
-        velocity = self._solve(velocity, inverse, rows, bounds, bilateral, initial)
-        if self.history is not None:
-            self.history.finish(self)
+        if self.packed is not None:
+            travel = {}
+            velocity = self.packed.advance(self, tree, x, velocity, inverse, bounds)
+        else:
+            rows, travel, eligible = self._constraints(x, tree, velocity, inverse)
+            initial = None
+            if self.history is not None:
+                velocity, initial = self.history.begin(self, rows, velocity, eligible)
+            velocity = self._solve(velocity, inverse, rows, bounds, bilateral, initial)
+            if self.history is not None:
+                self.history.finish(self)
         if self.budget is not None:
             # Joint stop projection may modify velocity after the final check.
             budget = self.budget
-            if budget.error is None or bounds:
+            if self.packed is None and (budget.error is None or bounds):
                 budget.error = self._normal_error(velocity, rows, [r.impulse for r in self.records])
             self.batch._bad |= ~xp.isfinite(budget.error) | (budget.error > budget.tolerance)
         for idx, (i, pair) in self.resistance.items():

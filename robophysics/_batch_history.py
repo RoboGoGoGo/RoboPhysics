@@ -25,12 +25,19 @@ class History:
     def __init__(self, solver):
         self.batch = batch = solver.batch
         self.keys = tuple(solver.world._site_counts())
-        tree = Tree(solver, batch._state) if solver.n else None
-        velocity = batch._zero[:, None] + solver.velocity_template
+        if solver.packed is not None:
+            pairs = ((r.receiver, r.other) for r in solver.records)
+        else:
+            tree = Tree(solver, batch._state) if solver.n else None
+            velocity = batch._zero[:, None] + solver.velocity_template
+            pairs = (
+                (a.name, b.name if b is not None else "floor")
+                for a, b, *_ in solver._pairs(batch._state, tree, velocity)
+            )
         self.indices = defaultdict(list)
         self.sites = []
-        for a, b, *_ in solver._pairs(batch._state, tree, velocity):
-            sites = _sites(a.name, b.name if b is not None else "floor")
+        for receiver, other in pairs:
+            sites = _sites(receiver, other)
             key = tuple(sites.get(k) for k in self.keys)
             self.indices[key].append(len(self.sites))
             self.sites.append(dict(zip(self.keys, key, strict=True)))

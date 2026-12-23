@@ -904,6 +904,13 @@ The [64-joint gripper example](docs/validation.md#dense-contact-checks)
 used 312 contact updates across 32 grippers. A shared payload or joint
 transmission keeps the affected contacts in the same solve.
 
+For robots with sphere collision geometry, set
+[`contact_capacity` on a CUDA batch](docs/cuda.md#parallel-robot-contacts-on-cuda)
+to detect contacts and solve independent groups on the GPU. In the
+[32-world comparison](docs/validation-cuda-robots.json), each world used
+64 solver rows for 2,544 possible pairs and matched the scalar solver's
+contact update count.
+
 The rigid solver handles spheres, boxes, convex solids and compound bodies.
 It applies contact impulses for impact and Coulomb friction. Grasping
 depends on the jaw geometry, grip force, friction and load. The default

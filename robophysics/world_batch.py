@@ -87,6 +87,9 @@ class BatchDiagnostics:
     solver_iterations: int
     contact_error: object
     warm_starts: object = None
+    contact_islands: object = None
+    contact_count: object = None
+    contact_row_updates: object = None
 
 
 class BatchFailure(FloatingPointError):
@@ -115,6 +118,7 @@ class WorldBatch:
         link_density=None,
         friction_scale=None,
         stop_passes=0,
+        contact_capacity=None,
     ):
         if type(stop_passes) is not int or stop_passes < 0:
             raise ValueError("Expected nonnegative extra stop passes")
@@ -124,6 +128,16 @@ class WorldBatch:
         self._fused = fused
         if not isinstance(world, World) or type(size) is not int or size < 1:
             raise ValueError("Expected World and positive batch size")
+        if contact_capacity is not None and (
+            type(contact_capacity) is not int
+            or contact_capacity < 1
+            or world._arm is None
+            or str(device) == "cpu"
+        ):
+            raise ValueError(
+                "contact_capacity requires CUDA, an articulated robot and a positive integer"
+            )
+        self._contact_capacity = contact_capacity
         if world._warm_start and not (world._bodies or world._arm is not None):
             raise ValueError("Batch contact history requires bodies or a robot")
         if world._continuum is not None:
@@ -289,7 +303,9 @@ class WorldBatch:
     def _clear_contacts(self, selection):
         if isinstance(selection, slice):
             self._has_contacts = False
-        if self._contact is not None:
+        if self._contact_capacity is not None:
+            self._contact.packed.fields[selection] = 0.0
+        elif self._contact is not None:
             for record in self._contact.records:
                 if record.time_offset is not None:
                     record.time_offset[selection] = 0.0
@@ -492,7 +508,7 @@ class WorldBatch:
             stream.wait_stream(xp.cuda.current_stream())
             with xp.cuda.stream(stream):
                 backup = [x.clone() for x in self._state.values()]
-                previous = self.contacts
+                previous = self._save_contacts()
                 self._advance()
                 self._restore_contacts(previous)
                 for x, old in zip(self._state.values(), backup, strict=True):
@@ -504,7 +520,16 @@ class WorldBatch:
                 self._advance()
             self._graph = graph
 
+    def _save_contacts(self):
+        if self._contact_capacity is not None:
+            return self._has_contacts, self._contact.packed.fields.clone()
+        return self.contacts
+
     def _restore_contacts(self, previous):
+        if self._contact_capacity is not None:
+            self._has_contacts, fields = previous
+            self._contact.packed.fields.copy_(fields)
+            return
         if self._contact is not None:
             if not previous:
                 self._clear_contacts(slice(None))
@@ -566,7 +591,12 @@ class WorldBatch:
         try:
             state = self.step(actions)
             return state, BatchDiagnostics(
-                budget.iterations, self._copy(budget.error), budget.warm_starts
+                budget.iterations,
+                self._copy(budget.error),
+                budget.warm_starts,
+                budget.contact_islands,
+                budget.contact_count,
+                budget.contact_row_updates,
             )
         finally:
             contact.budget = None
@@ -621,7 +651,7 @@ class WorldBatch:
     def _run(self, inputs, steps, contact_log, trace=None, stride=1, totals=None):
         pending = []
         before = {slot: self._copy(x) for slot, x in self._state.items()}
-        previous = self.contacts
+        previous = self._save_contacts()
         try:
             if trace is None:
                 for slot, value in inputs.items():
@@ -630,6 +660,8 @@ class WorldBatch:
             if self._contact is not None:
                 if self._contact.max_impacts is not None:
                     self._contact.overflow[:] = False
+                if self._contact_capacity is not None:
+                    self._contact.packed.peak.zero_()
                 for residual in self._contact.residuals.values():
                     residual[:] = 0
             with np.errstate(over="raise", invalid="raise", divide="raise"):
@@ -674,6 +706,13 @@ class WorldBatch:
                 bad = np.flatnonzero(self._host(self._bad))
                 detail = []
                 if self._contact is not None:
+                    if self._contact_capacity is not None:
+                        peak = self._host(self._contact.packed.peak)
+                        for lane in bad[:10]:
+                            if peak[lane] > self._contact_capacity:
+                                detail.append(
+                                    f"lane {lane} needs {peak[lane]} rows, contact_capacity={self._contact_capacity}"
+                                )
                     budget = self._contact.budget
                     if budget is not None:
                         for lane in bad[:10]:
