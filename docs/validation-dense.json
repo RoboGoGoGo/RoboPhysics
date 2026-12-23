@@ -27,7 +27,7 @@
       "scipy": "1.15.3",
       "mujoco": "3.17.0"
     },
-    "source_sha256": "fa544199df674f52651ece90e351e6ba375d83328d59c18eb38f06a38f0821b5"
+    "source_sha256": "2a91c6bb442b289116a56040de4cce04c713db5440e1ea6044fc3f2dcf654fde"
   },
   "cases": [
     {
@@ -66,7 +66,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 9.130089
+      "elapsed_s": 17.631506
     },
     {
       "group": "dense",
@@ -116,7 +116,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.330974
+      "elapsed_s": 0.339394
     },
     {
       "group": "dense",
@@ -161,11 +161,57 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 1.949464
+      "elapsed_s": 7.283142
+    },
+    {
+      "group": "dense",
+      "name": "gripper_islands",
+      "details": {
+        "grippers": 32,
+        "joints": 64,
+        "islands": 32,
+        "passes": 32,
+        "row_updates": 312,
+        "uniform_row_updates": 2048
+      },
+      "status": "pass",
+      "metrics": {
+        "island_count_error": {
+          "peak": 0.0,
+          "limit": 0,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "independent_velocity_m_s": {
+          "peak": 0.0,
+          "limit": 1e-12,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "residual_m_s": {
+          "peak": 4.4338043932441555e-06,
+          "limit": 1e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "overlap_m": {
+          "peak": 4.433804393078056e-09,
+          "limit": 1e-06,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "update_ratio": {
+          "peak": 0.15234375,
+          "limit": 0.5,
+          "diagnostic": false,
+          "status": "pass"
+        }
+      },
+      "elapsed_s": 14.850286
     }
   ],
   "counts": {
-    "pass": 3,
+    "pass": 4,
     "warning": 0,
     "fail": 0
   },

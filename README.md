@@ -898,6 +898,12 @@ for _ in range(180):
 
 In [this four-box test](tests/test_persistent.py) mean absolute top height error over the last 100 steps fell from 0.265 mm to 0.107 mm with history. Summed mean body speed fell from 13.52 to 7.79 mm/s. These results depend on load, time step and solver settings. This option reuses impulses and recomputes contact geometry each step.
 
+In a scalar robot scene, [adaptive contact groups](docs/world.md#inspecting-a-scalar-step)
+let independent arms stop iterating as soon as their contacts converge.
+The [64-joint gripper example](docs/validation.md#dense-contact-checks)
+used 312 contact updates across 32 grippers. A shared payload or joint
+transmission keeps the affected contacts in the same solve.
+
 The rigid solver handles spheres, boxes, convex solids and compound bodies.
 It applies contact impulses for impact and Coulomb friction. Grasping
 depends on the jaw geometry, grip force, friction and load. The default

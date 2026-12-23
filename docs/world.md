@@ -369,13 +369,18 @@ the limit, the world retries the tick with shorter substeps. Without
 require fixed contact iteration counts. The event solver has no iterative
 contact residual.
 
-With an adaptive iteration budget, worlds of three or more free rigid
-bodies group contacts into islands. Two bodies belong to the same island
-if a chain of contacts links them. Sharing a fixed surface leaves them
-independent. Each island stops at its own residual threshold. The CPU
-solver uses parallel Numba workers when there are at least as many islands
-as workers and at least 4,096 possible row updates. Articulated systems
-and moving fixtures retain a joint solve.
+With an adaptive iteration budget, the scalar CPU solver groups independent
+contacts into islands. Free bodies connected by a chain of contacts share
+an island. For robots and moving fixtures, the solver also follows nonzero
+entries in the constrained inverse mass matrix, contact Jacobians and
+impulse responses, including spin. Two grippers handling one load stay
+together. Grippers that only share a fixed workbench can solve separately.
+The solver recomputes the groups each substep as contacts change.
+
+Each island stops at its own residual threshold. Parallel Numba workers
+run when there are at least as many islands as workers and at least 4,096
+possible row updates. Small free-body scenes with at most two bodies
+use a single solve. Unloaded joints still enforce friction and stops.
 
 `contact_islands` reports the largest number of groups found in a substep
 (zero when grouping did not run). `solver_iterations` adds the longest
@@ -571,7 +576,7 @@ large contact patches. Measure runtime on your scene.
 | Static scene | Floor, fixed primitives and triangle meshes | Floor, fixed spheres, oriented boxes and triangle surfaces |
 | Robot self-contact | Explicit `LinkPairs` | Same pairs in every lane, separate impulses per lane |
 | Compliant contact and suction | Yes | Yes, including patch spin |
-| Adaptive contact passes | Per island for independent free bodies | One shared pass count with per-lane errors |
+| Adaptive contact passes | Per island for independent robot and body contacts | One shared pass count with per-lane errors |
 | [Chronological sphere impacts](rigid-manipulation.md#repeated-sphere-impacts-within-a-tick) | Yes | CPU and CUDA, including graph replay |
 | Adaptive timestep subdivision | Yes | No |
 | Persistent rigid contact cache | Optional | Per lane, including CUDA graph replay |

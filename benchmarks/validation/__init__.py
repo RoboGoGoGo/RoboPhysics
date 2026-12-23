@@ -32,7 +32,7 @@ GROUPS = {
         systems.shear_wave,
     ),
     "reliability": (reliability.rebounds, reliability.resting_stack, reliability.transmission),
-    "dense": (dense.collapse, dense.hopper, dense.islands),
+    "dense": (dense.collapse, dense.hopper, dense.islands, dense.gripper_islands),
     "manipulation": (manipulation.tripod, manipulation.lift),
     "manipulation-cuda": (
         manipulation.parallel_tripod,

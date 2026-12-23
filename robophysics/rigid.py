@@ -1717,15 +1717,14 @@ def _integrate(
         np.zeros(len(cap)),
         np.zeros(len(cap)),
     )
-    split = (
-        solver_stats is not None
-        and solver_stats.budget is not None
-        and sparse
-        and not n
-        and stages is None
-        and rows
-        and _islands(solver_stats, first, partners, solver, initial, iterations)
-    )
+    split = False
+    if solver_stats is not None and solver_stats.budget is not None and stages is None and rows:
+        if n and len(rows) > 1:
+            from ._articulated_islands import solve as solve_islands
+
+            split = solve_islands(solver_stats, rows, solver, multipliers, iterations)
+        elif not n and sparse:
+            split = _islands(solver_stats, first, partners, solver, initial, iterations)
     if split:
         impulses, spin = initial, multipliers[4]
     elif stages is None:

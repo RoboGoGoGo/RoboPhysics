@@ -3,6 +3,8 @@
 import numpy as np
 
 from robophysics import World
+from robophysics.arm import Arm
+from robophysics.contact import Sphere
 from robophysics.grain_trials import GrainTrial
 from robophysics.rigid import Body, step_bodies
 
@@ -122,3 +124,70 @@ def cuda_history(check):
         check.details["warm_mean_passes"] / check.details["cold_mean_passes"],
         0.5,
     )
+
+
+def grippers(count):
+    arm = Arm(
+        np.zeros(2 * count + 1, dtype=int),
+        np.arange(-1, 2 * count),
+        np.zeros((2 * count + 1, 3)),
+        np.array([np.eye(3)] * (2 * count + 1)),
+        np.tile([1.0, 0.0, 0.0], (2 * count, 1)),
+        np.zeros((2 * count + 1, 3)),
+        np.zeros((2 * count + 1, 3, 3)),
+        np.r_[0.0, np.full(2 * count, 0.08)],
+        np.zeros(2 * count),
+        np.zeros(2 * count),
+        np.zeros(3),
+        np.ones(2 * count, dtype=bool),
+    )
+    pads = [Sphere(i + 1, (0.0, i // 2, 0.0), 0.005) for i in range(2 * count)]
+    bodies = [Body(0.2 if i else 0.02, [0, i, 0], radius=0.02) for i in range(count)]
+    return {
+        "dt": 0.001,
+        "arm": arm,
+        "spheres": pads,
+        "bodies": bodies,
+        "q": np.tile([-0.025, 0.025], count),
+        "iterations": 2,
+        "limits": np.tile([-0.05, 0.05], (2 * count, 1)),
+        "frictionloss": np.full(2 * count, 0.1),
+    }
+
+
+def gripper_islands(check):
+    """One light payload changes convergence for just one of the grippers."""
+    count = 8 if check.quick else 32
+    scene = grippers(count)
+    actions = {"arm.effort": np.tile([3.0, -3.0], count)}
+    options = {"max_contact_error": 1e-5, "max_iterations": 512, "max_substeps": 1}
+    team = World(**scene)
+    state, _ = team.step_adaptive(actions, **options)
+    report = team.diagnostics()
+    # Both payload masses have independent two-joint reference solutions.
+    refs = []
+    for obj in scene["bodies"][:2]:
+        model = grippers(1)
+        model["bodies"] = [Body(obj.mass, [0, 0, 0], radius=0.02)]
+        w = World(**model)
+        ref, _ = w.step_adaptive({"arm.effort": [3.0, -3.0]}, **options)
+        refs.append(ref)
+    errors = []
+    for i in range(count):
+        ref = refs[min(i, 1)]
+        errors.extend(state["arm.v"][2 * i : 2 * i + 2] - ref["arm.v"])
+        errors.extend(state[f"body.{i}.velocity"] - ref["body.0.velocity"])
+    full = 2 * count * report.solver_iterations
+    check.details.update(
+        grippers=count,
+        joints=2 * count,
+        islands=report.contact_islands,
+        passes=report.solver_iterations,
+        row_updates=report.contact_row_updates,
+        uniform_row_updates=full,
+    )
+    check.error("island_count_error", report.contact_islands - count, 0)
+    check.error("independent_velocity_m_s", errors, 1e-12)
+    check.error("residual_m_s", report.contact_error, 1e-5)
+    check.error("overlap_m", report.max_penetration, 1e-6)
+    check.error("update_ratio", report.contact_row_updates / full, 0.5)

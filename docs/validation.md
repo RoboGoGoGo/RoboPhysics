@@ -98,6 +98,14 @@ updates. Stopping each group independently took 3,040 updates and kept
 peak overlap below 0.18 µm. This comparison measures solver work, excluding
 collision detection and scheduling time.
 
+The articulated check puts 32 two-jaw grippers in one scene. Each jaw
+moves along a single axis with joint limits and dry friction. One gripper
+holds a 20 g sphere and the others hold 200 g spheres. Reaching the
+10 µm/s residual threshold took 32 passes on the light payload and four
+on each heavier payload. The solver visited 312 contact rows across the
+32 islands. A uniform 32 passes would visit 2,048. Every jaw and payload
+velocity matched the corresponding isolated gripper in the recorded run.
+
 The hopper check runs 128 grains for 0.5 s with the slide closed and again
 with the slide opening at 0.28 m/s. In the recorded run all grains stayed
 above the outlet when closed and all passed through when opened. Peak
