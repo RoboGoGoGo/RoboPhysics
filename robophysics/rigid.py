@@ -367,7 +367,7 @@ def _project_patch(slide, spin, kt, ks, limit):
     return scale * correction, turn * correction
 
 
-def _warm_start(previous, rows, velocity, response, columns):
+def _warm_start(previous, rows, velocity, response, columns, eligible=None):
     """Match each old patch point once and project into the current friction cone."""
     impulses = np.zeros((len(rows), 3))
     groups = {}
@@ -385,6 +385,8 @@ def _warm_start(previous, rows, velocity, response, columns):
         )
         groups.setdefault(key, []).append(hit)
     for i, row in enumerate(rows):
+        if eligible is not None and not eligible[i]:
+            continue
         key = (row[0], row[7], row[8], row[10], row[11], row[12], row[13])
         candidates = groups.get(key)
         if not candidates:
@@ -399,7 +401,7 @@ def _warm_start(previous, rows, velocity, response, columns):
                 closest, best = dist, j
         if best is None:
             continue
-        prior = candidates.pop(best).impulse * 0.65
+        prior = candidates.pop(best).impulse * (0.65 if eligible is None else 1.0)
         load = prior @ normal
         if load <= 0:
             continue
@@ -1560,13 +1562,29 @@ def _integrate(
         cap,
         transition,
     )
+    eligible = None
+    if solver_stats is not None and solver_stats.history is not None:
+        # Carry steady loads at full strength. A collision impulse can be
+        # much larger than the support needed on the following substep.
+        previous_contacts = solver_stats.history
+        eligible = [
+            not (softness[i] or adhesion[i] or i in resistance or i in flights)
+            and abs(targets[i]) < 0.1
+            and abs(normals[i] @ jac[i] @ (velocity[columns[i]] if sparse else velocity)) < 0.1
+            for i in range(len(rows))
+        ]
+    initial = (
+        _warm_start(previous_contacts, rows, velocity, response, columns, eligible)
+        if previous_contacts
+        else np.zeros((len(rows), 3))
+    )
+    if eligible is not None:
+        solver_stats.warm_starts += int(np.count_nonzero(np.any(initial, axis=1)))
     multipliers = (
         twist,
         twist_response,
         np.einsum("ij,ij->i", twist, twist_response),
-        _warm_start(previous_contacts, rows, velocity, response, columns)
-        if previous_contacts
-        else np.zeros((len(rows), 3)),
+        initial,
         np.zeros(len(rows)),
         np.zeros(len(cap)),
         np.zeros(len(cap)),
@@ -1639,8 +1657,12 @@ def _integrate(
         if i in free_flight:
             time, incoming = free_flight[i]
             body.position += time * (incoming - body.velocity)
-    impacts = [
-        Impact(
+    impacts = []
+    history = []
+    for i, (row, p, moment) in enumerate(zip(rows, impulses, axial, strict=True)):
+        if not (row[2] @ p > 0 or (row[14] and np.any(p))):
+            continue
+        hit = Impact(
             row[0],
             row[1],
             row[2],
@@ -1655,7 +1677,9 @@ def _integrate(
             row[13],
             rolling.get(i),
         )
-        for i, (row, p, moment) in enumerate(zip(rows, impulses, axial, strict=True))
-        if row[2] @ p > 0 or (row[14] and np.any(p))
-    ]
+        impacts.append(hit)
+        if eligible is not None and eligible[i]:
+            history.append(hit)
+    if eligible is not None:
+        solver_stats.history = tuple(history)
     return q + dt * velocity[:robot_n], velocity[:robot_n], impacts

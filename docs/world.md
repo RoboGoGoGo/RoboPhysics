@@ -369,6 +369,22 @@ the limit, the world retries the tick with shorter substeps. Without
 require fixed contact iteration counts. The event solver has no iterative
 contact residual.
 
+For repeated rigid contacts, construct the scalar world with
+`warm_start=True`. Each substep matches nearby contact points on the same
+pair and projects the saved impulses onto the current friction cone. The
+solver skips compliant, adhesive and rolling resistance contacts, resolved
+flights, and rows with normal speed or target magnitude at least 0.1 m/s.
+`report.warm_starts` counts reused points across accepted substeps.
+`step()` keeps its fixed pass count. Use the adaptive budget above to
+reduce passes when the saved loads already balance the scene.
+
+Checkpoints include the cache only when enabled. Reset, an external link
+impulse or a different substep duration clears the history. Failed attempts
+leave it intact. When editing a checkpoint to teleport bodies, clear
+`checkpoint["warm_start"]["contacts"]` before restoring. Warm starts
+require iterative rigid contact in a scalar world. Event integration,
+coupled materials and `WorldBatch` do not support this option.
+
 The optional travel limit in meters compares endpoints of each substep
 for particles, deformable vertices, sphere centers and box corners.
 The sphere event solver tracks total travel through rebounds. For other

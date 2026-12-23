@@ -36,7 +36,7 @@ from .functional import (
     Vent,
 )
 from .mechanisms import JointCoupling, advance_root, mounted_arm, validate
-from .rigid import Body
+from .rigid import Body, Impact
 from .surfaces import ContactPair, SuctionCup, Surface, pair_key
 
 # Exact types keep new stateful component classes from silently losing state.
@@ -156,6 +156,7 @@ class World:
         tank_origin=None,
         cups=(),
         aliases=None,
+        warm_start=False,
         **options,
     ):
         if not 0 < dt < np.inf:
@@ -263,6 +264,18 @@ class World:
         stitches = tuple(stitches)
         material_contacts = tuple(material_contacts)
         continuum = bool(materials) or liquid is not None
+        if type(warm_start) is not bool or (
+            warm_start
+            and (
+                "max_impacts" in options
+                or continuum
+                or material is not None
+                or not (bodies or spheres or machine.fixtures)
+            )
+        ):
+            raise ValueError("warm_start requires iterative rigid contact")
+        self._warm_start = warm_start
+        self._cache = (1, ())
         if "max_impacts" in options:
             from . import _impact_events
 
@@ -426,6 +439,8 @@ class World:
             self._aliases[alias] = self._names[obj]
         if self._aliases:
             model = (*model, self._aliases)
+        if warm_start:
+            model = (*model, "warm_start")
         blob = json.dumps(_encode(model), sort_keys=True, allow_nan=False)
         self._model = hashlib.sha256(blob.encode()).hexdigest()
         self._tick = 0
@@ -508,7 +523,63 @@ class World:
         state = {
             k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in self.observe().items()
         }
-        return {"format": _VERSION, "model": self.model_id, "tick": self._tick, "state": state}
+        checkpoint = {
+            "format": _VERSION,
+            "model": self.model_id,
+            "tick": self._tick,
+            "state": state,
+        }
+        if self._warm_start:
+            count, hits = self._cache
+            sites = self._site_counts()
+            checkpoint["warm_start"] = {
+                "substeps": count,
+                "contacts": [
+                    {
+                        **{k: None if getattr(h, k) is None else int(getattr(h, k)) for k in sites},
+                        **{k: getattr(h, k).tolist() for k in ("point", "normal", "impulse")},
+                    }
+                    for h in hits
+                ],
+            }
+        return checkpoint
+
+    def _site_counts(self):
+        scene = self._options.get("scene")
+        return {
+            "sphere": len(self._spheres),
+            "other_sphere": len(self._spheres),
+            "body": len(self._bodies),
+            "other": len(self._bodies),
+            "fixed": len(scene.shapes) if scene is not None else 0,
+            "fixture": len(self._machine.fixtures),
+            "other_fixture": len(self._machine.fixtures),
+        }
+
+    def _read_cache(self, data):
+        if (
+            not isinstance(data, dict)
+            or data.keys() != {"substeps", "contacts"}
+            or type(data["substeps"]) is not int
+            or data["substeps"] < 1
+            or not isinstance(data["contacts"], list)
+        ):
+            raise ValueError("Invalid warm start checkpoint")
+        hits = []
+        counts = self._site_counts()
+        vectors = ("point", "normal", "impulse")
+        for item in data["contacts"]:
+            if not isinstance(item, dict) or item.keys() != counts.keys() | set(vectors):
+                raise ValueError("Invalid cached contact")
+            sites = {k: item[k] for k in counts}
+            for key, index in sites.items():
+                if index is not None and (type(index) is not int or not 0 <= index < counts[key]):
+                    raise ValueError("Invalid cached contact site")
+            h = Impact(**sites, **{k: _check(k, item[k], (3,)) for k in vectors})
+            if abs(h.normal @ h.normal - 1) > 1e-8 or not h.normal @ h.impulse > 0:
+                raise ValueError("Invalid cached contact normal or impulse")
+            hits.append(h)
+        return data["substeps"], tuple(hits)
 
     def _validated_field(self, key, value):
         if key in self._extra:
@@ -673,7 +744,10 @@ class World:
 
     def restore(self, checkpoint):
         """Validate the entire snapshot before replacing live simulation state."""
-        self._rewind(self._check_checkpoint(checkpoint), checkpoint["tick"])
+        state = self._check_checkpoint(checkpoint)
+        if self._warm_start:
+            self._cache = self._read_cache(checkpoint["warm_start"])
+        self._rewind(state, checkpoint["tick"])
         self._last_advance = (None, 0, None)
         return self.observe()
 
@@ -724,6 +798,7 @@ class World:
         self._extra["arm.v"] = new
         self._last_advance = (None, 0, None)
         self.contacts = ()
+        self._cache = (1, ())
         return self.observe()
 
     def step(self, actions=None, *, steps=1):
@@ -867,6 +942,9 @@ class World:
                 or self._continuum is not None
             ):
                 stats = _SolverStats((bounds_check or {}).get("contact_error"), max_iterations)
+                if self._warm_start:
+                    count, history = self._cache
+                    stats.history = history if count == substeps else ()
                 opts["_solver_stats"] = stats
             events = None
             if "max_impacts" in opts:
@@ -969,6 +1047,15 @@ class World:
                     raise FloatingPointError(
                         "Adaptive limits exceeded: " + ", ".join(report.violations)
                     )
+            if self._warm_start:
+                # Publish only an accepted attempt. Public Impact arrays are mutable.
+                history = tuple(
+                    replace(
+                        h, point=h.point.copy(), normal=h.normal.copy(), impulse=h.impulse.copy()
+                    )
+                    for h in stats.history
+                )
+                self._cache = substeps, history
             self._last_advance = (before if has_energy(self) else None, count, stats)
             return result
         except Exception:

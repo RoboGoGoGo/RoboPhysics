@@ -43,17 +43,24 @@ def resting_stack(check):
         Body(0.2, [0, 0, 0.025 + i * 0.05], half_extents=[0.04, 0.04, 0.025]) for i in range(4)
     ]
     ticks = 20 if check.quick else 500
-    w = World(dt=0.002, bodies=blocks, floor=0, iterations=4)
+    for warm in (False, True):
+        w = World(dt=0.002, bodies=blocks, floor=0, iterations=4, warm_start=warm)
+        _support(check, w, blocks, ticks, "warm_" if warm else "")
+
+
+def _support(check, w, blocks, ticks, prefix):
     w.step()
     baseline = w.diagnostics()
     w.reset()
     errors = []
     impulse = 0.0
     passes = 0
+    matches = 0
     for _ in range(ticks):
         state, _ = w.step_adaptive(max_contact_error=1e-4, max_iterations=512, max_substeps=1)
         report = w.diagnostics()
         passes += report.solver_iterations
+        matches += report.warm_starts
         impulse += sum(h.impulse[2] for h in w.contacts if h.other is None)
         motion = max(
             np.linalg.norm(state[f"body.{i}.position"] - b.position) for i, b in enumerate(blocks)
@@ -62,14 +69,17 @@ def resting_stack(check):
     check.details.update(
         ticks=ticks,
         dt_s=w.dt,
-        mean_iterations=passes / ticks,
         first_tick_four_pass_error_m_s=baseline.contact_error,
     )
+    check.details[prefix + "mean_iterations"] = passes / ticks
+    if prefix:
+        check.details["warm_starts"] = matches
+        check.error("iteration_ratio", (passes / ticks) / check.details["mean_iterations"], 0.5)
     residual, overlap, drift = np.array(errors).T
-    check.error("residual_m_s", residual, 1e-4)
-    check.error("overlap_m", overlap, 1e-5)
-    check.error("drift_m", drift, 1e-4)
-    check.error("support_impulse_Ns", impulse - 0.8 * 9.81 * w.time, 1e-4)
+    check.error(prefix + "residual_m_s", residual, 1e-4)
+    check.error(prefix + "overlap_m", overlap, 1e-5)
+    check.error(prefix + "drift_m", drift, 1e-4)
+    check.error(prefix + "support_impulse_Ns", impulse - 0.8 * 9.81 * w.time, 1e-4)
 
 
 def transmission(check):

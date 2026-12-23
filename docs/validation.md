@@ -70,8 +70,12 @@ to run 20 ticks of each experiment. The tests use the
 
 The stack starts with four contact passes and may continue to 512. Its
 first four passes leave a 7.47 mm/s normal error. Meeting the stricter
-limit required an average of 209.4 passes per tick. This test deliberately
-disables timestep subdivision to isolate solver convergence. The gear
+limit required an average of 209.4 passes per tick from zero impulses
+and 30.0 with `warm_start=True`. With reuse, peak overlap rose to 0.669 µm
+and peak displacement fell to 4.18 µm. Both runs enforce identical bounds
+on residual, overlap, displacement and total support impulse. Reuse must
+also cut the pass count by at least half. The test disables timestep
+subdivision to isolate solver convergence. The gear
 comparison checks the discrete equations. The spring loses energy to
 numerical damping, limited here to 0.003 J per tick.
 

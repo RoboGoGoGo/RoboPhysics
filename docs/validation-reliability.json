@@ -27,7 +27,7 @@
       "scipy": "1.15.3",
       "mujoco": "3.17.0"
     },
-    "source_sha256": "25cd6b0369ed6e3060f2b00ad34c4313407ca531d03f445389e8b6b96b846047"
+    "source_sha256": "3ca2b2c1417e5a69ed64fa8869f6bd659c41f338e57c070bc470f5c914c4577f"
   },
   "cases": [
     {
@@ -58,7 +58,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 1.282708
+      "elapsed_s": 1.907788
     },
     {
       "group": "reliability",
@@ -66,8 +66,10 @@
       "details": {
         "ticks": 500,
         "dt_s": 0.002,
+        "first_tick_four_pass_error_m_s": 0.007471650070906744,
         "mean_iterations": 209.408,
-        "first_tick_four_pass_error_m_s": 0.007471650070906744
+        "warm_mean_iterations": 30.032,
+        "warm_starts": 8073
       },
       "status": "pass",
       "metrics": {
@@ -94,9 +96,39 @@
           "limit": 0.0001,
           "diagnostic": false,
           "status": "pass"
+        },
+        "iteration_ratio": {
+          "peak": 0.1434138141809291,
+          "limit": 0.5,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "warm_residual_m_s": {
+          "peak": 9.992411222718242e-05,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "warm_overlap_m": {
+          "peak": 6.69097581253858e-07,
+          "limit": 1e-05,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "warm_drift_m": {
+          "peak": 4.181189389571169e-06,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
+        },
+        "warm_support_impulse_Ns": {
+          "peak": 5.769621602702557e-06,
+          "limit": 0.0001,
+          "diagnostic": false,
+          "status": "pass"
         }
       },
-      "elapsed_s": 3.36291
+      "elapsed_s": 8.234979
     },
     {
       "group": "reliability",
@@ -145,7 +177,7 @@
           "status": "pass"
         }
       },
-      "elapsed_s": 0.99315
+      "elapsed_s": 0.593651
     }
   ],
   "counts": {

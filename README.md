@@ -877,6 +877,12 @@ to the blue square. At 0.5 N the block stays on the table. The solver computes
 the contact and friction forces at each step. The block remains a free body
 throughout both trials.
 
+For persistent loads in a scalar `World`, set `warm_start=True` and use
+[`step_adaptive` with a contact error budget](docs/world.md#inspecting-a-scalar-step).
+The four-box [validation run](docs/validation-reliability.json) averaged
+30.0 solver passes per tick with reuse and 209.4 from a cold start at the
+same 0.1 mm/s residual limit. The world saves the impulses in checkpoints.
+
 For low iteration budgets, pass the previous step's impacts back into `step_bodies`, `step_scene` or `step`. The solver matches nearby points on the same pair, damps the previous impulses and projects them into the current friction cone. The default starts each step from zero. Clear the history on resets, teleports, changes in ordering, time step or contact model. Keep history with your caller state for reproducible continuation.
 
 ```python

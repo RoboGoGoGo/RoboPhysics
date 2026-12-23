@@ -1,8 +1,11 @@
+import json
 import unittest
 
 import numpy as np
 
+from robophysics import World
 from robophysics.rigid import Body, step_bodies
+from robophysics.world_batch import WorldBatch
 
 
 def stack(warm):
@@ -44,3 +47,47 @@ class PersistentTests(unittest.TestCase):
         before = b.velocity.copy()
         self.assertFalse(step_bodies([b], 0.005, floor=0, previous_contacts=hits))
         np.testing.assert_allclose(b.velocity, before + [0, 0, -0.04905], atol=1e-10)
+
+    def test_world_replay_and_failed_retries(self):
+        blocks = [
+            Body(0.2, [0, 0, 0.025 + 0.05 * i], half_extents=[0.04, 0.04, 0.025]) for i in range(4)
+        ]
+        w = World(dt=0.002, bodies=blocks, floor=0, iterations=4, warm_start=True)
+        w.step(steps=2)
+        self.assertGreater(w.diagnostics().warm_starts, 0)
+        saved = json.loads(json.dumps(w.state_dict(), allow_nan=False))
+        w.contacts[0].impulse[:] = np.nan
+        self.assertEqual(saved, w.state_dict())
+        with self.assertRaises(FloatingPointError):
+            w.step_adaptive(max_contact_error=1e-12, max_iterations=8, max_substeps=2)
+        self.assertEqual(saved, w.state_dict())
+        w.step()
+        expected = w.state_dict()
+        w.restore(saved)
+        saved["warm_start"]["contacts"][0]["normal"] = [0, 0, 0]
+        with self.assertRaises(ValueError):
+            w.restore(saved)
+        w.step()
+        self.assertEqual(w.state_dict(), expected)
+        w.reset()
+        w.step()
+        self.assertEqual(w.diagnostics().warm_starts, 0)
+
+    def test_retry_discards_mismatched_timestep_and_impacts(self):
+        ball = Body(1, [0, 0, 0.1], radius=0.1)
+        w = World(dt=0.002, bodies=[ball], floor=0, warm_start=True)
+        w.step()
+        _, count = w.step_adaptive({"forces": [[1, 0, 0]]}, max_travel=2e-6)
+        self.assertEqual(count, 2)
+        self.assertEqual(w.diagnostics().warm_starts, 1)
+        w.step()
+        self.assertEqual(w.diagnostics().warm_starts, 0)
+        ball.velocity[2] = -1
+        w = World(dt=0.002, bodies=[ball], floor=0, warm_start=True)
+        w.step()
+        self.assertTrue(w.contacts)
+        self.assertEqual(w.state_dict()["warm_start"]["contacts"], [])
+        with self.assertRaises(ValueError):
+            WorldBatch(w, 2)
+        with self.assertRaises(ValueError):
+            World(dt=0.002, bodies=[ball], max_impacts=2, warm_start=True)

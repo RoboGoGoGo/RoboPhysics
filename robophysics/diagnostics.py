@@ -21,6 +21,8 @@ class _SolverStats:
     budget: int | None = None
     iterations: int = 0
     residual: float = 0.0
+    history: tuple | None = None
+    warm_starts: int = 0
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class Diagnostics:
     energy_drift: float | None
     stable: bool | None
     violations: tuple[str, ...]
+    warm_starts: int = 0
 
 
 def _tree(world, state):
@@ -237,4 +240,5 @@ def measure(world, state, before, substeps, stats, bounds):
         **values,
         stable=stable,
         violations=failures,
+        warm_starts=0 if stats is None else stats.warm_starts,
     )
